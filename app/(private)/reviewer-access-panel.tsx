@@ -1,7 +1,14 @@
 "use client";
 
+import { Label } from "@/components/ui/label";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+
 import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { apiRequest } from "./client-api";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Users } from "lucide-react";
 
 type Reviewer = { id: string; name: string };
 
@@ -49,9 +56,9 @@ export function ReviewerAccessPanel({ boardId, initialReviewer }: { boardId: str
     }
   }
 
-  return <>
-    <button className="button-quiet reviewer-access-toggle" type="button" aria-expanded={open} aria-controls="reviewer-access-panel" onClick={() => setOpen((visible) => !visible)}>Reviewer access</button>
-    {open && <section className="reviewer-access-panel" id="reviewer-access-panel" aria-labelledby="reviewer-access-heading">
+  return <Popover open={open} onOpenChange={(visible) => { if (!busy) setOpen(visible); }}>
+    <PopoverTrigger asChild><Button variant="outline" className="button-quiet reviewer-access-toggle" type="button" aria-controls="reviewer-access-panel"><Users aria-hidden="true" />Reviewer access</Button></PopoverTrigger>
+    <PopoverContent align="end" className="reviewer-access-panel w-[min(425px,calc(100vw-2rem))]" id="reviewer-access-panel" aria-labelledby="reviewer-access-heading" onOpenAutoFocus={(event) => { event.preventDefault(); (reviewer ? revokeRef : inputRef).current?.focus(); }} onEscapeKeyDown={(event) => { if (busy) event.preventDefault(); }} onInteractOutside={(event) => { if (busy) event.preventDefault(); }}>
       <div>
         <h2 id="reviewer-access-heading">Private reviewer access</h2>
         <p>One Cadence account can read active cards and leave comments. You can revoke access anytime.</p>
@@ -59,18 +66,18 @@ export function ReviewerAccessPanel({ boardId, initialReviewer }: { boardId: str
       <form className="reviewer-access-form" onSubmit={(event) => void changeAccess(event)}>
         {reviewer ? <div className="reviewer-current">
           <p><strong>{reviewer.name}</strong><span>Current reviewer</span></p>
-          <button ref={revokeRef} className="button-quiet danger-text" type="submit" disabled={busy}>{busy ? "Revoking…" : "Revoke access"}</button>
+          <Button variant="ghost" ref={revokeRef} className="button-quiet danger-text text-destructive hover:text-destructive" type="submit" disabled={busy}>{busy ? "Revoking…" : "Revoke access"}</Button>
         </div> : <>
-          <label htmlFor="reviewer-account-id">Reviewer ID</label>
+          <Label htmlFor="reviewer-account-id">Reviewer ID</Label>
           <div className="reviewer-id-controls">
-            <input ref={inputRef} id="reviewer-account-id" value={draft} maxLength={128} disabled={busy} aria-invalid={Boolean(error) || undefined} aria-describedby={error ? "reviewer-id-error" : "reviewer-id-help"} onChange={(event) => { setDraft(event.target.value); setError(""); }} />
-            <button className="button-small" type="submit" disabled={busy}>{busy ? "Granting…" : "Grant access"}</button>
+            <Input ref={inputRef} id="reviewer-account-id" value={draft} maxLength={128} disabled={busy} aria-invalid={Boolean(error) || undefined} aria-describedby={error ? "reviewer-id-error" : "reviewer-id-help"} onChange={(event) => { setDraft(event.target.value); setError(""); }} />
+            <Button variant="default" className="button-small" type="submit" disabled={busy}>{busy ? "Granting…" : "Grant access"}</Button>
           </div>
           <span id="reviewer-id-help">Ask your reviewer for the ID shown in their Cadence workspace.</span>
         </>}
         {error && <span className="field-error" id="reviewer-id-error" role="alert">{error}</span>}
         {status && <p className="reviewer-access-status" role="status">{status}</p>}
       </form>
-    </section>}
-  </>;
+    </PopoverContent>
+  </Popover>;
 }

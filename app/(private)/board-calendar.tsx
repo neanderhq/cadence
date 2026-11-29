@@ -1,7 +1,10 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+
 import { useState, type RefObject } from "react";
 import type { BoardColumnView } from "./board-client";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 
 const monthFormat = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 const dayFormat = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
@@ -43,9 +46,9 @@ export function BoardCalendar({ columns, headingRef, onOpen }: Props) {
     const key = dateKey(date);
     return <li className="calendar-day" key={key} data-date={key} aria-label={dayFormat.format(date)} aria-current={key === today ? "date" : undefined}>
       <span className="calendar-day-label">{agenda ? dayFormat.format(date) : date.getUTCDate()}</span>
-      {days.get(key)?.map((card) => <button className="calendar-card" type="button" key={card.id} onClick={(event) => onOpen(card.id, event.currentTarget)}>
+      {days.get(key)?.map((card) => <Button variant="ghost" className="calendar-card h-auto w-full flex-col items-start whitespace-normal" type="button" key={card.id} onClick={(event) => onOpen(card.id, event.currentTarget)}>
         <span>{card.title}</span><small>{card.list}</small>
-      </button>)}
+      </Button>)}
     </li>;
   }
 
@@ -58,9 +61,9 @@ export function BoardCalendar({ columns, headingRef, onOpen }: Props) {
     <div className="calendar-toolbar">
       <h2 id="calendar-month" ref={headingRef} tabIndex={-1} aria-live="polite">{monthFormat.format(month)}</h2>
       <div className="calendar-navigation" aria-label="Month navigation" role="group">
-        <button className="button-quiet" type="button" onClick={() => changeMonth(-1)} aria-label="Previous month">←</button>
-        <button className="button-quiet" type="button" onClick={() => setMonth(firstDay())}>Today</button>
-        <button className="button-quiet" type="button" onClick={() => changeMonth(1)} aria-label="Next month">→</button>
+        <Button variant="ghost" size="icon" className="button-quiet" type="button" onClick={() => changeMonth(-1)} aria-label="Previous month"><ChevronLeft aria-hidden="true" /></Button>
+        <Button variant="ghost" className="button-quiet" type="button" onClick={() => setMonth(firstDay())}>Today</Button>
+        <Button variant="ghost" size="icon" className="button-quiet" type="button" onClick={() => changeMonth(1)} aria-label="Next month"><ChevronRight aria-hidden="true" /></Button>
       </div>
     </div>
     {days.size === 0 && <p className="calendar-empty" role="status">No cards are due this month.</p>}

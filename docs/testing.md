@@ -33,3 +33,9 @@ product acceptance, physical-device/mobile coverage, managed Neon/Cloud Run
 deployment, real email delivery or the desktop Neander Publish path. Keep the
 README's product-specific limitations. Add regression tests for behavior changes;
 do not replace real app checks with boilerplate-only assertions.
+
+Keyboard checks wait for streamed card content to become visible and confirm
+focus before activating it with Enter. Once a loading boundary starts streaming,
+Next.js can return HTTP 200 for a not-found page; revoked-access checks require
+the not-found screen, a noindex tag and no board content, while private API
+requests must still return 404.

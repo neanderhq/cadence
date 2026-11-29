@@ -32,6 +32,9 @@ review. CODEOWNERS identifies the reviewer; it grants no repository access.
 GitHub Actions runs untrusted code with read-only permissions and no saved checkout
 credentials. Do not put private publisher/cloud credentials in public workflows.
 
+For interface changes, follow [shared interface patterns](ui.md). Reuse the
+source-owned shadcn primitives and semantic tokens across screens and portals.
+
 This existing repository remains public under its current MIT license. New client
 projects created from the private starter stay private through delivery review;
 their publication is a separate owner decision. Commercial scope, prices and

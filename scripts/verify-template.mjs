@@ -97,7 +97,7 @@ try {
   const cards = await json(await context.request.get(`${origin.origin}/api/lists/${ideas.id}/cards`));
   const card = cards[0];
   // Real pointer drag through dnd-kit, with persisted state as the postcondition.
-  const handle = page.getByRole('button', { name: `Drag ${card.title}`, exact: true });
+  const handle = page.locator('.task-card').filter({ hasText: card.title });
   const source = await handle.boundingBox();
   const target = await page.locator('.list-column').filter({ has: page.getByRole('heading', { name: 'Drafting', exact: true }) }).locator('.card-stack').boundingBox();
   assert.ok(source && target);
@@ -106,19 +106,24 @@ try {
   await page.mouse.down();
   await page.mouse.move(source.x + source.width / 2 + 12, source.y + source.height / 2, { steps: 3 });
   await page.mouse.move(target.x + target.width / 2, target.y + 30, { steps: 20 });
+  await expect(page.locator('.card-insertion-slot')).toHaveCount(1);
   await page.mouse.up();
   await json(await moved);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect.poll(async () => (await json(await context.request.get(`${origin.origin}/api/cards/${card.id}`))).listId).toBe(drafting.id);
   // Edit through the card dialog and wait for the real save response.
   await page.locator('.task-card-open').filter({ hasText: card.title }).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue(card.title);
+  await expect(dialog.getByLabel('Title', { exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Edit title', exact: true })).toHaveText(card.title);
+  await dialog.getByRole('button', { name: 'Edit title', exact: true }).click();
   const updatedTitle = `${card.title} — edited`;
   await dialog.getByLabel('Title', { exact: true }).fill(updatedTitle);
   const saved = page.waitForResponse(response => response.url().endsWith(`/api/cards/${card.id}`) && response.request().method() === 'PATCH');
-  await dialog.getByLabel('Description', { exact: true }).click();
+  await dialog.getByRole('button', { name: 'Edit description', exact: true }).click();
   await json(await saved);
-  await dialog.locator('.move-card-form select').first().selectOption(readyList.id);
+  await dialog.locator('.move-card-form').getByRole('combobox').first().click();
+  await page.getByRole('option', { name: readyList.name, exact: true }).click();
   const movedAgain = page.waitForResponse(response => response.url().endsWith(`/api/cards/${card.id}/move`) && response.request().method() === 'POST');
   await dialog.getByRole('button', { name: 'Move card', exact: true }).click();
   await json(await movedAgain);

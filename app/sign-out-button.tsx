@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { authClient } from "./auth-client";
@@ -23,5 +25,5 @@ export function SignOutButton() {
     }
   }
 
-  return <div className="actions"><button type="button" onClick={signOut}>Sign out</button>{error && <span className="error" role="alert">{error}</span>}</div>;
+  return <div className="actions"><Button variant="outline" type="button" onClick={signOut}>Sign out</Button>{error && <span className="error" role="alert">{error}</span>}</div>;
 }
