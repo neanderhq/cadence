@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { nativeLogin } from './test-native-auth.mjs';
 import { expect } from '@playwright/test';
 
 const desktop = { width: 1440, height: 1000 };
@@ -64,9 +65,9 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
   }
 
   async function signup(context, name) {
-    const account = await request(context, 'POST', '/api/auth/sign-up/email', 200, {
+    const account = await nativeLogin(context.request, origin, {
       name, email: `${randomUUID()}@example.invalid`, password: `Test-${randomUUID()}`,
-    });
+    }, true);
     createdUsers.push(account.user.id);
     return account.user.id;
   }

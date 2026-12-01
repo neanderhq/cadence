@@ -578,7 +578,7 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
                 {creatingCards[column.id] ? <form className="add-card-form" onSubmit={(event) => void addCard(event, column)}>
                   <Label className="visually-hidden" htmlFor={`new-card-${column.id}`}>New card title in {column.name}</Label>
                   <Input
-                    id={`new-card-${column.id}`}
+                    id={`new-card-${column.id}`} className="bg-background"
                     autoFocus
                     onFocus={(event) => event.currentTarget.scrollIntoView({ block: "nearest" })}
                     readOnly={busy}

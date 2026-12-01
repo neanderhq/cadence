@@ -66,7 +66,7 @@ test("shared buttons retain native semantics, disabled state and link compositio
   const outline = renderToStaticMarkup(<Button variant="outline" className="button-small">Archive</Button>);
   assert.match(outline, /bg-background/);
   assert.match(outline, /shadow-xs/);
-  assert.match(renderToStaticMarkup(<Button variant="destructive">Delete</Button>), /text-white/);
+  assert.match(renderToStaticMarkup(<Button variant="destructive">Delete</Button>), /text-destructive-foreground/);
 });
 
 test("shared text fields preserve labels, validation, drafts and read-only state", () => {
@@ -110,14 +110,17 @@ test("utility composition allows callers to override shared dimensions", () => {
   assert.equal(classes, "h-auto px-0");
 });
 
-test("neutral tokens own the theme and legacy global control overrides stay removed", () => {
+test("the Neander foundation owns the theme and legacy global overrides stay removed", () => {
   const styles = readFileSync(new URL("../app/style.css", import.meta.url), "utf8");
-  assert.match(styles, /@import "tailwindcss";/);
-  assert.match(styles, /@import "tw-animate-css";/);
-  assert.match(styles, /--foreground: oklch\(0\.145 0 0\)/);
-  assert.match(styles, /--muted: oklch\(0\.97 0 0\)/);
-  assert.match(styles, /--muted-foreground: oklch\(0\.556 0 0\)/);
-  assert.match(styles, /--ring: oklch\(0\.708 0 0\)/);
+  const base = readFileSync(new URL("../app/foundation.css", import.meta.url), "utf8");
+  const tokens = readFileSync(new URL("../app/foundation-tokens.css", import.meta.url), "utf8");
+  assert.match(styles, /@import "\.\/foundation.css";/);
+  assert.match(styles, /@import "\.\/foundation-tokens.css";/);
+  assert.match(base, /@import "tailwindcss";/);
+  assert.match(base, /@import "tw-animate-css";/);
+  assert.match(tokens, /--foreground: #18181b;/);
+  assert.match(tokens, /--muted: #f4f4f5;/);
+  assert.match(tokens, /--ring: #2563eb;/);
   assert.doesNotMatch(styles, /--(?:green|mint|canvas|ink|line|shadow)\b|\.danger-text\s*\{/);
   assert.doesNotMatch(styles.replace(/\.skeleton::after\s*\{[^}]*\}/g, ""), /linear-gradient/);
   assert.doesNotMatch(styles, /^\s*(?:button|input|textarea|select)[^\n{]*\{[^}]*min-height/m);
@@ -170,14 +173,12 @@ test("card insertion uses canonical positions, including filtered and same-list 
   assert.deepEqual(cardInsertion(columns, [{ id: "review", cards: [] }], "moving", "review", null, false), { listId: "review", position: 5, beforeId: null });
 });
 
-test("single-line fields explicitly use white surfaces and retain focus rings", () => {
+test("shared fields retain focus rings and list chrome belongs to the board", () => {
   for (const markup of [renderToStaticMarkup(<Input />), renderToStaticMarkup(<Textarea />), renderToStaticMarkup(<SelectField value="all"><SelectItem value="all">All</SelectItem></SelectField>)]) {
-    assert.match(markup, /bg-background/);
-    assert.doesNotMatch(markup, /\sbg-transparent\s/);
+    assert.match(markup, /border-input/);
     assert.match(markup, /focus-visible:ring-\[3px\]/);
   }
   const styles = readFileSync(new URL("../app/style.css", import.meta.url), "utf8");
-  assert.match(styles, /--popover: oklch\(0\.975 0 0\)/);
   assert.match(styles, /\.list-column \{[^}]*border: 0/);
   assert.match(styles, /\.board-topbar \{[^}]*margin-inline: -30px/);
   assert.match(styles, /\.task-card-topline \.label-row \{ justify-content: flex-start/);

@@ -12,9 +12,9 @@ class StarterEntrypointTests(unittest.TestCase):
         value = "$(touch /tmp/neander-entrypoint-executed) equals= quote'\" # dollar$"
         with tempfile.TemporaryDirectory() as tmp:
             bundle = Path(tmp) / "environment"
-            bundle.write_text(f"BETTER_AUTH_SECRET={value}\n")
+            bundle.write_text(f"CADENCE_APP_URL={value}\n")
             bundle.chmod(0o644)  # Fake sentinel readable by each non-root image user.
-            command = ["node", "-e", "if(require('fs').existsSync('/tmp/neander-entrypoint-executed'))process.exit(2);process.stdout.write(process.env.BETTER_AUTH_SECRET)"]
+            command = ["node", "-e", "if(require('fs').existsSync('/tmp/neander-entrypoint-executed'))process.exit(2);process.stdout.write(process.env.CADENCE_APP_URL)"]
             result = subprocess.run([
                 "docker", "run", "--rm", "-v", f"{bundle}:/run/secrets/neander_environment:ro",
                 os.environ.get("NEANDER_TEMPLATE_IMAGE", "neander-starter-nextjs:local"), *command,

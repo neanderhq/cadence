@@ -1,6 +1,8 @@
 # Shared interface patterns
 
-Cadence adopts shadcn/ui New York with the default Tailwind v4 neutral theme.
+Cadence uses Neander's shadcn foundation 1.0.0 for Next.js, with its base
+stylesheet, tokens, font and shared controls. Cadence's board and card editor
+extend those controls using the app's existing visual language.
 `components.json` records New York, neutral, CSS variables and Lucide. The
 source-owned primitives in `components/ui/` follow the official `new-york-v4`
 registry; imports use the individual installed Radix packages. Preserve the

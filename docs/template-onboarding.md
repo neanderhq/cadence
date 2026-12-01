@@ -29,14 +29,13 @@ publisher identity must be configured before main-branch publication.
 five lists, eight cards, five labels, checklists and a comment. Normal signup
 initializes the same data in a private board for the new account.
 
-`pnpm db:seed` runs after the committed Drizzle migrations and creates the fictional
-demo owner `maya.chen@example.invalid` with a uniquely generated
-`DEMO_OWNER_PASSWORD` from the normal publishing recipe. No hard-coded password
-is shipped. Use normal project secret management to retrieve that credential, or
-sign up with your own account. Passwords are hashed using Better Auth's own
-implementation. A PostgreSQL transaction and advisory lock make retries safe;
-the existing demo account marks completed initialization, so retries do not
-reset passwords, edit dates or recreate deleted boards/cards.
+`pnpm db:seed` runs after the committed Drizzle migrations and creates fictional
+data under the isolated demo record `maya.chen@example.invalid`. The seed creates
+no managed identity or login credential. Use normal signup to get your own
+private sample board. The official local Auth emulator gives verification tests
+a fictional identity to exercise the supported existing-account reconnection
+flow. A PostgreSQL transaction and advisory lock keep the seed repeatable and
+preserve changes and deletions.
 
 ## Verification
 

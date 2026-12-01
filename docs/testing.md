@@ -18,14 +18,24 @@ TypeScript is the existing static gate; this migration does not introduce a new 
 
 ## Production smoke coverage
 
-Seeded board/login, pointer drag, edit/move, private signup isolation, seed retries, preserved edits/deletions/passwords and restart persistence. The same suite checks card validation and error focus, saving multiple text edits without interrupting keyboard navigation, focus return after closing the editor, and room to use the board with expanded filters at a measured 375px.
+The built image first runs against an empty migrated database with an official
+Firebase Auth tenant emulator. It checks workspace setup by keyboard, a board
+and first brief, a screened 375px reviewer view, comments across reload, grant
+revocation, disabled identity, and verification-email recovery of legacy
+ownership through the emulator's out-of-band action.
+
+The seeded run covers login, pointer drag, edit/move, signup isolation, seed
+retries, retained edits and deletions, and restart persistence. It checks card
+validation and focus, keyboard navigation across edits, focus return from the
+editor, and expanded filters at a measured 375px.
 
 CI supplies only fictional credentials and an isolated local PostgreSQL service.
 `DATABASE_URL` and `NEANDER_TEMPLATE_TEST_DATABASE_URL` must identify the same
 explicitly disposable database. Build the image and apply the existing recipe's
 migration/seed commands before invoking the smoke suite. `.github/workflows/check.yml`
 is the executable setup reference; test credentials there are CI fixtures.
-The suite starts/stops its own local app container and writes synthetic records.
+The suite starts and stops its own local app container and creates and drops an
+additional isolated empty database on the same disposable PostgreSQL service.
 Never copy these commands onto an existing customer database.
 
 Passing this CI establishes the assertions in the existing suites, not complete

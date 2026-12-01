@@ -1,0 +1,207 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { expect } from '@playwright/test';
+import { Client } from 'pg';
+import { initializeApp, deleteApp } from 'firebase/app';
+import { applyActionCode, connectAuthEmulator, getAuth } from 'firebase/auth';
+
+const desktop = { width: 1440, height: 1000 };
+const phone = { width: 375, height: 812 };
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+const drawer = (page) => page.getByRole('dialog').filter({ has: button(page, 'Close card details') });
+const access = (page) => page.getByRole('dialog', { name: 'Private reviewer access' });
+const copyTitle = 'Newsletter follow-up brief';
+
+export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evidence) {
+  const db = new Client({ connectionString: databaseUrl });
+  await db.connect();
+  const contexts = [];
+  const videos = {};
+  const makeContext = async (viewport, extra = {}) => {
+    const context = await browser.newContext({ viewport, ...extra,
+      ...(evidence ? { recordVideo: { dir: join(evidence, 'raw-video'), size: viewport } } : {}) });
+    contexts.push(context);
+    return context;
+  };
+  const screen = async (page, path) => {
+    if (!evidence) return;
+    await page.screenshot({ path: join(evidence, path + '.png'), animations: 'disabled' });
+    await page.waitForTimeout(900);
+  };
+  const account = (name) => ({ name, email: randomUUID() + '@example.invalid', password: 'Fixture-' + randomUUID() });
+  const req = (context, method, path, data) => context.request.fetch(origin + path, { method, headers: { origin }, data });
+  const assertStatus = async (response, status) => assert.equal(response.status(), status, await response.text());
+  const fillCredentials = async (page, details) => {
+    await page.getByLabel('Email', { exact: true }).fill(details.email);
+    await page.getByLabel('Password', { exact: true }).fill(details.password);
+  };
+  async function signup(page, details, existing = false) {
+    await page.goto(origin + '/');
+    await expect(page).toHaveURL(origin + '/login');
+    await page.getByRole('link', { name: 'Create an account', exact: true }).click();
+    await page.getByLabel('Name', { exact: true }).fill(details.name);
+    await fillCredentials(page, details);
+    await button(page, 'Create account').click();
+    if (existing) await expect(page.locator('main').getByRole('alert')).toContainText('We sent a verification email');
+    else await expect(page).toHaveURL(origin + '/');
+  }
+  try {
+    assert.deepEqual((await db.query('SELECT (SELECT count(*)::int FROM "user") AS users, (SELECT count(*)::int FROM boards) AS boards')).rows[0], { users: 0, boards: 0 });
+    const owner = await makeContext(desktop, { permissions: ['clipboard-read', 'clipboard-write'] });
+    const reviewer = await makeContext(phone, { isMobile: true, hasTouch: true });
+    const unrelated = await makeContext(desktop);
+    const editor = await owner.newPage();
+    const guest = await reviewer.newPage();
+    videos.owner = editor.video();
+    videos.reviewer = guest.video();
+    const admin = account('Emery Quill');
+    const collaborator = account('Morgan Pines');
+    const title = 'Spring newsletter';
+    const comment = 'The opening is ready for the next draft.';
+    await editor.goto(origin + '/');
+    await expect(button(editor, 'Sign in')).toHaveAttribute('data-slot', 'button');
+    assert.notEqual(await editor.locator('html').evaluate((root) => getComputedStyle(root).getPropertyValue('--brand-accent').trim()), '');
+    await screen(editor, 'first-entry');
+    await fillCredentials(editor, admin);
+    await button(editor, 'Sign in').click();
+    await expect(editor.locator('main').getByRole('alert')).toContainText('Check your details');
+    await signup(editor, admin);
+
+    const field = editor.getByRole('textbox', { name: 'Workspace name', exact: true });
+    await expect(field).toHaveAttribute('data-slot', 'input');
+    await field.fill('   ');
+    await field.press('Tab');
+    await expect(button(editor, 'Create workspace')).toBeFocused();
+    await editor.keyboard.press('Enter');
+    await expect(editor.locator('main').getByRole('alert')).toContainText('Workspace name is required');
+    await screen(editor, 'first-workspace-validation');
+    await field.fill('Juniper Editorial');
+    await field.press('Tab');
+    await editor.keyboard.press('Enter');
+    await expect(editor.getByRole('heading', { name: 'Juniper Editorial' })).toBeVisible();
+    await screen(editor, 'first-workspace');
+    const compact = await makeContext(phone, { isMobile: true, hasTouch: true, storageState: await owner.storageState() });
+    const compactEditor = await compact.newPage();
+    await compactEditor.goto(origin + '/');
+    await expect(compactEditor.getByRole('heading', { name: 'Juniper Editorial' })).toBeVisible();
+    assert.equal(await compactEditor.evaluate(() => innerWidth), 375);
+    await screen(compactEditor, 'first-workspace-phone');
+
+    await editor.getByRole('textbox', { name: 'Board name' }).fill('Juniper launch');
+    await button(editor, 'Create board').click();
+    await editor.getByRole('link', { name: /Juniper launch/ }).click();
+    await expect(editor.getByRole('heading', { name: 'Juniper launch' })).toBeVisible();
+    const boardUrl = editor.url();
+    const boardPath = new URL(boardUrl).pathname;
+    await button(editor, 'Add a list').first().click();
+    await editor.getByRole('textbox', { name: 'New list name' }).fill('Drafts');
+    await button(editor, 'Add list').click();
+    await button(editor, 'Add card').click();
+    await editor.getByRole('textbox', { name: 'New card title in Drafts' }).fill(title);
+    await button(editor, 'Save card').click();
+    await editor.getByRole('button', { name: new RegExp(title) }).first().click();
+    await expect(drawer(editor).getByRole('heading', { name: title, exact: true })).toBeVisible();
+    const now = new Date();
+    const due = now.toISOString().slice(0, 7) + '-15';
+    const dateSaved = editor.waitForResponse((response) => response.url().includes('/api/cards/') && response.request().method() === 'PATCH');
+    await drawer(editor).locator('input[type="date"]').fill(due);
+    await assertStatus(await dateSaved, 200);
+    await button(drawer(editor), 'Close card details').click();
+    await editor.getByRole('tab', { name: 'Calendar' }).click();
+    await editor.getByRole('button', { name: new RegExp(title) }).first().click();
+    await button(drawer(editor), 'Duplicate as new brief').click();
+    await drawer(editor).getByLabel('Brief title', { exact: true }).fill(copyTitle);
+    await button(drawer(editor), 'Create brief').click();
+    await expect(drawer(editor).getByRole('heading', { name: copyTitle, exact: true })).toBeVisible();
+    await button(drawer(editor), 'Close card details').click();
+
+    await signup(guest, collaborator);
+    await button(guest, 'Your reviewer ID').tap();
+    const reviewerId = await guest.getByRole('textbox', { name: 'Your reviewer ID' }).inputValue();
+    assert.ok(reviewerId);
+    await assertStatus(await req(reviewer, 'GET', '/api' + boardPath), 404);
+    await guest.goto(boardUrl);
+    await expect(guest.getByRole('heading', { name: 'Juniper launch' })).toHaveCount(0);
+    await button(editor, 'Reviewer access').click();
+    await editor.getByLabel('Reviewer ID', { exact: true }).fill(reviewerId);
+    await button(editor, 'Grant access').click();
+    await expect(editor.getByText('Current reviewer', { exact: true })).toBeVisible();
+    await button(editor, 'Copy reviewer link').click();
+    await expect(access(editor).getByRole('status')).toContainText('Board link copied');
+    assert.equal(await editor.evaluate(() => navigator.clipboard.readText()), boardUrl);
+    await screen(editor, 'first-invite');
+    await assertStatus(await req(unrelated, 'GET', '/api' + boardPath), 401);
+    await guest.goto(boardUrl);
+    await expect(guest.getByRole('heading', { name: 'Juniper launch' })).toBeVisible();
+    await expect(button(guest, 'Reviewer access')).toHaveCount(0);
+    await guest.getByRole('button', { name: new RegExp(title) }).tap();
+    await drawer(guest).getByLabel('Add a comment').fill(comment);
+    await button(drawer(guest), 'Add comment').tap();
+    await expect(drawer(guest).locator('.comment-item').getByText(comment, { exact: true })).toBeVisible();
+    assert.deepEqual(guest.viewportSize(), phone);
+    assert.ok(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await screen(guest, 'first-reviewer-phone');
+    await guest.reload();
+    await guest.getByRole('button', { name: new RegExp(title) }).tap();
+    await expect(drawer(guest).getByText(comment, { exact: true })).toBeVisible();
+    await screen(guest, 'first-reopened');
+
+    await editor.reload();
+    const lists = await (await req(owner, 'GET', '/api' + boardPath + '/lists')).json();
+    const cards = await (await req(owner, 'GET', '/api/lists/' + lists[0].id + '/cards')).json();
+    const original = cards.find(card => card.title === title);
+    assert.equal(original.dueDate.slice(0, 10), due);
+    assert.equal(cards.find(card => card.title === copyTitle).dueDate, null);
+    const cardPath = '/api/cards/' + original.id;
+    await assertStatus(await req(reviewer, 'PATCH', cardPath, { title: 'Unauthorized change' }), 404);
+    const comments = await (await req(owner, 'GET', cardPath + '/comments')).json();
+    assert.ok(comments.some(value => value.text === comment && value.authorId === reviewerId));
+    await button(editor, 'Reviewer access').click();
+    await button(editor, 'Revoke access').click();
+    await expect(access(editor).getByRole('status')).toContainText('Reviewer access revoked');
+    await assertStatus(await req(reviewer, 'GET', cardPath), 404);
+    await assertStatus(await req(reviewer, 'POST', cardPath + '/comments', { text: 'No longer authorized' }), 404);
+    assert.ok((await (await req(owner, 'GET', cardPath + '/comments')).json()).some(value => value.text === comment));
+    const native = await fixture.auth.getUserByEmail(collaborator.email);
+    await fixture.auth.updateUser(native.uid, { disabled: true });
+    await assertStatus(await req(reviewer, 'GET', cardPath), 401);
+
+    const old = account('Legacy editor');
+    const oldId = 'legacy-' + randomUUID();
+    await db.query('INSERT INTO "user" (id, name, email) VALUES ($1, $2, $3)', [oldId, old.name, old.email]);
+    await db.query('INSERT INTO boards (owner_id,name) VALUES ($1,$2)', [oldId, 'Historical launch']);
+    const legacy = await unrelated.newPage();
+    await signup(legacy, old, true);
+    const system = await unrelated.request.post(origin + '/api/auth/managed', { headers: { origin: 'https://example.invalid' }, data: { idToken: 'invalid' } });
+    await assertStatus(system, 403);
+    await assertStatus(await req(unrelated, 'GET', '/api/boards'), 401);
+    const config = await (await unrelated.request.get(origin + '/api/auth/managed')).json();
+    const oob = await (await fetch(config.emulatorUrl + '/emulator/v1/projects/' + config.projectId + '/tenants/' + config.tenantId + '/oobCodes')).json();
+    const verification = oob.oobCodes.find(code => code.email === old.email && code.requestType === 'VERIFY_EMAIL');
+    assert.ok(verification, 'The native Auth emulator produced a verification email action');
+    const nativeApp = initializeApp(config, randomUUID());
+    try {
+      const auth = getAuth(nativeApp);
+      auth.tenantId = config.tenantId;
+      connectAuthEmulator(auth, config.emulatorUrl, { disableWarnings: true });
+      await applyActionCode(auth, verification.oobCode);
+    } finally { await deleteApp(nativeApp); }
+    await legacy.goto(origin + '/login');
+    await fillCredentials(legacy, old);
+    await button(legacy, 'Sign in').click();
+    await expect(legacy.getByRole('link', { name: /Historical launch/ })).toBeVisible();
+    assert.equal((await db.query('SELECT owner_id FROM boards WHERE name=$1', ['Historical launch'])).rows[0].owner_id, oldId);
+    console.log('Company first use passed with keyboard setup, 375px review, persisted content, revocation and native legacy email verification.');
+  } finally {
+    await Promise.all(contexts.map(context => context.close()));
+    if (evidence && videos.reviewer && videos.owner) {
+      await writeFile(join(evidence, 'videos.json'), JSON.stringify({
+        owner: await videos.owner.path(),
+        reviewer: await videos.reviewer.path(),
+      }));
+    }
+    await db.end();
+  }
+}

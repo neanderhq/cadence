@@ -64,6 +64,7 @@ export function AuthForm({ mode, expired = false }: Props) {
         <Button type="submit" disabled={busy}>{busy ? "Please wait…" : isSignup ? "Create account" : "Sign in"}</Button>
       </form>
       <p className="text-sm text-muted-foreground">{isSignup ? "Already have an account? " : "New to Cadence? "}<Link className="text-primary underline underline-offset-4" href={isSignup ? "/login" : "/signup"}>{isSignup ? "Sign in" : "Create an account"}</Link></p>
+      {isSignup && <p className="text-sm text-muted-foreground">Returning from the previous sign-in system? Use the same email to reconnect your boards after verification.</p>}
       </CardContent>
       </Card>
     </main>

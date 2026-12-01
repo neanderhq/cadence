@@ -4,6 +4,7 @@ import { CadenceLogo } from "@/components/cadence-logo";
 
 import { Label } from "@/components/ui/label";
 
+import { WorkspaceSetup } from "./workspace-setup";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -19,10 +20,11 @@ import { ConfirmDelete } from "@/components/ui/confirm-delete";
 import { LockKeyhole, Pencil, Plus, Trash2 } from "lucide-react";
 
 export type DashboardBoard = { id: string; name: string; listCount: number; cardCount: number };
-type Props = { initialBoards: DashboardBoard[]; userName: string; reviewerId: string; sharedBoards: { id: string; name: string }[] };
+type Props = { initialWorkspaceName: string | null; initialBoards: DashboardBoard[]; userName: string; reviewerId: string; sharedBoards: { id: string; name: string }[] };
 
-export function DashboardClient({ initialBoards, userName, reviewerId, sharedBoards }: Props) {
+export function DashboardClient({ initialWorkspaceName, initialBoards, userName, reviewerId, sharedBoards }: Props) {
   const deleteFocusRef = useRef<HTMLButtonElement | null>(null);
+  const [workspaceName, setWorkspaceName] = useState(initialWorkspaceName);
   const [boards, setBoards] = useState(initialBoards);
   const [newName, setNewName] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -102,13 +104,15 @@ export function DashboardClient({ initialBoards, userName, reviewerId, sharedBoa
         <section className="dashboard-intro">
           <div>
             <p className="eyebrow">Your workspace</p>
-            <h1>Good to see you, {userName.split(" ")[0]}.</h1>
+            <h1 id="workspace-heading" tabIndex={-1}>{workspaceName ?? `Good to see you, ${userName.split(" ")[0]}.`}</h1>
             <p>Keep every campaign moving, from the first spark to publish day.</p>
           </div>
           <div className="intro-note"><LockKeyhole aria-hidden="true" size={18} /><span>Your boards are private by default.</span></div>
         </section>
 
         {error && <p className="app-error" role="alert">{error}</p>}
+
+        {!workspaceName && !sharedBoards.length && <WorkspaceSetup onSaved={setWorkspaceName} />}
 
         {sharedBoards.length > 0 && <section className="workspace-section shared-boards" aria-labelledby="shared-boards-heading">
           <div className="section-heading"><div><h2 id="shared-boards-heading">Shared with you</h2><p>Open a board to review active cards and leave comments.</p></div></div>
