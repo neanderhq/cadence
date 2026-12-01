@@ -188,8 +188,9 @@ html { min-height: 100%; }
   .board-label-filters { flex: none; }
   .filters-toggle { display: inline-flex; align-self: flex-start; margin: 0 0 .5rem; }
   .board-filters.is-collapsed { display: none; }
-  .board-filters.is-open { display: flex; }
-  .board-search { flex: none; grid-template-rows: auto auto; align-content: start; }
+  .board-filters.is-open { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .board-search { grid-column: 1 / -1; grid-template-rows: auto auto; align-content: start; }
+  .board-filters > button { grid-column: 1 / -1; justify-self: start; }
   .board-search input { max-height: 44px; }
   .board-search, .due-filter { min-width: 0; }
   .board-label-filters { max-width: 100%; }

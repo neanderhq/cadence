@@ -192,6 +192,7 @@ export async function verifyCardExperience(browser, context, origin, board, firs
     assert.equal(layout.width, 375);
     assert.ok(layout.pageWidth <= layout.width, "Expanded filters cause horizontal page overflow");
     assert.ok(layout.cardArea >= 80, "Expanded filters squeeze the card area below one usable row");
+    await expect(boardPage.locator(".task-card-title").first()).toBeInViewport({ ratio: 1 });
     for (const viewport of [{ width: 375, height: 560 }, { width: 1280, height: 600 }]) {
       await boardPage.setViewportSize(viewport);
       const column = boardPage.locator(".list-column").filter({ has: boardPage.locator(".task-card") }).first();
