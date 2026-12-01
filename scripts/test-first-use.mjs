@@ -4,8 +4,8 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect } from '@playwright/test';
 import { Client } from 'pg';
-import { initializeApp, deleteApp } from 'firebase/app';
-import { applyActionCode, connectAuthEmulator, getAuth } from 'firebase/auth';
+import { initializeApp, deleteApp } from '@firebase/app';
+import { applyActionCode, connectAuthEmulator, getAuth } from '@firebase/auth';
 
 const desktop = { width: 1440, height: 1000 };
 const phone = { width: 375, height: 812 };
@@ -19,14 +19,15 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
   await db.connect();
   const contexts = [];
   const videos = {};
-  const makeContext = async (viewport, extra = {}) => {
+  const makeContext = async (viewport, extra = {}, record = false) => {
     const context = await browser.newContext({ viewport, ...extra,
-      ...(evidence ? { recordVideo: { dir: join(evidence, 'raw-video'), size: viewport } } : {}) });
+      ...(evidence && record ? { recordVideo: { dir: join(evidence, 'raw-video'), size: viewport } } : {}) });
     contexts.push(context);
     return context;
   };
   const screen = async (page, path) => {
     if (!evidence) return;
+    await page.bringToFront();
     await page.screenshot({ path: join(evidence, path + '.png'), animations: 'disabled' });
     await page.waitForTimeout(900);
   };
@@ -49,8 +50,8 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
   }
   try {
     assert.deepEqual((await db.query('SELECT (SELECT count(*)::int FROM "user") AS users, (SELECT count(*)::int FROM boards) AS boards')).rows[0], { users: 0, boards: 0 });
-    const owner = await makeContext(desktop, { permissions: ['clipboard-read', 'clipboard-write'] });
-    const reviewer = await makeContext(phone, { isMobile: true, hasTouch: true });
+    const owner = await makeContext(desktop, { permissions: ['clipboard-read', 'clipboard-write'] }, true);
+    const reviewer = await makeContext(phone, { isMobile: true, hasTouch: true }, true);
     const unrelated = await makeContext(desktop);
     const editor = await owner.newPage();
     const guest = await reviewer.newPage();
@@ -117,6 +118,7 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
     await expect(drawer(editor).getByRole('heading', { name: copyTitle, exact: true })).toBeVisible();
     await button(drawer(editor), 'Close card details').click();
 
+    if (evidence) await guest.bringToFront();
     await signup(guest, collaborator);
     await button(guest, 'Your reviewer ID').tap();
     const reviewerId = await guest.getByRole('textbox', { name: 'Your reviewer ID' }).inputValue();
@@ -195,7 +197,7 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
     assert.equal((await db.query('SELECT owner_id FROM boards WHERE name=$1', ['Historical launch'])).rows[0].owner_id, oldId);
     console.log('Company first use passed with keyboard setup, 375px review, persisted content, revocation and native legacy email verification.');
   } finally {
-    await Promise.all(contexts.map(context => context.close()));
+    for (const context of contexts) await context.close();
     if (evidence && videos.reviewer && videos.owner) {
       await writeFile(join(evidence, 'videos.json'), JSON.stringify({
         owner: await videos.owner.path(),

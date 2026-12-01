@@ -1,7 +1,7 @@
 "use client";
 
-import { deleteApp, initializeApp, type FirebaseOptions } from "firebase/app";
-import { connectAuthEmulator, createUserWithEmailAndPassword, initializeAuth, inMemoryPersistence, sendEmailVerification, signInWithEmailAndPassword } from "firebase/auth";
+import { deleteApp, initializeApp, type FirebaseOptions } from "@firebase/app";
+import { connectAuthEmulator, createUserWithEmailAndPassword, initializeAuth, inMemoryPersistence, sendEmailVerification, signInWithEmailAndPassword } from "@firebase/auth";
 
 type Exchange = { error?: { message: string } };
 type Credentials = { email: string; password: string; name?: string };
