@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "id": "shadcn",
+  "version": "1.0.0",
+  "profile": "nextjs",
+  "stylesheet": "app/style.css",
+  "source_commit": "d4ded9a34053007dd6bd77c0bea5a6c2e8819b76"
+}
