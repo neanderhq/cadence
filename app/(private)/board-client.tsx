@@ -17,11 +17,11 @@ import { Badge } from "@/components/ui/badge";
 import { ConfirmDelete } from "@/components/ui/confirm-delete";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { LockKeyhole, ArrowLeft, ArrowRight, CalendarDays, Check, CheckSquare, ChevronDown, Clock3, LayoutList, MessageSquare, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
-import { DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, closestCenter, pointerWithin, rectIntersection, useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragOverEvent, type KeyboardCoordinateGetter, type UniqueIdentifier } from "@dnd-kit/core";
+import { DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useDroppable, useSensor, useSensors, type DragEndEvent, type DragOverEvent, type KeyboardCoordinateGetter, type UniqueIdentifier } from "@dnd-kit/core";
 import { SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { cardInsertion, isInteractiveTarget, type CardInsertion } from "@/lib/board-drag";
+import { boardCollision, cardInsertion, isInteractiveTarget, type CardInsertion } from "@/lib/board-drag";
 import { SignOutButton } from "../sign-out-button";
 import { apiRequest } from "./client-api";
 import { BoardCalendar } from "./board-calendar";
@@ -133,17 +133,6 @@ function SortableColumn({ column, busy, children }: { column: BoardColumnView; b
     onTouchStart={(event) => { if (!(event.target as Element).closest(".task-card") && !isInteractiveTarget(event.target, event.currentTarget)) listeners?.onTouchStart?.(event); }}
     onKeyDown={(event) => { if (event.target === event.currentTarget) listeners?.onKeyDown?.(event); }}>{children}</article>;
 }
-
-const boardCollision: CollisionDetection = (args) => {
-  const type = args.active.data.current?.type;
-  const droppableContainers = args.droppableContainers.filter((container) => type === "column" ? container.data.current?.type === "column" : container.data.current?.type !== "column");
-  const scoped = { ...args, droppableContainers };
-  if (type === "column" || !args.pointerCoordinates) return closestCenter(scoped);
-  const hits = pointerWithin(scoped);
-  if (hits.length) return hits.filter((hit) => droppableContainers.find((container) => container.id === hit.id)?.data.current?.type === "card").length
-    ? hits.filter((hit) => droppableContainers.find((container) => container.id === hit.id)?.data.current?.type === "card") : hits;
-  return rectIntersection(scoped);
-};
 
 const boardKeyboardCoordinates: KeyboardCoordinateGetter = (event, args) => {
   const containers = args.context.droppableContainers;

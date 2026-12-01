@@ -18,7 +18,7 @@ import { SelectField } from "../components/ui/select-field";
 import { SelectItem } from "../components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/ui/collapsible";
-import { cardInsertion } from "../lib/board-drag";
+import { boardCollision, cardInsertion } from "../lib/board-drag";
 import { Skeleton } from "../components/ui/skeleton";
 import { PageLoader, WorkspaceSkeleton, BoardSkeleton, CardDetailSkeleton } from "../components/loading-states";
 import RootLoading from "../app/loading";
@@ -171,6 +171,26 @@ test("card insertion uses canonical positions, including filtered and same-list 
   assert.equal(cardInsertion(columns, visible, "missing", "empty", null, false), null);
   assert.equal(cardInsertion(columns, visible, "moving", "missing", null, false), null);
   assert.deepEqual(cardInsertion(columns, [{ id: "review", cards: [] }], "moving", "review", null, false), { listId: "review", position: 5, beforeId: null });
+});
+
+test("a dragged list targets the list under the pointer, wherever it was grabbed", () => {
+  type CollisionArgs = Parameters<typeof boardCollision>[0];
+  const rect = (left: number) => ({ left, top: 0, width: 300, height: 600, right: left + 300, bottom: 600 });
+  const lists = [["review", 0], ["done", 320]] as const;
+  const collide = (id: string, dragged: number, pointer: { x: number; y: number } | null) => boardCollision({
+    active: { id, data: { current: { type: "column" } } },
+    collisionRect: rect(dragged),
+    droppableRects: new Map(lists.map(([list, left]) => [list, rect(left)])),
+    droppableContainers: lists.map(([list]) => ({ id: list, data: { current: { type: "column" } } })),
+    pointerCoordinates: pointer,
+  } as unknown as CollisionArgs)[0]?.id;
+
+  // Grabbed near one edge and dropped near the other: the list itself barely moves.
+  assert.equal(collide("review", 110, { x: 350, y: 10 }), "done");
+  assert.equal(collide("done", 210, { x: 270, y: 10 }), "review");
+  // Between lists, or with the keyboard, the nearest list is still the target.
+  assert.equal(collide("review", 200, { x: 310, y: 10 }), "done");
+  assert.equal(collide("review", 320, null), "done");
 });
 
 test("shared fields retain focus rings and list chrome belongs to the board", () => {
