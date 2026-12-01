@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { DashboardClient, type DashboardBoard } from "./dashboard-client";
 import { getAuth } from "../../server/auth";
 import { getDb } from "../../server/db";
-import { boardReviewers, boards, cards, lists } from "../../server/schema";
+import { boardReviewers, boards, cards, lists, workspaces } from "../../server/schema";
 
 export default async function HomePage() {
   const session = await getAuth().api.getSession({ headers: await headers() });
@@ -34,5 +34,6 @@ export default async function HomePage() {
   const sharedBoards = await getDb().select({ id: boards.id, name: boards.name }).from(boardReviewers)
     .innerJoin(boards, eq(boardReviewers.boardId, boards.id))
     .where(eq(boardReviewers.reviewerId, session.user.id)).orderBy(boards.name, boards.id);
-  return <DashboardClient initialBoards={dashboardBoards} userName={session.user.name} reviewerId={session.user.id} sharedBoards={sharedBoards} />;
+  const [workspace] = await getDb().select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.ownerId, session.user.id));
+  return <DashboardClient initialWorkspaceName={workspace?.name ?? null} initialBoards={dashboardBoards} userName={session.user.name} reviewerId={session.user.id} sharedBoards={sharedBoards} />;
 }

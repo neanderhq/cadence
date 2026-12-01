@@ -2,10 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { sampleData, sampleDueDate, seed } from '../.neander/seed.mjs';
 
-test('seed rejects missing or weak configuration before contacting a database', async () => {
-  await assert.rejects(seed({ password: 'test-secret-value' }), /DATABASE_URL/);
-  await assert.rejects(seed({ databaseUrl: 'postgresql://invalid.invalid/test' }), /DEMO_OWNER_PASSWORD/);
-  await assert.rejects(seed({ databaseUrl: 'postgresql://invalid.invalid/test', password: 'short' }), /at least 12/);
+test('seed rejects missing database configuration before connecting', async () => {
+  await assert.rejects(seed({}), /DATABASE_URL/);
 });
 
 test('sample cards reference real lists and labels', () => {

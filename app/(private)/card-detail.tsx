@@ -1,6 +1,21 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Label } from "@/components/ui/label";
+
+import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
+import { Checkbox } from "@/components/ui/checkbox";
+import { SelectField } from "@/components/ui/select-field";
+import { SelectItem } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+
+import { startTransition, useEffect, useRef, useState, type FormEvent } from "react";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { SaveStatus } from "@/components/ui/save-status";
+import { Skeleton } from "@/components/ui/skeleton";
+import { CardDetailSkeleton } from "@/components/loading-states";
+import { Check, Plus, X } from "lucide-react";
 import { BriefCopyForm } from "./brief-copy-form";
 import { apiRequest } from "./client-api";
 import type { BoardCardView, BoardColumnView } from "./board-client";
@@ -19,16 +34,18 @@ type Props = {
   columns: BoardColumnView[];
   initialPosition: number;
   onClose: () => void;
+  onRestoreFocus?: () => void;
   reviewOnly?: boolean;
   onCardChange?: (cardId: string, updates: Partial<BoardCardView> & { archived?: boolean }) => void;
   onBriefCopied?: (result: BriefCopyResult) => void;
   onMove?: (cardId: string, listId: string, position: number) => Promise<void>;
 };
 
-export function CardDetail({ boardId, cardId, columns, initialPosition, onClose, onCardChange, onMove, onBriefCopied, reviewOnly = false }: Props) {
+export function CardDetail({ boardId, cardId, columns, initialPosition, onClose, onRestoreFocus, onCardChange, onMove, onBriefCopied, reviewOnly = false }: Props) {
   const [card, setCard] = useState<DetailCard | null>(null);
   const [titleDraft, setTitleDraft] = useState("");
   const [descriptionDraft, setDescriptionDraft] = useState("");
+  const [editing, setEditing] = useState<Partial<Record<TextField, boolean>>>({});
   const [items, setItems] = useState<ChecklistItem[]>([]);
   const [itemDrafts, setItemDrafts] = useState<Record<string, string>>({});
   const [comments, setComments] = useState<CardComment[]>([]);
@@ -54,7 +71,6 @@ export function CardDetail({ boardId, cardId, columns, initialPosition, onClose,
   const failedText = useRef(new Set<TextField>());
   const closeRef = useRef<HTMLButtonElement>(null);
   const titleRef = useRef<HTMLTextAreaElement>(null);
-  const dialogRef = useRef<HTMLElement>(null);
 
   function startSaving() {
     if (savingRef.current) return false;
@@ -103,33 +119,8 @@ export function CardDetail({ boardId, cardId, columns, initialPosition, onClose,
   }, [boardId, cardId, reviewOnly]);
 
   useEffect(() => {
-    (loading ? closeRef.current : titleRef.current ?? closeRef.current)?.focus();
+    closeRef.current?.focus();
   }, [loading]);
-
-  useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        void requestClose();
-        return;
-      }
-      if (event.key !== "Tab" || !dialogRef.current) return;
-      const focusable = dialogRef.current.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex='0']");
-      if (focusable.length === 0) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      const inside = dialogRef.current.contains(document.activeElement);
-      if (event.shiftKey && (document.activeElement === first || !inside)) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && (document.activeElement === last || !inside)) {
-        event.preventDefault();
-        first.focus();
-      }
-    }
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  });
 
   function reflectChecklist(nextItems: ChecklistItem[]) {
     onCardChange?.(cardId, { checklistDone: nextItems.filter((item) => item.done).length, checklistTotal: nextItems.length });
@@ -159,8 +150,9 @@ export function CardDetail({ boardId, cardId, columns, initialPosition, onClose,
     const value = (field === "title" ? titleDraft : descriptionDraft).trim();
     if (field === "title" && (!value || value.length > 200)) {
       const message = !value ? "Card title is required." : "Card title must be 200 characters or fewer.";
+      failedText.current.add(field);
       setTextErrors((current) => ({ ...current, title: message }));
-      return;
+      return false;
     }
 
     const lastValue = queuedText.current[field]?.value ?? savedText.current[field];
@@ -202,12 +194,12 @@ export function CardDetail({ boardId, cardId, columns, initialPosition, onClose,
     closingRef.current = true;
     setClosing(true);
     // Escape does not blur a field before closing the editor.
-    saveTextOnBlur("title");
+    const validTitle = saveTextOnBlur("title");
     saveTextOnBlur("description");
     await textQueue.current;
     closingRef.current = false;
     setClosing(false);
-    if (!failedText.current.size) onClose();
+    if (validTitle !== false && !failedText.current.size) onClose();
   }
 
   async function copyBrief(title: string, listId: string, requestId: string) {
@@ -372,29 +364,37 @@ export function CardDetail({ boardId, cardId, columns, initialPosition, onClose,
   const availablePositions = (selectedColumn?.cards.length ?? 0) + (selectedColumn?.cards.some((item) => item.id === cardId) ? 0 : 1);
   const checklistPercent = items.length ? Math.round(items.filter((item) => item.done).length / items.length * 100) : 0;
 
+  const dirty = !reviewOnly && Boolean(card) && (titleDraft.trim() !== savedText.current.title || descriptionDraft.trim() !== savedText.current.description);
+
   return (
-    <div className="card-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) void requestClose(); }}>
-      <section className="card-dialog" role="dialog" aria-modal="true" aria-labelledby="card-dialog-title" ref={dialogRef}>
+    <Dialog open onOpenChange={(open) => { if (!open) void requestClose(); }}>
+      <DialogContent className="card-dialog card-drawer inset-y-0 left-auto right-0 top-0 flex h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 gap-0 rounded-none p-0 data-[state=open]:animate-none data-[state=closed]:animate-none sm:w-[min(760px,100vw)] sm:max-w-none" aria-labelledby="card-dialog-title" showCloseButton={false}
+        onOpenAutoFocus={(event) => { event.preventDefault(); closeRef.current?.focus(); }}
+        onCloseAutoFocus={(event) => { event.preventDefault(); if (!document.getElementById("card-dialog-title")) onRestoreFocus?.(); }}
+        onEscapeKeyDown={(event) => { event.preventDefault(); void requestClose(); }}
+        onInteractOutside={(event) => { event.preventDefault(); void requestClose(); }}>
+        <DialogDescription className="sr-only">{reviewOnly ? "Read this card and leave comments." : "Read this card. Select its title or description to edit. Changes save automatically when you leave a field."}</DialogDescription>
         <header className="card-dialog-header">
-          <span className="eyebrow" id="card-dialog-title">Card details</span>
-          <div className="card-dialog-heading-actions">
-            <span className="card-save-status" role="status">
-              {loading ? "" : saving || pendingTextCount ? "Saving…" : error || textErrors.title || textErrors.description ? "" : reviewOnly ? "Reviewer access" : "Changes save automatically"}
-            </span>
-            <button ref={closeRef} className="icon-button" type="button" onClick={() => void requestClose()} aria-label="Close card details">×</button>
+          <div className="dialog-record-heading">
+            <DialogTitle id="card-dialog-title" className={loading ? "sr-only" : "card-dialog-title text-base leading-snug sm:text-lg"}>{card ? titleDraft.trim() || card.title : "Card details"}</DialogTitle>
+            {loading && <Skeleton className="h-6 w-64 max-w-full" />}
+            {!loading && card && <SaveStatus loading={false} saving={saving || pendingTextCount > 0} dirty={dirty} failed={Boolean(error || textErrors.title || textErrors.description)} reviewOnly={reviewOnly} />}
           </div>
+          <Button variant="ghost" size="icon" ref={closeRef} className="icon-button shrink-0" type="button" onClick={() => void requestClose()} aria-label="Close card details"><X aria-hidden="true" /></Button>
         </header>
-        {loading ? <p className="detail-loading">Loading card details…</p> : error && !card ? <p className="app-error" role="alert">{error}</p> : card && (
+        {loading ? <CardDetailSkeleton /> : error && !card ? <p className="app-error" role="alert">{error}</p> : card && (
           <div className="card-dialog-content">
             {error && <p className="app-error detail-error" role="alert">{error}</p>}
             {reviewOnly ? <div className="reviewer-card-content">
               <h2>{card.title}</h2><h3>Description</h3><p>{card.description || "No description."}</p>
             </div> : <>
-            <label className="detail-field detail-title-field" htmlFor="card-detail-title">Title</label>
-            <textarea
+            <span className="detail-field detail-title-field">Title</span>
+            {editing.title || textErrors.title ? <Textarea
               id="card-detail-title"
+              aria-label="Title"
               ref={titleRef}
-              className="detail-title-input"
+              autoFocus={Boolean(editing.title)}
+              className="detail-title-input text-lg md:text-lg"
               rows={2}
               readOnly={closing}
               aria-invalid={textErrors.title ? true : undefined}
@@ -404,13 +404,15 @@ export function CardDetail({ boardId, cardId, columns, initialPosition, onClose,
                 setTitleDraft(event.target.value);
                 if (textErrors.title) setTextErrors((current) => ({ ...current, title: undefined }));
               }}
-              onBlur={() => saveTextOnBlur("title")}
-            />
+              onBlur={() => startTransition(() => { if (saveTextOnBlur("title") !== false) setEditing((current) => ({ ...current, title: false })); })}
+            /> : <Button variant="ghost" className="inline-card-text inline-card-title h-auto justify-start whitespace-pre-wrap text-left text-xl font-semibold" aria-label="Edit title" disabled={closing} onClick={() => setEditing((current) => ({ ...current, title: true }))}>{titleDraft}</Button>}
             {textErrors.title && <span id="card-detail-title-error" className="field-error" role="alert">{textErrors.title}</span>}
 
-            <label className="detail-field" htmlFor="card-detail-description">Description</label>
-            <textarea
+            <span className="detail-field">Description</span>
+            {editing.description || textErrors.description ? <Textarea
               id="card-detail-description"
+              aria-label="Description"
+              autoFocus={Boolean(editing.description)}
               className="detail-description"
               maxLength={10000}
               readOnly={closing}
@@ -421,9 +423,9 @@ export function CardDetail({ boardId, cardId, columns, initialPosition, onClose,
                 setDescriptionDraft(event.target.value);
                 if (textErrors.description) setTextErrors((current) => ({ ...current, description: undefined }));
               }}
-              onBlur={() => saveTextOnBlur("description")}
+              onBlur={() => startTransition(() => { saveTextOnBlur("description"); setEditing((current) => ({ ...current, description: false })); })}
               placeholder="Add more detail…"
-            />
+            /> : <Button variant="ghost" className="inline-card-text inline-card-description h-auto justify-start whitespace-pre-wrap text-left font-normal" aria-label="Edit description" disabled={closing} onClick={() => setEditing((current) => ({ ...current, description: true }))}>{descriptionDraft || "Add a description…"}</Button>}
             {textErrors.description && <span id="card-detail-description-error" className="field-error" role="alert">{textErrors.description}</span>}
 
             </>}
@@ -433,44 +435,44 @@ export function CardDetail({ boardId, cardId, columns, initialPosition, onClose,
             <section className="detail-section" aria-labelledby="labels-heading">
               <h3 id="labels-heading">Labels</h3>
               {reviewOnly ? <div className="label-row">{assignedLabels.length ? assignedLabels.map((label) => <span className="reviewer-label" key={label.id}><span className="label-swatch" style={{ backgroundColor: label.color }} />{label.name}</span>) : <p>No labels.</p>}</div> : <>
-              <div className="label-picker">{boardLabels.map((label) => <button type="button" disabled={saving} className={`label-toggle${assignedLabels.some((item) => item.id === label.id) ? " is-selected" : ""}`} key={label.id} onClick={() => void toggleLabel(label)}><span className="label-swatch" style={{ backgroundColor: label.color }} />{label.name}<span aria-hidden="true">{assignedLabels.some((item) => item.id === label.id) ? "✓" : "+"}</span></button>)}</div>
+              <div className="label-picker">{boardLabels.map((label) => <Button variant="outline" type="button" disabled={saving} aria-pressed={assignedLabels.some((item) => item.id === label.id)} className={`label-toggle aria-pressed:bg-accent aria-pressed:border-ring/50${assignedLabels.some((item) => item.id === label.id) ? " is-selected" : ""}`} key={label.id} onClick={() => void toggleLabel(label)}><span className="label-swatch" style={{ backgroundColor: label.color }} />{label.name}{assignedLabels.some((item) => item.id === label.id) ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}</Button>)}</div>
               <form className="new-label-form" onSubmit={(event) => void createLabel(event)}>
-                <label className="visually-hidden" htmlFor="new-label-name">New label name</label>
-                <input id="new-label-name" maxLength={80} disabled={saving} value={newLabelName} onChange={(event) => setNewLabelName(event.target.value)} placeholder="New label name" required />
-                <label className="visually-hidden" htmlFor="new-label-color">New label color</label>
-                <input id="new-label-color" type="color" disabled={saving} value={newLabelColor} onChange={(event) => setNewLabelColor(event.target.value)} />
-                <button className="button-small" type="submit" disabled={saving}>{saving ? "Saving…" : "Create label"}</button>
+                <Label className="visually-hidden" htmlFor="new-label-name">New label name</Label>
+                <Input id="new-label-name" maxLength={80} disabled={saving} value={newLabelName} onChange={(event) => setNewLabelName(event.target.value)} placeholder="New label name" required />
+                <Label className="visually-hidden" htmlFor="new-label-color">New label color</Label>
+                <Input className="size-9 shrink-0 p-1" id="new-label-color" type="color" disabled={saving} value={newLabelColor} onChange={(event) => setNewLabelColor(event.target.value)} />
+                <Button variant="default" className="button-small" type="submit" disabled={saving}>{saving ? "Saving…" : "Create label"}</Button>
               </form></>}
             </section>
 
             <section className="detail-section due-field" aria-labelledby="due-heading">
               <h3 id="due-heading">Due date</h3>
-              {reviewOnly ? <p>{card.dueDate ? <time dateTime={card.dueDate.slice(0, 10)}>{new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" }).format(new Date(card.dueDate))}</time> : "No due date."}</p> : <div className="due-input-row"><input aria-label="Due date" type="date" disabled={saving} value={card.dueDate ? new Date(card.dueDate).toISOString().slice(0, 10) : ""} onChange={(event) => void saveCardField("dueDate", event.target.value || null)} /><button className="button-quiet" type="button" disabled={!card.dueDate || saving} onClick={() => void saveCardField("dueDate", null)}>Clear date</button></div>}
+              {reviewOnly ? <p>{card.dueDate ? <time dateTime={card.dueDate.slice(0, 10)}>{new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" }).format(new Date(card.dueDate))}</time> : "No due date."}</p> : <div className="due-input-row"><Input aria-label="Due date" type="date" disabled={saving} value={card.dueDate ? new Date(card.dueDate).toISOString().slice(0, 10) : ""} onChange={(event) => void saveCardField("dueDate", event.target.value || null)} /><Button variant="ghost" className="button-quiet" type="button" disabled={!card.dueDate || saving} onClick={() => void saveCardField("dueDate", null)}>Clear date</Button></div>}
             </section>
 
             <section className="detail-section" aria-labelledby="checklist-heading">
               <div className="detail-section-heading"><h3 id="checklist-heading">Checklist <span>{items.filter((item) => item.done).length}/{items.length}</span></h3></div>
-              <div className="progress-track" role="progressbar" aria-label="Checklist progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={checklistPercent}><span style={{ width: `${checklistPercent}%` }} /></div>
+              <Progress aria-label="Checklist progress" value={checklistPercent} />
               {reviewOnly ? <ul className="reviewer-checklist">{items.map((item) => <li key={item.id}><span className="reviewer-checklist-status">{item.done ? "Done" : "Open"}</span><span>{item.text}</span></li>)}</ul> : <>
-              <div className="checklist-items">{items.map((item) => <div className="checklist-row" key={item.id}><label className="checklist-checkbox"><input type="checkbox" aria-label={`Mark ${item.text} ${item.done ? "incomplete" : "complete"}`} disabled={saving} checked={item.done} onChange={(event) => void updateChecklistItem(item, { done: event.target.checked })} /></label><input className={item.done ? "checklist-done" : ""} aria-label="Checklist item" maxLength={500} disabled={saving} value={itemDrafts[item.id] ?? item.text} onChange={(event) => setItemDrafts((current) => ({ ...current, [item.id]: event.target.value }))} onBlur={() => { const text = (itemDrafts[item.id] ?? item.text).trim(); if (text && text !== item.text) void updateChecklistItem(item, { text }); else setItemDrafts((current) => { const nextDrafts = { ...current }; delete nextDrafts[item.id]; return nextDrafts; }); }} /><button className="icon-button checklist-delete" type="button" disabled={saving} aria-label={`Delete ${item.text}`} onClick={() => void deleteChecklistItem(item)}>×</button></div>)}</div>
-              <form className="detail-inline-form" onSubmit={(event) => void addChecklistItem(event)}><input aria-label="New checklist item" maxLength={500} disabled={saving} value={newItem} onChange={(event) => setNewItem(event.target.value)} placeholder="Add an item…" /><button className="button-small" type="submit" disabled={saving || !newItem.trim()}>{saving ? "Saving…" : "Add"}</button></form></>}
+              <div className="checklist-items">{items.map((item) => <div className="checklist-row" key={item.id}><Label className="checklist-checkbox justify-center"><Checkbox aria-label={`Mark ${item.text} ${item.done ? "incomplete" : "complete"}`} disabled={saving} checked={item.done} onCheckedChange={(checked) => void updateChecklistItem(item, { done: checked === true })} /></Label><Input className={item.done ? "checklist-done" : ""} aria-label="Checklist item" maxLength={500} disabled={saving} value={itemDrafts[item.id] ?? item.text} onChange={(event) => setItemDrafts((current) => ({ ...current, [item.id]: event.target.value }))} onBlur={() => { const text = (itemDrafts[item.id] ?? item.text).trim(); if (text && text !== item.text) void updateChecklistItem(item, { text }); else setItemDrafts((current) => { const nextDrafts = { ...current }; delete nextDrafts[item.id]; return nextDrafts; }); }} /><Button variant="ghost" size="icon" className="icon-button checklist-delete" type="button" disabled={saving} aria-label={`Delete ${item.text}`} onClick={() => void deleteChecklistItem(item)}><X aria-hidden="true" /></Button></div>)}</div>
+              <form className="detail-inline-form" onSubmit={(event) => void addChecklistItem(event)}><Input aria-label="New checklist item" maxLength={500} disabled={saving} value={newItem} onChange={(event) => setNewItem(event.target.value)} placeholder="Add an item…" /><Button variant="default" className="button-small" type="submit" disabled={saving || !newItem.trim()}>{saving ? "Saving…" : "Add"}</Button></form></>}
             </section>
 
             <section className="detail-section" aria-labelledby="comments-heading">
               <h3 id="comments-heading">Comments <span>{comments.length}</span></h3>
-              <div className="comment-list">{comments.map((comment) => <article className="comment-item" key={comment.id}><div className="comment-byline"><strong>{comment.authorName}</strong><time dateTime={comment.createdAt}>{new Intl.DateTimeFormat("en-US", { timeZone: "UTC", dateStyle: "medium", timeStyle: "short" }).format(new Date(comment.createdAt))}</time>{comment.canDelete && <button className="button-quiet danger-text" type="button" disabled={saving} onClick={() => void deleteComment(comment)}>Delete</button>}</div><p>{comment.text}</p></article>)}</div>
-              <form className="comment-form" onSubmit={(event) => void addComment(event)}><label className="visually-hidden" htmlFor="new-card-comment">Add a comment</label><textarea id="new-card-comment" maxLength={5000} disabled={saving} value={newComment} onChange={(event) => setNewComment(event.target.value)} placeholder="Write a comment…" /><button className="button-small" type="submit" disabled={saving || !newComment.trim()}>{saving ? "Saving…" : "Add comment"}</button></form>
+              <div className="comment-list">{comments.map((comment) => <article className="comment-item" key={comment.id}><div className="comment-byline"><strong>{comment.authorName}</strong><time dateTime={comment.createdAt}>{new Intl.DateTimeFormat("en-US", { timeZone: "UTC", dateStyle: "medium", timeStyle: "short" }).format(new Date(comment.createdAt))}</time>{comment.canDelete && <Button variant="ghost" className="button-quiet danger-text text-destructive hover:text-destructive" type="button" disabled={saving} onClick={() => void deleteComment(comment)}>Delete</Button>}</div><p>{comment.text}</p></article>)}</div>
+              <form className="comment-form" onSubmit={(event) => void addComment(event)}><Label className="visually-hidden" htmlFor="new-card-comment">Add a comment</Label><Textarea id="new-card-comment" maxLength={5000} disabled={saving} value={newComment} onChange={(event) => setNewComment(event.target.value)} placeholder="Write a comment…" /><Button variant="default" className="button-small" type="submit" disabled={saving || !newComment.trim()}>{saving ? "Saving…" : "Add comment"}</Button></form>
             </section>
 
             {!reviewOnly && !card.archived && <section className="detail-section" aria-labelledby="move-heading">
               <h3 id="move-heading">Move to</h3>
-              <form className="move-card-form" onSubmit={(event) => void moveCard(event)}><label><span>List</span><select disabled={saving} value={selectedList} onChange={(event) => { setSelectedList(event.target.value); setSelectedPosition(1); }}>{columns.map((column) => <option value={column.id} key={column.id}>{column.name}</option>)}</select></label><label><span>Position</span><select disabled={saving} value={Math.min(selectedPosition, Math.max(1, availablePositions))} onChange={(event) => setSelectedPosition(Number(event.target.value))}>{Array.from({ length: Math.max(1, availablePositions) }, (_, index) => <option value={index + 1} key={index}>{index + 1}</option>)}</select></label><button className="button-small" type="submit" disabled={saving || !selectedList}>{saving ? "Moving…" : "Move card"}</button></form>
+              <form className="move-card-form" onSubmit={(event) => void moveCard(event)}><Label className="grid gap-2"><span>List</span><SelectField disabled={saving} value={selectedList} onValueChange={(value) => { setSelectedList(value); setSelectedPosition(1); }}>{columns.map((column) => <SelectItem value={column.id} key={column.id}>{column.name}</SelectItem>)}</SelectField></Label><Label className="grid gap-2"><span>Position</span><SelectField disabled={saving} value={String(Math.min(selectedPosition, Math.max(1, availablePositions)))} onValueChange={(value) => setSelectedPosition(Number(value))}>{Array.from({ length: Math.max(1, availablePositions) }, (_, index) => <SelectItem value={String(index + 1)} key={index}>{index + 1}</SelectItem>)}</SelectField></Label><Button variant="default" className="button-small" type="submit" disabled={saving || !selectedList}>{saving ? "Moving…" : "Move card"}</Button></form>
             </section>}
 
-            {!reviewOnly && <footer className="card-dialog-footer"><button className="button-quiet danger-text" type="button" disabled={card.archived || saving} onClick={() => void saveCardField("archived", true)}>{card.archived ? "Archived" : "Archive card"}</button>{failedText.current.size > 0 && !pendingTextCount && <button className="button-quiet" type="button" onClick={onClose}>Discard unsaved changes</button>}</footer>}
+            {!reviewOnly && <footer className="card-dialog-footer"><Button variant="ghost" className="button-quiet danger-text text-destructive hover:text-destructive" type="button" disabled={card.archived || saving} onClick={() => void saveCardField("archived", true)}>{card.archived ? "Archived" : "Archive card"}</Button>{failedText.current.size > 0 && !pendingTextCount && <Button variant="ghost" className="button-quiet" type="button" onClick={onClose}>Discard unsaved changes</Button>}</footer>}
           </div>
         )}
-      </section>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

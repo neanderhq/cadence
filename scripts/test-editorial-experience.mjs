@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { nativeLogin } from './test-native-auth.mjs';
 import { expect } from '@playwright/test';
 
 const desktop = { width: 1440, height: 1000 };
@@ -64,9 +65,9 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
   }
 
   async function signup(context, name) {
-    const account = await request(context, 'POST', '/api/auth/sign-up/email', 200, {
+    const account = await nativeLogin(context.request, origin, {
       name, email: `${randomUUID()}@example.invalid`, password: `Test-${randomUUID()}`,
-    });
+    }, true);
     createdUsers.push(account.user.id);
     return account.user.id;
   }
@@ -86,7 +87,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
 
   async function showCard(page, trigger, title) {
     await trigger.click();
-    await expect(dialog(page).getByLabel('Title', { exact: true })).toHaveValue(title);
+    await expect(button(dialog(page), 'Edit title')).toHaveText(title);
   }
 
   async function closeCard(page) {
@@ -128,11 +129,11 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     const calendarTitle = (page, offset) => page.getByRole('heading', { name: monthFormat.format(monthDay(offset, 1)), exact: true });
     const calendar = (page) => page.locator('.editorial-calendar');
     const scheduled = (page, title) => calendar(page).getByRole('button', { name: new RegExp('^' + title) });
-    const boardView = (page) => button(page, 'Board');
+    const boardView = (page) => page.getByRole('tab', { name: 'Board', exact: true });
 
     stage = 'editorial-calendar';
     await editor.goto(boardUrl);
-    await button(editor, 'Calendar').press('Enter');
+    await editor.getByRole('tab', { name: 'Calendar', exact: true }).press('Enter');
     await expect(calendarTitle(editor, 0)).toBeVisible();
     await expect(editor.getByRole('list', { name: 'Month grid', exact: true })).toBeVisible();
     for (const title of [sourceTitle, second.title]) {
@@ -174,12 +175,12 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await expect(scheduled(editor, sourceTitle)).toHaveCount(0);
     await editor.reload();
     await expect(cardButton(editor, sourceTitle).locator('.due-badge')).toContainText(new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(monthDay(1, 15)));
-    await button(editor, 'Calendar').click();
+    await editor.getByRole('tab', { name: 'Calendar', exact: true }).click();
     await button(editor, 'Next month').click();
     await expect(scheduled(editor, sourceTitle).locator('..')).toHaveAttribute('data-date', isoDay(1, 15));
 
     await mobile.goto(boardUrl);
-    await button(mobile, 'Calendar').tap();
+    await mobile.getByRole('tab', { name: 'Calendar', exact: true }).tap();
     await expect(scheduled(mobile, second.title).locator('..')).toHaveAttribute('data-date', isoDay(0, 12));
     await button(mobile, 'Next month').tap();
     await expect(mobile.getByRole('list', { name: 'Calendar agenda', exact: true })).toBeVisible();
@@ -214,7 +215,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     const briefTitle = (page) => dialog(page).getByLabel('Brief title', { exact: true });
     await expect(briefTitle(editor)).toBeFocused();
     await expect(briefTitle(editor)).toHaveValue(sourceTitle);
-    await expect(dialog(editor).getByLabel('Destination list')).toHaveValue(draft.id);
+    await expect(dialog(editor).getByLabel('Destination list')).toHaveText(draft.name);
     await tabTo(editor, button(dialog(editor), 'Cancel'));
     await editor.keyboard.press('Enter');
     await expect(copyTrigger).toBeFocused();
@@ -230,8 +231,14 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await editor.keyboard.press('ControlOrMeta+A');
     await editor.keyboard.type('Field guide follow-up');
     await tabTo(editor, dialog(editor).getByLabel('Destination list'));
+    await editor.keyboard.press('Enter');
+    await expect(editor.getByRole('listbox')).toBeVisible();
+    await expect(editor.getByRole('option', { name: draft.name, exact: true })).toBeFocused();
     await editor.keyboard.press('r');
-    await expect(dialog(editor).getByLabel('Destination list')).toHaveValue(ready.id);
+    await expect(editor.getByRole('option', { name: ready.name, exact: true })).toBeFocused();
+    await editor.keyboard.press('Enter');
+    await expect(dialog(editor).getByLabel('Destination list')).toHaveText(ready.name);
+    await expect(dialog(editor).getByLabel('Destination list')).toBeFocused();
     await tabTo(editor, button(dialog(editor), 'Create brief'));
     const copyPath = sourceApi + '/copy';
     const copyRequest = editor.waitForRequest((req) => req.url() === origin + copyPath && req.method() === 'POST');
@@ -244,10 +251,10 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     const payload = (await copyRequest).postDataJSON();
     await expect(dialog(editor).getByRole('alert')).toContainText('Check your connection');
     await expect(briefTitle(editor)).toHaveValue('Field guide follow-up');
-    await expect(dialog(editor).getByLabel('Destination list')).toHaveValue(ready.id);
+    await expect(dialog(editor).getByLabel('Destination list')).toHaveText(ready.name);
     await capture(editor, 'brief-copy-retry-desktop');
     await briefTitle(editor).press('Enter');
-    await expect(dialog(editor).getByLabel('Title', { exact: true })).toHaveValue('Field guide follow-up');
+    await expect(button(dialog(editor), 'Edit title')).toHaveText('Field guide follow-up');
     const replay = await request(owner, 'POST', copyPath, 200, payload);
     const copyApi = '/api/cards/' + replay.card.id;
     assert.deepEqual(await activeIds(), [second.id, replay.card.id]);
@@ -267,6 +274,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await expect(cardButton(editor, replay.card.title)).toBeFocused();
     await editor.reload();
     await showCard(editor, cardButton(editor, replay.card.title), replay.card.title);
+    await button(dialog(editor), 'Edit description').click();
     const description = dialog(editor).getByLabel('Description', { exact: true });
     await expect(description).toHaveValue(sourceDescription);
     const update = pendingResponse(editor, copyApi, 'PATCH');
@@ -279,15 +287,16 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
 
     await mobile.reload();
     await cardButton(mobile, sourceTitle).tap();
-    await expect(dialog(mobile).getByLabel('Title', { exact: true })).toHaveValue(sourceTitle);
+    await expect(button(dialog(mobile), 'Edit title')).toHaveText(sourceTitle);
     await button(dialog(mobile), 'Duplicate as new brief').tap();
     await briefTitle(mobile).fill('Field guide phone brief');
-    await dialog(mobile).getByLabel('Destination list').selectOption(ready.id);
+    await dialog(mobile).getByLabel('Destination list').tap();
+    await mobile.getByRole('option', { name: ready.name, exact: true }).tap();
     await noHorizontalOverflow(mobile);
     await dialog(mobile).getByRole('heading', { name: 'Duplicate as new brief' }).scrollIntoViewIfNeeded();
     await capture(mobile, 'brief-copy-phone');
     await button(dialog(mobile), 'Create brief').tap();
-    await expect(dialog(mobile).getByLabel('Title', { exact: true })).toHaveValue('Field guide phone brief');
+    await expect(button(dialog(mobile), 'Edit title')).toHaveText('Field guide phone brief');
     await mobile.reload();
     assert.ok((await request(owner, 'GET', listApi, 200)).some((card) => card.title === 'Field guide phone brief'));
     const concurrent = { title: 'Field guide replay', listId: ready.id, requestId: randomUUID() };
@@ -314,7 +323,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await request(outsider, 'POST', copyPath, 404, { ...payload, requestId: randomUUID() });
     await editor.goto(boardUrl);
     await button(editor, 'Reviewer access').press('Enter');
-    const accessPanel = (page) => page.getByRole('region', { name: 'Private reviewer access' });
+    const accessPanel = (page) => page.getByRole('dialog', { name: 'Private reviewer access' });
     const reviewerIdInput = editor.getByRole('textbox', { name: 'Reviewer ID', exact: true });
     await expect(reviewerIdInput).toBeFocused();
     await editor.keyboard.type('missing-fixture-account');
@@ -342,11 +351,11 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await expect(reviewerPage.getByRole('heading', { name: board.name, exact: true })).toBeVisible();
     await expect(cardButton(reviewerPage, archived.title)).toHaveCount(0);
     await expect(button(reviewerPage, 'Reviewer access')).toHaveCount(0);
-    await expect(button(reviewerPage, 'Calendar')).toHaveCount(0);
+    await expect(reviewerPage.getByRole('tab', { name: 'Calendar', exact: true })).toHaveCount(0);
     await capture(reviewerPage, 'reviewer-board-desktop');
     await cardButton(reviewerPage, sourceTitle).press('Enter');
     const review = dialog(reviewerPage);
-    await expect(review.getByRole('heading', { name: sourceTitle })).toBeVisible();
+    await expect(review.locator('.card-dialog-header').getByRole('heading', { name: sourceTitle, exact: true })).toBeVisible();
     await expect(review.getByText(sourceDescription)).toBeVisible();
     await expect(review.getByText('Fact-check', { exact: true })).toBeVisible();
     await expect(review.getByText('Verify every quote', { exact: true })).toBeVisible();
@@ -429,8 +438,12 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await reviewerPage.goto(origin);
     await expect(reviewerPage.getByRole('link', { name: board.name, exact: true })).toHaveCount(0);
     const revoked = await reviewerPage.goto(boardUrl);
-    assert.equal(revoked.status(), 404);
+    assert.ok([200, 404].includes(revoked.status()), 'Revoked board navigation must render a normal or streamed not-found response');
+    await expect(reviewerPage.getByRole('heading', { name: 'Board not found', exact: true })).toBeVisible();
+    await expect(reviewerPage.locator('head meta[name="robots"]')).toHaveAttribute('content', /noindex/);
     await expect(reviewerPage.getByRole('heading', { name: board.name, exact: true })).toHaveCount(0);
+    await expect(reviewerPage.locator('.task-card-open')).toHaveCount(0);
+    await expect(reviewerPage.getByText(sourceTitle, { exact: true })).toHaveCount(0);
     assert.equal((await request(owner, 'GET', sourceApi + '/comments', 200)).some((comment) => comment.id === reviewerComment.id), true);
     await mobile.getByRole('textbox', { name: 'Reviewer ID', exact: true }).fill(reviewerId);
     await button(mobile, 'Grant access').tap();
