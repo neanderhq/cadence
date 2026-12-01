@@ -13,6 +13,7 @@ import { verifyEditorialExperience } from './test-editorial-experience.mjs';
 import { startAuthEmulator, nativeLogin } from './test-native-auth.mjs';
 import { verifyFirstUse } from './test-first-use.mjs';
 import { verifyCardExperience } from './test-card-experience.mjs';
+import { verifyListOrder } from './test-list-order.mjs';
 import { DEMO_OWNER_ID, DEMO_EMAIL, seed } from '../.neander/seed.mjs';
 
 const exec = promisify(execFile);
@@ -110,6 +111,7 @@ try {
   const drafting = lists.find(list => list.name === 'Drafting');
   const readyList = lists.find(list => list.name === 'Ready');
   await verifyCardExperience(browser, context, origin.origin, board, ideas);
+  await verifyListOrder(context, origin.origin);
   await verifyEditorialExperience(browser, context, origin.origin, { createdUsers: editorialUsers });
   const cards = await json(await context.request.get(`${origin.origin}/api/lists/${ideas.id}/cards`));
   const card = cards[0];
