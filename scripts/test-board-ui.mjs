@@ -291,6 +291,27 @@ try {
   await expect.poll(() => orders.length).toBe(2);
   assert.deepEqual(orders.at(-1).listIds, ['review', 'ideas', 'empty']);
   await reset();
+  // The list under the pointer is the target, wherever the dragged list was grabbed.
+  const lists = board.columns.map(({ id, name }) => ({ id, name }));
+  for (const source of lists) for (const destination of lists.filter((list) => list !== source)) {
+    for (const [grab, drop] of [[.8, .1], [.1, .9]]) {
+      await reset();
+      const saved = orders.length;
+      const start = await column(source.name).boundingBox();
+      const end = await column(destination.name).boundingBox();
+      assert.ok(start && end);
+      await page.mouse.move(start.x + start.width * grab, start.y + 6); await page.mouse.down();
+      await page.mouse.move(start.x + start.width * grab + 12, start.y + 6, { steps: 3 });
+      await page.mouse.move(end.x + end.width * drop, end.y + 6, { steps: 20 }); await page.mouse.up();
+      const move = `${source.name} onto ${destination.name}, grabbed at ${grab} and dropped at ${drop}`;
+      await expect.poll(() => orders.length, { message: move }).toBe(saved + 1);
+      const order = lists.map((list) => list.id).filter((id) => id !== source.id);
+      order.splice(lists.indexOf(destination), 0, source.id);
+      assert.deepEqual(orders.at(-1).listIds, order, move);
+      await expect(page.locator('.list-column h2')).toHaveText(order.map((id) => lists.find((list) => list.id === id).name));
+    }
+  }
+  await reset();
   await card('alpha').focus(); await page.keyboard.press('Space'); await page.keyboard.press('ArrowDown');
   await expect(page.locator('.card-insertion-slot')).toHaveCount(1);
   await page.keyboard.press('Space');
