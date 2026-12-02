@@ -373,7 +373,7 @@ html { min-height: 100%; }
 .card-dialog-header { position: sticky; z-index: 2; top: 0; background: var(--background); }
 .board-label-filters label { min-height: 40px; padding: .2rem .15rem; }
 .card-drag-handle { flex: 0 0 auto; cursor: grab; touch-action: none; }
-.checklist-checkbox { display: grid; width: 36px; height: 36px; flex: 0 0 36px; place-items: center; }
+.checklist-checkbox { display: grid; width: 36px; height: 36px; flex: 0 0 36px; place-items: center start; }
 
 .board-heading h1, .board-heading p:not(.eyebrow) { overflow-wrap: anywhere; }
 
