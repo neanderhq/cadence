@@ -304,7 +304,7 @@ html { min-height: 100%; }
 .card-drag-handle { flex: 0 0 auto; cursor: grab; touch-action: none; }
 .card-drag-handle:active { cursor: grabbing; }
 .task-card-title { display: block; color: var(--foreground); font-size: 0.875rem; font-weight: 500; line-height: 1.5; overflow-wrap: anywhere; }
-.task-card-open:hover .task-card-title { text-decoration: underline; text-underline-offset: 4px; }
+.task-card:hover .task-card-title, .task-card-open:hover .task-card-title { text-decoration: underline; text-underline-offset: 4px; }
 .card-move-details { margin-top: .18rem; border-top: 1px solid var(--border); }
 .card-move-form { display: grid; gap: .35rem; padding: .45rem 0 .15rem; }
 .card-move-form label, .move-card-form label { display: grid; gap: .18rem; color: var(--muted-foreground); font-size: 0.875rem; font-weight: 600; }
