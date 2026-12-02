@@ -183,7 +183,9 @@ html { min-height: 100%; }
 .board-scroll { position: relative; width: 100%; max-width: 100%; min-width: 0; flex: 1 0 auto; min-height: 360px; overflow-x: auto; contain: inline-size; scroll-snap-type: x proximity; scrollbar-color: var(--border) transparent; scrollbar-width: thin; }
 .list-track { display: flex; min-width: max-content; align-items: flex-start; gap: 16px; padding: 4px 1px 20px; }
 .list-column { position: relative; display: flex; width: 310px; flex: 0 0 310px; flex-direction: column; border: 0; border-radius: var(--radius); background: var(--muted); cursor: grab; outline: none; }
-.list-column:focus-visible, .task-card:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+.task-card:has(.task-card-open-button:focus-visible) { outline: 3px solid var(--ring); outline-offset: 2px; }
+.task-card-open-button { cursor: inherit; border-radius: calc(var(--radius) - 2px); outline: none; }
+.checklist-checkbox { min-width: 24px; min-height: 24px; flex: 0 0 auto; }
 .list-column.is-dragging { z-index: 5; opacity: .6; }
 .labels-filter { flex: 1 1 210px; min-width: 0; }
 .card-position { position: relative; flex: 0 0 auto; }
@@ -488,4 +490,17 @@ html { min-height: 100%; }
   .list-column { width: min(310px, calc(100vw - 42px)); flex-basis: min(310px, calc(100vw - 42px)); }
   .reviewer-id-controls { grid-template-columns: minmax(0, 1fr); }
 }
+}
+
+/* Outside the components layer so it wins over the Button size utilities. */
+.list-reorder-handle { align-self: flex-start; margin: .5rem .5rem 0; transition: none; }
+.list-reorder-handle:not(:focus-visible) { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Phones: give small controls a 44px touch area without changing how they look.
+   The checklist checkbox uses its 44px label instead, so its area never covers the item text. */
+@media (max-width: 620px) {
+  :is(button, a[data-slot="button"], .brand):not(.absolute, .fixed, [role="checkbox"], .list-reorder-handle) { position: relative; }
+  :is(button, a[data-slot="button"], .brand):not(.absolute, .fixed, [role="checkbox"], .list-reorder-handle)::before { position: absolute; inset: min(0px, calc((100% - 44px) / 2)); content: ""; }
+  .checklist-checkbox { width: 44px; height: 44px; flex-basis: 44px; }
+  .label-picker { gap: .5rem; }
 }

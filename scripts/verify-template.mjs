@@ -134,12 +134,12 @@ try {
   await page.locator('.task-card-open').filter({ hasText: card.title }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('Title', { exact: true })).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: 'Edit title', exact: true })).toHaveText(card.title);
-  await dialog.getByRole('button', { name: 'Edit title', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: /, edit title$/ })).toHaveText(card.title);
+  await dialog.getByRole('button', { name: /, edit title$/ }).click();
   const updatedTitle = `${card.title} — edited`;
   await dialog.getByLabel('Title', { exact: true }).fill(updatedTitle);
   const saved = page.waitForResponse(response => response.url().endsWith(`/api/cards/${card.id}`) && response.request().method() === 'PATCH');
-  await dialog.getByRole('button', { name: 'Edit description', exact: true }).click();
+  await dialog.getByRole('button', { name: /, edit description$/ }).click();
   await json(await saved);
   await dialog.locator('.move-card-form').getByRole('combobox').first().click();
   await page.getByRole('option', { name: readyList.name, exact: true }).click();

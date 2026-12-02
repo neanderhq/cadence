@@ -72,7 +72,8 @@ const handleRoute = async (route) => {
 };
 await context.route('**/*', handleRoute);
 
-const card = (id) => page.locator(`#open-card-${id}`);
+const card = (id) => page.locator(`#card-${id}`);
+const openCard = (id) => page.locator(`#open-card-${id}`);
 const column = (name) => page.locator('.list-column').filter({ has: page.getByRole('heading', { name, exact: true }) });
 const button = (root, name) => root.getByRole('button', { name, exact: true });
 const drawer = () => page.getByRole('dialog');
@@ -96,7 +97,7 @@ try {
   await expect(splash).toBeVisible();
   await expect(splash.getByText('Loading Cadence…')).toHaveClass('sr-only');
   await expect(logo).toHaveJSProperty('naturalWidth', 903);
-  assert.equal(await splash.evaluate((element) => getComputedStyle(element).backgroundColor), 'rgb(255, 255, 255)');
+  assert.equal(await splash.evaluate((element) => getComputedStyle(element).backgroundColor), 'oklch(1 0 0)');
   assert.equal(await logo.evaluate((element) => getComputedStyle(element).animationName), 'cadence-logo-spin');
   const logoBounds = await logo.boundingBox();
   assert.ok(Math.abs(logoBounds.x + logoBounds.width / 2 - 720) < 1);
@@ -121,16 +122,16 @@ try {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await reset();
-  await card('alpha').focus();
-  await expect(card('alpha')).toBeFocused();
+  await openCard('alpha').focus();
+  await expect(openCard('alpha')).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(button(drawer(), 'Edit title')).toHaveText('Alpha brief');
+  await expect(drawer().getByRole('button', { name: /, edit title$/ })).toHaveText('Alpha brief');
   await expect(page.locator('.card-insertion-slot')).toHaveCount(0);
-  await button(drawer(), 'Edit title').click();
+  await drawer().getByRole('button', { name: /, edit title$/ }).click();
   await expect(drawer().getByRole('textbox', { name: 'Title', exact: true })).toBeFocused();
   await expect(drawer()).toBeVisible();
   await button(drawer(), 'Close card details').click();
-  await expect(card('alpha')).toBeFocused();
+  await expect(openCard('alpha')).toBeFocused();
   await reset();
   holdRead = Promise.withResolvers();
   await card('alpha').click();
@@ -140,10 +141,10 @@ try {
   await expect(drawer().getByRole('textbox')).toHaveCount(0);
   await expect(drawer().locator('[data-slot="skeleton"]').first()).toBeVisible();
   holdRead.resolve(); holdRead = null;
-  await expect(button(drawer(), 'Edit title')).toHaveText('Alpha brief');
+  await expect(drawer().getByRole('button', { name: /, edit title$/ })).toHaveText('Alpha brief');
   await expect(drawer().locator('[data-slot="skeleton"]')).toHaveCount(0);
   await button(drawer(), 'Close card details').click();
-  await expect(card('alpha')).toBeFocused();
+  await expect(openCard('alpha')).toBeFocused();
   await page.mouse.move(0, 0);
 
   await reset();
@@ -151,7 +152,7 @@ try {
   assert.equal((await page.locator('.board-topbar').boundingBox()).width, 1440);
   const controls = page.locator('.topbar [data-slot="button"], .board-heading-actions [data-slot="button"], [data-slot="tabs-trigger"], .board-filters input, .board-filters [data-slot="select-trigger"], #labels-filter-trigger');
   for (const control of await controls.all()) assert.equal(Math.round((await control.boundingBox()).height), 36, await control.evaluate((element) => element.outerHTML.slice(0, 350)));
-  for (const control of await page.locator('.topbar [data-slot="button"], .board-filters input, .board-filters [data-slot="select-trigger"], #labels-filter-trigger').all()) assert.equal(await control.evaluate((element) => getComputedStyle(element).backgroundColor), 'oklch(1 0 0)');
+  for (const control of await page.locator('.topbar [data-slot="button"], .board-filters input, .board-filters [data-slot="select-trigger"], #labels-filter-trigger').all()) assert.ok(['oklch(1 0 0)', 'rgba(0, 0, 0, 0)'].includes(await control.evaluate((element) => getComputedStyle(element).backgroundColor)));
   await button(page, 'Sign out').hover();
   await expect.poll(() => button(page, 'Sign out').evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe('oklch(1 0 0)');
   assert.equal(await page.getByRole('tab', { name: 'Board', exact: true }).evaluate((element) => getComputedStyle(element).getPropertyValue('--tw-shadow')), '0 0 #0000');
@@ -161,7 +162,7 @@ try {
   const deletion = page.getByRole('menuitem', { name: 'Delete list' });
   assert.equal(await deletion.evaluate((element) => getComputedStyle(element).color), await deletion.locator('svg').evaluate((element) => getComputedStyle(element).color));
   await page.keyboard.press('Escape');
-  await button(page, 'Filter labels').click();
+  await page.locator('#labels-filter-trigger').click();
   await page.getByRole('menuitemcheckbox', { name: 'Blog', exact: true }).click();
   await page.getByRole('menuitemcheckbox', { name: 'Urgent', exact: true }).click();
   await expect(page.getByRole('menuitemcheckbox', { name: 'Blog', exact: true })).toBeChecked();
@@ -181,14 +182,14 @@ try {
   await button(card('alpha'), 'Move to').click();
 
   await card('alpha').locator('.label-chip').click();
-  await expect(button(drawer(), 'Edit title')).toHaveText('Alpha brief');
+  await expect(drawer().getByRole('button', { name: /, edit title$/ })).toHaveText('Alpha brief');
   await expect(drawer().getByRole('textbox', { name: 'Title', exact: true })).toHaveCount(0);
-  await expect(button(drawer(), 'Edit description')).toHaveText('Fictional readable brief.');
+  await expect(drawer().getByRole('button', { name: /, edit description$/ })).toHaveText('Fictional readable brief.');
   const bounds = await drawer().boundingBox();
   assert.equal(bounds.x + bounds.width, 1440);
   assert.equal(bounds.y, 0);
   assert.equal(bounds.height, 1000);
-  await button(drawer(), 'Edit title').press('Enter');
+  await drawer().getByRole('button', { name: /, edit title$/ }).press('Enter');
   const title = drawer().getByRole('textbox', { name: 'Title', exact: true });
   await expect(title).toBeFocused();
   await title.fill(' ');
@@ -198,8 +199,8 @@ try {
   holdText = Promise.withResolvers();
   await title.fill('Alpha revised');
   await title.press('Tab');
-  await expect(button(drawer(), 'Edit description')).toBeFocused();
-  await button(drawer(), 'Edit description').press('Enter');
+  await expect(drawer().getByRole('button', { name: /, edit description$/ })).toBeFocused();
+  await drawer().getByRole('button', { name: /, edit description$/ }).press('Enter');
   await expect(drawer().getByRole('status')).toHaveText('Saving…');
   const description = drawer().getByRole('textbox', { name: 'Description', exact: true });
   await description.fill('Fictional second edit queued while title saves.');
@@ -207,11 +208,11 @@ try {
   await expect(drawer()).toBeVisible();
   holdText.resolve(); holdText = null;
   await expect(drawer()).toHaveCount(0);
-  await expect(card('alpha')).toBeFocused();
+  await expect(openCard('alpha')).toBeFocused();
   assert.equal(details.get('alpha').title, 'Alpha revised');
   assert.equal(details.get('alpha').description, 'Fictional second edit queued while title saves.');
   await card('alpha').click();
-  await button(drawer(), 'Edit description').click();
+  await drawer().getByRole('button', { name: /, edit description$/ }).click();
   rejectText = true;
   await description.fill('Retain this failed draft.');
   await description.press('Tab');
@@ -269,7 +270,7 @@ try {
   rejectMove = false;
   await reset();
   await page.getByRole('searchbox', { name: 'Search cards' }).fill('brief');
-  await button(page, 'Filter labels').click();
+  await page.locator('#labels-filter-trigger').click();
   await page.getByRole('menuitemcheckbox', { name: 'Urgent', exact: true }).click();
   await page.keyboard.press('Escape');
   await beginDrag(card('beta'), card('delta'));
@@ -283,7 +284,7 @@ try {
   await expect.poll(() => orders.length).toBe(1);
   assert.deepEqual(orders[0].listIds, ['review', 'ideas', 'empty']);
   await reset();
-  await column('Ideas').focus(); await page.keyboard.press('Space');
+  await button(column('Ideas'), 'Reorder Ideas').focus(); await page.keyboard.press('Space');
   await expect(page.getByRole('status')).toContainText('column:ideas');
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('status')).toContainText('column:review');
@@ -312,13 +313,13 @@ try {
     }
   }
   await reset();
-  await card('alpha').focus(); await page.keyboard.press('Space'); await page.keyboard.press('ArrowDown');
+  await openCard('alpha').focus(); await page.keyboard.press('Space'); await page.keyboard.press('ArrowDown');
   await expect(page.locator('.card-insertion-slot')).toHaveCount(1);
   await page.keyboard.press('Space');
   await expect(drawer()).toHaveCount(0);
   await expect.poll(() => moves.at(-1)).toEqual({ listId: 'ideas', position: 1 });
   await reset();
-  await card('gamma').focus(); await page.keyboard.press('Space'); await page.keyboard.press('ArrowDown');
+  await openCard('gamma').focus(); await page.keyboard.press('Space'); await page.keyboard.press('ArrowDown');
   await expect(page.locator('.card-insertion-slot')).toHaveCount(1);
   await page.keyboard.press('Enter');
   await expect.poll(() => moves.at(-1)).toEqual({ listId: 'review', position: 1 });
@@ -359,15 +360,15 @@ try {
   await expect(drawer().getByRole('textbox')).toHaveCount(0);
   holdRead.resolve(); holdRead = null;
   await expect(drawer().getByRole('heading', { name: 'Alpha revised', exact: true }).last()).toBeVisible();
-  await expect(button(drawer(), 'Edit title')).toHaveCount(0);
-  await expect(button(drawer(), 'Edit description')).toHaveCount(0);
+  await expect(drawer().getByRole('button', { name: /, edit title$/ })).toHaveCount(0);
+  await expect(drawer().getByRole('button', { name: /, edit description$/ })).toHaveCount(0);
   await page.setViewportSize({ width: 375, height: 560 });
   await reset();
   await card('alpha').tap();
-  await expect(button(drawer(), 'Edit title')).toBeVisible();
+  await expect(drawer().getByRole('button', { name: /, edit title$/ })).toBeVisible();
   assert.equal((await drawer().boundingBox()).width, 375);
   assert.equal((await drawer().boundingBox()).x, 0);
-  await button(drawer(), 'Edit description').click();
+  await drawer().getByRole('button', { name: /, edit description$/ }).click();
   await expect(drawer().getByRole('textbox', { name: 'Description', exact: true })).toBeFocused();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(errors, []);

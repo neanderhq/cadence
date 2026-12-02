@@ -405,7 +405,7 @@ export function CardDetail({ boardId, cardId, columns, initialPosition, onClose,
                 if (textErrors.title) setTextErrors((current) => ({ ...current, title: undefined }));
               }}
               onBlur={() => startTransition(() => { if (saveTextOnBlur("title") !== false) setEditing((current) => ({ ...current, title: false })); })}
-            /> : <Button variant="ghost" className="inline-card-text inline-card-title h-auto justify-start whitespace-pre-wrap text-left text-xl font-semibold" aria-label="Edit title" disabled={closing} onClick={() => setEditing((current) => ({ ...current, title: true }))}>{titleDraft}</Button>}
+            /> : <Button variant="ghost" className="inline-card-text inline-card-title h-auto justify-start whitespace-pre-wrap text-left text-xl font-semibold" aria-label={`${titleDraft}, edit title`} disabled={closing} onClick={() => setEditing((current) => ({ ...current, title: true }))}>{titleDraft}</Button>}
             {textErrors.title && <span id="card-detail-title-error" className="field-error" role="alert">{textErrors.title}</span>}
 
             <span className="detail-field">Description</span>
@@ -425,7 +425,7 @@ export function CardDetail({ boardId, cardId, columns, initialPosition, onClose,
               }}
               onBlur={() => startTransition(() => { saveTextOnBlur("description"); setEditing((current) => ({ ...current, description: false })); })}
               placeholder="Add more detail…"
-            /> : <Button variant="ghost" className="inline-card-text inline-card-description h-auto justify-start whitespace-pre-wrap text-left font-normal" aria-label="Edit description" disabled={closing} onClick={() => setEditing((current) => ({ ...current, description: true }))}>{descriptionDraft || "Add a description…"}</Button>}
+            /> : <Button variant="ghost" className="inline-card-text inline-card-description h-auto justify-start whitespace-pre-wrap text-left font-normal" aria-label={`${descriptionDraft || "Add a description…"}, edit description`} disabled={closing} onClick={() => setEditing((current) => ({ ...current, description: true }))}>{descriptionDraft || "Add a description…"}</Button>}
             {textErrors.description && <span id="card-detail-description-error" className="field-error" role="alert">{textErrors.description}</span>}
 
             </>}

@@ -16,7 +16,7 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDelete } from "@/components/ui/confirm-delete";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { LockKeyhole, ArrowLeft, ArrowRight, CalendarDays, Check, CheckSquare, ChevronDown, Clock3, LayoutList, MessageSquare, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { LockKeyhole, ArrowLeft, ArrowRight, CalendarDays, Check, CheckSquare, ChevronDown, Clock3, GripVertical, LayoutList, MessageSquare, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useDroppable, useSensor, useSensors, type DragEndEvent, type DragOverEvent, type KeyboardCoordinateGetter, type UniqueIdentifier } from "@dnd-kit/core";
 import { SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -45,6 +45,7 @@ export type BoardView = { id: string; name: string; columns: BoardColumnView[] }
 
 type Props = { initialBoard: BoardView; initialArchivedCards: ArchivedCardView[]; initialReviewer: { id: string; name: string } | null };
 const CARD_TRIGGER_PREFIX = "open-card-";
+const CARD_PREFIX = "card-";
 
 type SortableCardProps = {
   card: BoardCardView;
@@ -62,7 +63,7 @@ function SortableCard({ card, column, columns, busy, onOpen, onMove, formatDueDa
   const [targetListId, setTargetListId] = useState(column.id);
   const [targetPosition, setTargetPosition] = useState(index + 1);
   const [moveError, setMoveError] = useState("");
-  const { attributes, listeners, setNodeRef, isDragging } = useSortable({
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useSortable({
     id: card.id,
     data: { type: "card", listId: column.id },
     disabled: busy,
@@ -88,25 +89,22 @@ function SortableCard({ card, column, columns, busy, onOpen, onMove, formatDueDa
   }
 
   return (
-    <Card ref={setNodeRef} {...attributes} {...listeners} id={CARD_TRIGGER_PREFIX + card.id} aria-label={card.title} aria-roledescription="draggable card" className={`gap-0 py-3 task-card task-card-open${isDragging ? " is-dragging" : ""}`}
-      onMouseDown={(event) => { if (!isInteractiveTarget(event.target, event.currentTarget)) listeners?.onMouseDown?.(event); }}
-      onTouchStart={(event) => { if (!isInteractiveTarget(event.target, event.currentTarget)) listeners?.onTouchStart?.(event); }}
-      onKeyDown={(event) => {
-        if (event.target !== event.currentTarget) return;
-        if (event.key === "Enter" && !suppressOpen()) { event.preventDefault(); onOpen(); }
-        else listeners?.onKeyDown?.(event);
-      }}
+    <Card ref={setNodeRef} id={CARD_PREFIX + card.id} className={`gap-0 py-3 task-card task-card-open${isDragging ? " is-dragging" : ""}`}
+      onMouseDown={(event) => { if (startsCardDrag(event.target, event.currentTarget)) listeners?.onMouseDown?.(event); }}
+      onTouchStart={(event) => { if (startsCardDrag(event.target, event.currentTarget)) listeners?.onTouchStart?.(event); }}
       onClick={(event) => { if (!isInteractiveTarget(event.target, event.currentTarget) && !suppressOpen()) onOpen(); }}>
       <div className="task-card-topline">
         {card.labels.length > 0 && <div className="label-row">{card.labels.map((label) => <Badge variant="secondary" className="label-chip" key={label.id}><span className="label-filter-dot" style={{ backgroundColor: label.color }} />{label.name}</Badge>)}</div>}
       </div>
-      <div className="task-card-content block w-full py-1 text-left"><span className="task-card-title">{card.title}</span>
+      <button ref={setActivatorNodeRef} type="button" {...attributes} id={CARD_TRIGGER_PREFIX + card.id} aria-roledescription="draggable card" className="task-card-content task-card-open-button block w-full py-1 text-left"
+        onKeyDown={(event) => { if (event.key !== "Enter") listeners?.onKeyDown?.(event); }}
+        onClick={() => { if (!suppressOpen()) onOpen(); }}><span className="task-card-title">{card.title}</span>
         {(due || card.checklistTotal > 0 || card.commentCount > 0) && <span className="card-meta">
-          {due && <span className={`due-badge${due.overdue ? " is-overdue" : ""}`}><Clock3 aria-hidden="true" size={14} /> {due.label}</span>}
-          {card.checklistTotal > 0 && <span className="meta-count" aria-label={`${card.checklistDone} of ${card.checklistTotal} checklist items complete`}><CheckSquare aria-hidden="true" size={14} /> {card.checklistDone}/{card.checklistTotal}</span>}
-          {card.commentCount > 0 && <span className="meta-count" aria-label={`${card.commentCount} comments`}><MessageSquare aria-hidden="true" size={14} /> {card.commentCount}</span>}
+          {due && <span className={`due-badge${due.overdue ? " is-overdue" : ""}`}><Clock3 aria-hidden="true" size={14} /> {due.overdue && <span className="visually-hidden">Overdue, due</span>}{due.label}</span>}
+          {card.checklistTotal > 0 && <span className="meta-count"><CheckSquare aria-hidden="true" size={14} /> <span aria-hidden="true">{card.checklistDone}/{card.checklistTotal}</span><span className="visually-hidden">{card.checklistDone} of {card.checklistTotal} checklist items complete</span></span>}
+          {card.commentCount > 0 && <span className="meta-count"><MessageSquare aria-hidden="true" size={14} /> <span aria-hidden="true">{card.commentCount}</span><span className="visually-hidden">{card.commentCount === 1 ? "1 comment" : `${card.commentCount} comments`}</span></span>}
         </span>}
-      </div>
+      </button>
       <Collapsible className="card-move-details">
         <CollapsibleTrigger asChild><Button variant="ghost" className="mt-1" type="button">Move to</Button></CollapsibleTrigger>
         <CollapsibleContent>
@@ -121,17 +119,25 @@ function SortableCard({ card, column, columns, busy, onOpen, onMove, formatDueDa
   );
 }
 
+// Drag starts from the card surface or its open button, not from other controls inside the card.
+function startsCardDrag(target: EventTarget | null, surface: EventTarget | null) {
+  return (target instanceof Element && Boolean(target.closest(".task-card-open-button"))) || !isInteractiveTarget(target, surface);
+}
+
 function DroppableCardStack({ column, children }: { column: BoardColumnView; children: ReactNode }) {
   const { setNodeRef } = useDroppable({ id: `list:${column.id}`, data: { type: "list", listId: column.id } });
   return <div ref={setNodeRef} className="card-stack">{children}</div>;
 }
 
 function SortableColumn({ column, busy, children }: { column: BoardColumnView; busy: boolean; children: ReactNode }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: `column:${column.id}`, data: { type: "column", listId: column.id }, disabled: busy });
-  return <article ref={setNodeRef} {...attributes} {...listeners} aria-label={`Reorder ${column.name}`} className={`list-column${isDragging ? " is-dragging" : ""}`} style={{ transform: CSS.Transform.toString(transform), transition }}
+  // The pointer drags the list surface. The keyboard uses a handle that appears when it has focus.
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: `column:${column.id}`, data: { type: "column", listId: column.id }, disabled: busy });
+  return <article ref={setNodeRef} aria-label={column.name} className={`list-column${isDragging ? " is-dragging" : ""}`} style={{ transform: CSS.Transform.toString(transform), transition }}
     onMouseDown={(event) => { if (!(event.target as Element).closest(".task-card") && !isInteractiveTarget(event.target, event.currentTarget)) listeners?.onMouseDown?.(event); }}
     onTouchStart={(event) => { if (!(event.target as Element).closest(".task-card") && !isInteractiveTarget(event.target, event.currentTarget)) listeners?.onTouchStart?.(event); }}
-    onKeyDown={(event) => { if (event.target === event.currentTarget) listeners?.onKeyDown?.(event); }}>{children}</article>;
+>
+    <Button ref={setActivatorNodeRef} {...attributes} variant="outline" size="sm" type="button" className="list-reorder-handle" onKeyDown={(event) => listeners?.onKeyDown?.(event)}><GripVertical aria-hidden="true" />Reorder {column.name}</Button>
+    {children}</article>;
 }
 
 const boardKeyboardCoordinates: KeyboardCoordinateGetter = (event, args) => {
@@ -349,7 +355,7 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
     }
     const before = filteredColumns.find((column) => column.id === listId)?.cards.find((card) => {
       if (card.id === cardId) return false;
-      const rect = document.getElementById(CARD_TRIGGER_PREFIX + card.id)?.getBoundingClientRect();
+      const rect = document.getElementById(CARD_PREFIX + card.id)?.getBoundingClientRect();
       return rect && center < rect.top + rect.height / 2;
     });
     return cardInsertion(columns, filteredColumns, cardId, listId, before?.id ?? null, false);
@@ -526,7 +532,7 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
       <Button variant="outline" className="filters-toggle min-[621px]:hidden" type="button" aria-expanded={filtersOpen} aria-controls="board-filters" onClick={() => setFiltersOpen((open) => !open)}>Filters{hasFilters ? ` (${selectedLabelIds.length + (dueFilter ? 1 : 0) + (normalizedSearch ? 1 : 0)})` : ""}</Button>
       <section id="board-filters" className={`board-filters${filtersOpen ? " is-open" : " is-collapsed"}`} aria-label="Search and filters">
         <Label className="grid gap-2 board-search"><span>Search cards</span><Input type="search" value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Search titles and descriptions…" /></Label>
-        <div className="grid gap-2 labels-filter"><Label htmlFor="labels-filter-trigger">Labels</Label><DropdownMenu><DropdownMenuTrigger asChild><Button id="labels-filter-trigger" variant="outline" className="justify-between" aria-label={`Filter labels${selectedLabelIds.length ? `, ${selectedLabelIds.length} selected` : ""}`}>{selectedLabelIds.length ? `${selectedLabelIds.length} selected` : "All labels"}<ChevronDown aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="start">
+        <div className="grid gap-2 labels-filter"><Label id="labels-filter-label" htmlFor="labels-filter-trigger">Labels</Label><DropdownMenu><DropdownMenuTrigger asChild><Button id="labels-filter-trigger" variant="outline" className="justify-between" aria-labelledby="labels-filter-label labels-filter-trigger">{selectedLabelIds.length ? `${selectedLabelIds.length} selected` : "All labels"}<ChevronDown aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="start">
           {boardLabels.length === 0 && <DropdownMenuItem disabled>No labels</DropdownMenuItem>}
           {boardLabels.map((label) => <DropdownMenuCheckboxItem key={label.id} checked={selectedLabelIds.includes(label.id)} onSelect={(event) => event.preventDefault()} onCheckedChange={(checked) => setSelectedLabelIds((current) => checked ? [...current, label.id] : current.filter((id) => id !== label.id))}><span className="label-filter-dot" style={{ backgroundColor: label.color }} />{label.name}</DropdownMenuCheckboxItem>)}
           {selectedLabelIds.length > 0 && <><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => setSelectedLabelIds([])}>Clear labels</DropdownMenuItem></>}

@@ -87,7 +87,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
 
   async function showCard(page, trigger, title) {
     await trigger.click();
-    await expect(button(dialog(page), 'Edit title')).toHaveText(title);
+    await expect(dialog(page).getByRole('button', { name: /, edit title$/ })).toHaveText(title);
   }
 
   async function closeCard(page) {
@@ -254,7 +254,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await expect(dialog(editor).getByLabel('Destination list')).toHaveText(ready.name);
     await capture(editor, 'brief-copy-retry-desktop');
     await briefTitle(editor).press('Enter');
-    await expect(button(dialog(editor), 'Edit title')).toHaveText('Field guide follow-up');
+    await expect(dialog(editor).getByRole('button', { name: /, edit title$/ })).toHaveText('Field guide follow-up');
     const replay = await request(owner, 'POST', copyPath, 200, payload);
     const copyApi = '/api/cards/' + replay.card.id;
     assert.deepEqual(await activeIds(), [second.id, replay.card.id]);
@@ -274,7 +274,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await expect(cardButton(editor, replay.card.title)).toBeFocused();
     await editor.reload();
     await showCard(editor, cardButton(editor, replay.card.title), replay.card.title);
-    await button(dialog(editor), 'Edit description').click();
+    await dialog(editor).getByRole('button', { name: /, edit description$/ }).click();
     const description = dialog(editor).getByLabel('Description', { exact: true });
     await expect(description).toHaveValue(sourceDescription);
     const update = pendingResponse(editor, copyApi, 'PATCH');
@@ -287,7 +287,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
 
     await mobile.reload();
     await cardButton(mobile, sourceTitle).tap();
-    await expect(button(dialog(mobile), 'Edit title')).toHaveText(sourceTitle);
+    await expect(dialog(mobile).getByRole('button', { name: /, edit title$/ })).toHaveText(sourceTitle);
     await button(dialog(mobile), 'Duplicate as new brief').tap();
     await briefTitle(mobile).fill('Field guide phone brief');
     await dialog(mobile).getByLabel('Destination list').tap();
@@ -296,7 +296,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await dialog(mobile).getByRole('heading', { name: 'Duplicate as new brief' }).scrollIntoViewIfNeeded();
     await capture(mobile, 'brief-copy-phone');
     await button(dialog(mobile), 'Create brief').tap();
-    await expect(button(dialog(mobile), 'Edit title')).toHaveText('Field guide phone brief');
+    await expect(dialog(mobile).getByRole('button', { name: /, edit title$/ })).toHaveText('Field guide phone brief');
     await mobile.reload();
     assert.ok((await request(owner, 'GET', listApi, 200)).some((card) => card.title === 'Field guide phone brief'));
     const concurrent = { title: 'Field guide replay', listId: ready.id, requestId: randomUUID() };
