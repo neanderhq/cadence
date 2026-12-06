@@ -58,12 +58,12 @@ export async function verifyCardExperience(browser, context, origin, board, firs
     await page.keyboard.press("Tab");
     await expect(close).toBeFocused();
 
-    await editor.getByRole('button', { name: 'Edit title', exact: true }).click();
+    await editor.getByRole('button', { name: /, edit title$/ }).click();
     await editTitle.fill("  ");
     await editTitle.press("Tab");
     await expect(editTitle).toHaveAccessibleDescription("Card title is required.");
     await expect(editTitle).toHaveValue("  ");
-    await expect(editor.getByRole('button', { name: 'Edit description', exact: true })).toBeFocused();
+    await expect(editor.getByRole('button', { name: /, edit description$/ })).toBeFocused();
     for (const dismiss of [() => close.click(), () => page.keyboard.press("Escape"), () => page.mouse.click(1, 1)]) {
       await dismiss();
       await expect(editor).toBeVisible();
@@ -91,8 +91,8 @@ export async function verifyCardExperience(browser, context, origin, board, firs
       await expect(editor.getByRole("status")).toHaveText("Unsaved changes");
       await expect(editor.locator(".save-status-dirty svg")).toHaveCount(1);
       await editTitle.press("Tab");
-      await expect(editor.getByRole('button', { name: 'Edit description', exact: true })).toBeFocused();
-      await editor.getByRole('button', { name: 'Edit description', exact: true }).press('Enter');
+      await expect(editor.getByRole('button', { name: /, edit description$/ })).toBeFocused();
+      await editor.getByRole('button', { name: /, edit description$/ }).press('Enter');
       await expect(editDescription).toBeFocused();
       await titleRequest;
       await expect(editor.getByRole("status")).toHaveText("Saving…");
@@ -111,8 +111,8 @@ export async function verifyCardExperience(browser, context, origin, board, firs
     await updatedCard.focus();
     await expect(updatedCard).toBeFocused();
     await updatedCard.press("Enter");
-    await expect(editor.getByRole('button', { name: 'Edit title', exact: true })).toHaveText(updatedTitle);
-    await expect(editor.getByRole('button', { name: 'Edit description', exact: true })).toHaveText(updatedDescription);
+    await expect(editor.getByRole('button', { name: /, edit title$/ })).toHaveText(updatedTitle);
+    await expect(editor.getByRole('button', { name: /, edit description$/ })).toHaveText(updatedDescription);
     const stored = await (await context.request.get(cardPath)).json();
     assert.equal(stored.title, updatedTitle);
     assert.equal(stored.description, updatedDescription);
@@ -124,7 +124,7 @@ export async function verifyCardExperience(browser, context, origin, board, firs
     };
     await page.route(cardPath, refuseTextWrites);
     try {
-      await editor.getByRole('button', { name: 'Edit description', exact: true }).click();
+      await editor.getByRole('button', { name: /, edit description$/ }).click();
       await editDescription.fill("Fictional retained draft after a failed save.");
       await editDescription.press("Tab");
       await expect(editor.getByRole("status")).toHaveText("Changes not saved");

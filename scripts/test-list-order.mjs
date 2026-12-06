@@ -70,7 +70,7 @@ export async function verifyListOrder(context, origin) {
     order = expected;
 
     const keyboardMove = async (name, key) => {
-      await column(name).focus();
+      await column(name).getByRole('button', { name: `Reorder ${name}`, exact: true }).focus();
       await page.keyboard.press('Space');
       await expect(column(name)).toHaveClass(/is-dragging/);
       await page.waitForTimeout(250);
