@@ -11,6 +11,9 @@ secrets:
   neander_environment:
     file: /run/neander/secrets/neander_environment
 x-neander:
+  contract_version: 2
+  managed_services:
+    web: [auth]
   ingress:
     service: web
     port: 8080
@@ -22,23 +25,11 @@ x-neander:
       source: provisioned
       provider: Neon
     - service: web
-      name: BETTER_AUTH_URL
+      name: CADENCE_APP_URL
       required: true
       source: provisioned
       provider: Neander
       binding: public_origin
-    - service: web
-      name: BETTER_AUTH_SECRET
-      required: true
-      source: generated
-      provider: null
-      generator: opaque-random
-    - service: web
-      name: DEMO_OWNER_PASSWORD
-      required: true
-      source: generated
-      provider: null
-      generator: opaque-random
   probes:
     - path: /api/health
       success_status_range: 2xx

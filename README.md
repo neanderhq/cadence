@@ -13,13 +13,14 @@ A private content-planning board for marketing teams and creators.
 - Organize content in boards and lists with draggable cards.
 - Track labels, due dates, checklists and comments.
 - Search and filter cards, archive completed work and manage private boards.
-- Create an account with its own private starter board.
+- Start a named editorial workspace with a private starter board.
+- Schedule cards in the calendar, reuse a brief and grant a signed-in reviewer access to one board.
 
 ## How this fits into Neander
 
-This is the open-source app behind Neander’s **Cadence** starter. You can
-run and modify it on its own without a Neander account, or use it as a starting
-point in Neander.
+This is the open-source app behind Neander’s **Cadence** starter. Neander
+provisions its hosted PostgreSQL and managed authentication. Local tests use
+disposable PostgreSQL and the official Firebase Auth emulator.
 
 1. Choose **Use Template** in [Neander](https://neander.ai).
 2. Neander creates a normal project from a registered version of this repository,
@@ -34,7 +35,8 @@ checkout; web projects use Neander’s managed project source.
 
 ## Run locally
 
-Stack: Next.js, React, TypeScript, PostgreSQL, Drizzle, Better Auth and dnd-kit.
+Stack: Next.js, React, TypeScript, PostgreSQL, Drizzle, Neander managed Firebase
+Auth, shadcn and dnd-kit.
 
 Use **Node 24.22.3** and **pnpm 11.18.0**. Versions are listed in
 `mise.toml`; if you use mise, run `mise install`. Install Docker for the local
@@ -65,32 +67,27 @@ Edit `.env.local`. The database URL is already set for the local service above.
 | Variable | Purpose |
 | --- | --- |
 | `DATABASE_URL` | PostgreSQL connection used by this local app. |
-| `BETTER_AUTH_URL` | The browser origin, initially `http://127.0.0.1:3000`. |
-| `BETTER_AUTH_SECRET` | A random authentication secret. |
-| `DEMO_OWNER_PASSWORD` | A password of at least 12 characters for the fictional demo account. |
+| `CADENCE_APP_URL` | The exact browser origin, initially `http://127.0.0.1:3000`. |
 
-Generate a value for each blank secret and paste it into the environment file:
-
-```sh
-node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
-```
-
-These database credentials are for the loopback development service. Neander
-supplies a managed database connection and generated runtime secrets when it
-publishes a project. Keep your local environment file out of Git.
+Neander supplies the hosted database, app URL and Firebase tenant bindings.
+Keep local fixture configuration out of Git.
 
 ### 4. Initialize and start
 
 ```sh
 node --env-file=.env.local .neander/migrate.mjs
-node --env-file=.env.local .neander/seed.mjs
-pnpm dev
+node --env-file=.env.local scripts/dev-auth-fixture.mjs
 ```
 
 Open **http://127.0.0.1:3000**.
 
-Sign in as **`maya.chen@example.invalid`** with your `DEMO_OWNER_PASSWORD`.
-You can also create your own account; signup creates a separate private starter board.
+The development command starts a disposable Auth tenant. When it stops, its
+credentials expire. Use fresh fictional identities in each development session.
+
+Create a fictional account. The account starts with a private sample board.
+Name the workspace to organize it and the boards you create. A reviewer signs in
+to get their reviewer ID. The board owner grants that ID access and shares the
+board link with them.
 
 ### Try the content flow
 
@@ -101,7 +98,7 @@ Open **Marketing Content Calendar**, drag a card into another list, edit its tit
 A fictional Marketing Content Calendar with five lists, eight cards, labels, checklists and a comment.
 
 All sample people, organizations and responses are fictional. Seed retries preserve
-existing changes and credentials. Normal app restarts do not reset your data.
+existing changes and ownership. Normal app restarts preserve your data.
 
 ## Development and checks
 

@@ -1,6 +1,5 @@
-// Fictional template data. The deployment supplies a unique generated password.
+// Fictional template data. The disposable verifier provisions the demo identity.
 import { pathToFileURL } from 'node:url';
-import { hashPassword } from 'better-auth/crypto';
 import { Client } from 'pg';
 import sampleData from './sample-data.json' with { type: 'json' };
 
@@ -15,9 +14,8 @@ export function sampleDueDate(days, now = new Date()) {
   return value;
 }
 
-export async function seed({ databaseUrl, password }) {
+export async function seed({ databaseUrl }) {
   if (!databaseUrl) throw new Error('DATABASE_URL is required');
-  if (!password || password.length < 12) throw new Error('DEMO_OWNER_PASSWORD must contain at least 12 characters');
   const client = new Client({ connectionString: databaseUrl, connectionTimeoutMillis: 10000, statement_timeout: 30000 });
   await client.connect();
   try {
@@ -25,13 +23,11 @@ export async function seed({ databaseUrl, password }) {
     await client.query("SELECT pg_advisory_xact_lock(hashtext('template-content-board-seed-v1'))");
     if ((await client.query('SELECT id FROM "user" WHERE id=$1', [DEMO_OWNER_ID])).rowCount) {
       // The account is the initialization marker. Deleted boards/cards remain
-      // deleted; retries never reset user edits, passwords or relative dates.
+      // deleted; retries never reset user edits or relative dates.
       await client.query('COMMIT');
       return { created: false };
     }
-    const passwordHash = await hashPassword(password);
     await client.query('INSERT INTO "user" (id,name,email,email_verified) VALUES ($1,$2,$3,true)', [DEMO_OWNER_ID, 'Maya Chen', DEMO_EMAIL]);
-    await client.query('INSERT INTO account (id,account_id,provider_id,user_id,password,created_at,updated_at) VALUES ($1,$2,$3,$2,$4,NOW(),NOW())', ['template-content-board-credential', DEMO_OWNER_ID, 'credential', passwordHash]);
     const boardId = (await client.query('INSERT INTO boards (owner_id,name,position) VALUES ($1,$2,0) RETURNING id', [DEMO_OWNER_ID, 'Marketing Content Calendar'])).rows[0].id;
     const listIds = new Map();
     for (const [position, name] of sampleData.lists.entries()) {
@@ -62,6 +58,6 @@ export async function seed({ databaseUrl, password }) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const result = await seed({ databaseUrl: process.env.DATABASE_URL, password: process.env.DEMO_OWNER_PASSWORD });
+  const result = await seed({ databaseUrl: process.env.DATABASE_URL });
   console.log(result.created ? 'Fictional content board initialized.' : 'Content board already initialized; existing data preserved.');
 }

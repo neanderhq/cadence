@@ -31,10 +31,10 @@ export async function handleApi(
   }
 }
 
-function isAllowedOrigin(request: Request) {
+export function isAllowedOrigin(request: Request) {
   const origin = request.headers.get("origin");
   if (!origin) return false;
-  const configuredUrl = process.env.BETTER_AUTH_URL || (process.env.NODE_ENV !== "production" ? "http://localhost:3000" : "");
+  const configuredUrl = process.env.CADENCE_APP_URL || (process.env.NODE_ENV !== "production" ? "http://localhost:3000" : "");
   let configuredOrigin: string;
   try {
     configuredOrigin = new URL(configuredUrl).origin;

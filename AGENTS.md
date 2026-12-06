@@ -10,9 +10,9 @@
   Never seed, reset or run verification against a customer workspace/database.
 - Scope local Docker Compose commands with an explicit unique `-p` and `-f`;
   preserve existing development files, volumes and data.
-- Generate Better Auth tables with the pinned `auth` CLI, then generate/commit
-  Drizzle SQL migrations. Do not hand-author auth tables or use `auth migrate`
-  with the Drizzle adapter. Apply migrations before `.neander/check-auth.mjs`.
+- Use the project-assigned Neander Firebase Auth tenant. Keep the native identity
+  association and app-owned roles in PostgreSQL. Use only official emulator
+  fixtures with the isolated test recipe.
 - Keep existing deployment provider requirements (`provider: null` where required)
   and the recipe validation fast path; do not add generic Neon-hostname restrictions.
 - Report local/CI checks separately from managed Neon, Cloud Run and desktop
