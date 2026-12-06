@@ -235,7 +235,7 @@ test("content boundaries use decorative content-shaped skeletons, not editable c
 
 test("shimmer and logo animations respect reduced motion while saves retain real feedback", () => {
   const styles = readFileSync(new URL("../app/style.css", import.meta.url), "utf8");
-  assert.match(styles, /\.page-loader \{[^}]*position: fixed;[^}]*inset: 0;[^}]*place-items: center;[^}]*background: #fff/);
+  assert.match(styles, /\.page-loader \{[^}]*position: fixed;[^}]*inset: 0;[^}]*place-items: center;[^}]*background: var\(--background\)/);
   assert.match(styles, /\.page-loader-logo \{[^}]*animation: cadence-logo-spin/);
   assert.match(styles, /\.skeleton::after \{[^}]*animation: skeleton-shimmer/);
   assert.match(styles, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\*, \*::before, \*::after \{[^}]*animation: none !important/);
