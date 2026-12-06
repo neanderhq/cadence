@@ -1,6 +1,8 @@
 # Dependency installation scripts are enabled for Neander project development.
 dangerouslyAllowAllBuilds: true
 overrides:
+  "firebase-tools>tar@<8.0.2": "8.0.4"
+  "node-gyp>tar@<8.0.2": "8.0.4"
   source-map-js: 1.2.2
   '@esbuild-kit/core-utils>esbuild': 0.25.12
   # Patched transitives used by the local Firebase emulator CLI.
