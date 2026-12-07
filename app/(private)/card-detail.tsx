@@ -22,7 +22,7 @@ import type { BoardCardView, BoardColumnView } from "./board-client";
 
 type DetailCard = BoardCardView & { description: string; listId: string; archived: boolean };
 type ChecklistItem = { id: string; text: string; done: boolean; position: number };
-type CardComment = { id: string; authorId: string; authorName: string; text: string; createdAt: string; canDelete?: boolean };
+type CardComment = { id: string; authorId: string; authorName: string; text: string; createdAt: string };
 type BoardLabel = { id: string; name: string; color: string };
 type TextField = "title" | "description";
 
@@ -460,7 +460,7 @@ export function CardDetail({ boardId, cardId, columns, initialPosition, onClose,
 
             <section className="detail-section" aria-labelledby="comments-heading">
               <h3 id="comments-heading">Comments <span>{comments.length}</span></h3>
-              <div className="comment-list">{comments.map((comment) => <article className="comment-item" key={comment.id}><div className="comment-byline"><strong>{comment.authorName}</strong><time dateTime={comment.createdAt}>{new Intl.DateTimeFormat("en-US", { timeZone: "UTC", dateStyle: "medium", timeStyle: "short" }).format(new Date(comment.createdAt))}</time>{comment.canDelete && <Button variant="ghost" className="button-quiet danger-text text-destructive hover:text-destructive" type="button" disabled={saving} onClick={() => void deleteComment(comment)}>Delete</Button>}</div><p>{comment.text}</p></article>)}</div>
+              <div className="comment-list">{comments.map((comment) => <article className="comment-item" key={comment.id}><div className="comment-byline"><strong>{comment.authorName}</strong><time dateTime={comment.createdAt}>{new Intl.DateTimeFormat("en-US", { timeZone: "UTC", dateStyle: "medium", timeStyle: "short" }).format(new Date(comment.createdAt))}</time>{!reviewOnly && <Button variant="ghost" className="button-quiet danger-text text-destructive hover:text-destructive" type="button" disabled={saving} onClick={() => void deleteComment(comment)}>Delete</Button>}</div><p>{comment.text}</p></article>)}</div>
               <form className="comment-form" onSubmit={(event) => void addComment(event)}><Label className="visually-hidden" htmlFor="new-card-comment">Add a comment</Label><Textarea id="new-card-comment" maxLength={5000} disabled={saving} value={newComment} onChange={(event) => setNewComment(event.target.value)} placeholder="Write a comment…" /><Button variant="default" className="button-small" type="submit" disabled={saving || !newComment.trim()}>{saving ? "Saving…" : "Add comment"}</Button></form>
             </section>
 
