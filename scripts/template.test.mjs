@@ -123,10 +123,20 @@ test('reviewer entry points share the authorized snapshot across access changes'
       return boardRead ? [[boardId, 'Board', ownerId]] : [[...card, boardId, ownerId]];
     }
 
-    if (table === 'lists') return [[listId, boardId, 'List', 0]];
+    if (table === 'lists') {
+      assertWhere(text, params, '"lists"."board_id" = ?', [boardId]);
+      return [[listId, boardId, 'List', 0]];
+    }
     if (table === 'cards') {
       assertWhere(text, params, '("cards"."list_id" in (?) and "cards"."archived" = ?)', [listId, false]);
       return state.archived ? [] : [card];
+    }
+    if (table === 'card_labels' && !boardRead) {
+      assertWhere(text, params, '("card_labels"."card_id" = ? and "labels"."board_id" = ?)', [cardId, boardId]);
+    } else if (boardRead) {
+      assertWhere(text, params, `"${table}"."card_id" in (?)`, [cardId]);
+    } else {
+      assertWhere(text, params, `"${table}"."card_id" = ?`, [cardId]);
     }
     return state.records.map((record, index) => {
       const id = String(index);
@@ -171,6 +181,15 @@ test('reviewer entry points share the authorized snapshot across access changes'
   }
 
   const readBoard = () => BoardPage({ params: Promise.resolve({ boardId }) });
+
+  const invalidCardId = 'invalid';
+  for (const { name, GET } of routes) {
+    const response = await GET(new Request(`https://snapshot.invalid/api/cards/${invalidCardId}/${name}`), {
+      params: Promise.resolve({ cardId: invalidCardId }),
+    });
+    assert.ok(response.status >= 400 && response.status < 500, `${name} rejects malformed card IDs`);
+    assert.deepEqual(transactions, [], `${name} validates the card ID before connecting`);
+  }
 
   for (const change of [{ granted: false }, { archived: true }]) {
     for (const { name, table, field, GET } of routes) {

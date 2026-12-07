@@ -45,7 +45,10 @@ export function revokeBoardReviewer(ownerId: string, rawBoardId: string, reviewe
 }
 
 export async function readableCard(userId: string, rawCardId: string, db: ReadDatabase = getDb()) {
-  const id = pathId(rawCardId);
+  return selectReadableCard(userId, pathId(rawCardId), db);
+}
+
+async function selectReadableCard(userId: string, id: string, db: ReadDatabase) {
   const [result] = await db.select({ card: cards, boardId: boards.id, ownerId: boards.ownerId }).from(cards)
     .innerJoin(lists, eq(lists.id, cards.listId)).innerJoin(boards, eq(boards.id, lists.boardId))
     .leftJoin(boardReviewers, and(eq(boardReviewers.boardId, boards.id), eq(boardReviewers.reviewerId, userId)))
@@ -56,10 +59,11 @@ export async function readableCard(userId: string, rawCardId: string, db: ReadDa
 
 export function withReadableCard<T>(
   userId: string,
-  cardId: string,
+  rawCardId: string,
   read: (db: ReadDatabase, access: Awaited<ReturnType<typeof readableCard>>) => Promise<T>,
 ) {
-  return withReadSnapshot(async (db) => read(db, await readableCard(userId, cardId, db)));
+  const cardId = pathId(rawCardId);
+  return withReadSnapshot(async (db) => read(db, await selectReadableCard(userId, cardId, db)));
 }
 
 export async function lockReadableCard(userId: string, cardId: string, transaction: Transaction) {
