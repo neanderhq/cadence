@@ -25,7 +25,7 @@ async function authenticate({ email, password, name }: Credentials, create: bool
     });
     if (exchanged.status === 428) {
       await sendEmailVerification(credential.user);
-      return failure("We sent a verification email. Verify the address, then sign in to reconnect your workspace.");
+      return failure("We sent a verification email. Verify the address, then sign in to continue.");
     }
     return exchanged.ok ? {} : failure((await exchanged.json()).error);
   } catch (error) {

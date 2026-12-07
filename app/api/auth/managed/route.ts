@@ -28,9 +28,16 @@ export async function POST(request: Request) {
   try {
     const input = await readJson(request);
     if (typeof input.idToken !== "string" || input.idToken.length > 20000) throw new ApiError(400, "Sign in again.");
-    const native = await tenantAuth().verifyIdToken(input.idToken, true);
+    const auth = tenantAuth();
+    const native = await auth.verifyIdToken(input.idToken, true);
     if (!native.email || Date.now() / 1000 - native.auth_time > 300) throw new ApiError(401, "Sign in again.");
     const email = native.email.trim().toLowerCase();
+    if (!email.includes("@")) throw new ApiError(401, "Sign in again.");
+    const current = await auth.getUser(native.uid);
+    if (current.disabled || current.email?.trim().toLowerCase() !== email) throw new ApiError(401, "Sign in again.");
+    if (native.email_verified !== true || !current.emailVerified) {
+      throw new ApiError(428, "Verify your email before signing in to Cadence.");
+    }
     const name = (typeof input.name === "string" ? input.name.trim() : "") || email.split("@")[0];
     if (name.length > 120) throw new ApiError(400, "Name must be 120 characters or fewer.");
     const nativeIdentity = authConfiguration().tenantId + "/" + native.uid;
@@ -39,19 +46,27 @@ export async function POST(request: Request) {
     const profile = await getDb().transaction(async (transaction) => {
       await transaction.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${email}, 4))`);
       const [linked] = await transaction.select().from(user).where(eq(user.nativeIdentity, nativeIdentity));
-      let actor = linked;
+      if (linked && linked.email.trim().toLowerCase() !== email) {
+        throw new ApiError(409, "This identity is associated with another Cadence email.");
+      }
+      let actor = linked?.emailVerified ? linked : undefined;
       if (!actor) {
-        const existing = await transaction.select().from(user).where(sql`lower(${user.email}) = ${email}`).limit(2);
-        if (existing.length > 1 || existing[0]?.nativeIdentity) {
+        const [existing, duplicate] = await transaction.select().from(user).where(sql`lower(btrim(${user.email})) = ${email}`).limit(2);
+        if (duplicate || (existing?.nativeIdentity && existing.emailVerified)) {
           throw new ApiError(409, "This email is already associated with another Cadence identity.");
         }
-        if (existing[0]) {
-          if (!native.email_verified) throw new ApiError(428, "Verify this email before reconnecting the existing Cadence workspace.");
+        if (existing?.nativeIdentity) {
+          // Retire the binding while keeping its workspace and grants under the old owner ID.
+          await transaction.update(user).set({ email: `retired:${randomUUID()}`, nativeIdentity: null })
+            .where(eq(user.id, existing.id));
+          await transaction.delete(session).where(eq(session.userId, existing.id));
+        }
+        if (existing && !existing.nativeIdentity) {
           [actor] = await transaction.update(user).set({ nativeIdentity, emailVerified: true })
-            .where(and(eq(user.id, existing[0].id), isNull(user.nativeIdentity))).returning();
+            .where(and(eq(user.id, existing.id), isNull(user.nativeIdentity))).returning();
         } else {
           [actor] = await transaction.insert(user).values({
-            id: randomUUID(), email, name, nativeIdentity, emailVerified: Boolean(native.email_verified),
+            id: randomUUID(), email, name, nativeIdentity, emailVerified: true,
           }).returning();
           await initializeSampleBoard(actor.id, transaction);
         }

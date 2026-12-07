@@ -51,10 +51,11 @@ async function getSession({ headers }: { headers: Headers }) {
     .innerJoin(user, eq(user.id, session.userId))
     .where(and(eq(session.id, sessionId(cookie)), gt(session.expiresAt, new Date()))).limit(1);
   const prefix = authConfiguration().tenantId + "/";
-  if (!claim?.profile.nativeIdentity?.startsWith(prefix)) return null;
+  if (!claim?.profile.emailVerified || !claim.profile.nativeIdentity?.startsWith(prefix)) return null;
   try {
     const native = await tenantAuth().getUser(claim.profile.nativeIdentity.slice(prefix.length));
-    if (native.disabled || claim.lease.createdAt.getTime() < Date.parse(native.tokensValidAfterTime ?? "")) return null;
+    if (native.disabled || !native.emailVerified || native.email?.trim().toLowerCase() !== claim.profile.email.trim().toLowerCase()
+      || claim.lease.createdAt.getTime() < Date.parse(native.tokensValidAfterTime ?? "")) return null;
     return { user: claim.profile, session: claim.lease };
   } catch (error) {
     if ((error as { code?: string }).code === "auth/user-not-found") return null;

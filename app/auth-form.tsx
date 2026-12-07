@@ -57,7 +57,7 @@ export function AuthForm({ mode, expired = false }: Props) {
       <CardHeader>
         <Link href="/" className="brand mb-4"><CadenceLogo />Cadence</Link>
         <CardTitle><h1 className="text-2xl font-semibold tracking-tight">{isSignup ? "Create your account" : "Welcome back"}</h1></CardTitle>
-        <CardDescription>{isSignup ? "Your private workspace is created when you sign up." : "Sign in to open your private workspace."}</CardDescription>
+        <CardDescription>{isSignup ? "Verify your email, then sign in to open your private workspace." : "Sign in to open your private workspace."}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
       {expired && <p className="error" role="status">Your session expired. Please sign in again.</p>}
