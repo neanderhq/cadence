@@ -1,13 +1,33 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, like, lte, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { ApiError, isAllowedOrigin, readJson } from "../../../../server/api";
 import { authConfiguration, sessionCookie, sessionCookieName, sessionId, tenantAuth } from "../../../../server/auth";
 import { getDb } from "../../../../server/db";
-import { session, user } from "../../../../server/schema";
+import { session, user, verification } from "../../../../server/schema";
 import { initializeSampleBoard } from "../../../../server/workspace";
 
 const sessionSeconds = 5 * 24 * 60 * 60;
+const exchangeWindowMs = 5 * 60 * 1000;
+const maxActiveLeases = 5;
+const maxIssuances = 8;
+const issuancePrefix = "cadence-session:";
+const maxPendingExchanges = 8;
+const requestBurst = 20;
+const requestRefillMs = 500;
+let pendingExchanges = 0;
+let requestBudget = requestBurst;
+let lastRefill = Date.now();
+
+function admitExchange() {
+  const now = Date.now();
+  requestBudget = Math.min(requestBurst, requestBudget + Math.max(0, now - lastRefill) / requestRefillMs);
+  lastRefill = now;
+  if (requestBudget < 1 || pendingExchanges >= maxPendingExchanges) return false;
+  requestBudget--;
+  pendingExchanges++;
+  return true;
+}
 
 function responseCookie(response: NextResponse, value: string, maxAge: number) {
   const secure = new URL(process.env.CADENCE_APP_URL!).protocol === "https:";
@@ -25,19 +45,35 @@ export function GET() {
 
 export async function POST(request: Request) {
   if (!isAllowedOrigin(request)) return Response.json({ error: "Request origin rejected." }, { status: 403 });
+  if (!admitExchange()) return Response.json({ error: "Too many sign-in requests. Try again shortly." }, { status: 429 });
   try {
     const input = await readJson(request);
     if (typeof input.idToken !== "string" || input.idToken.length > 20000) throw new ApiError(400, "Sign in again.");
     const native = await tenantAuth().verifyIdToken(input.idToken, true);
-    if (!native.email || Date.now() / 1000 - native.auth_time > 300) throw new ApiError(401, "Sign in again.");
+    const authenticatedAt = new Date(native.auth_time * 1000);
+    if (!native.email || Date.now() - authenticatedAt.getTime() >= exchangeWindowMs) throw new ApiError(401, "Sign in again.");
     const email = native.email.trim().toLowerCase();
     const name = (typeof input.name === "string" ? input.name.trim() : "") || email.split("@")[0];
     if (name.length > 120) throw new ApiError(400, "Name must be 120 characters or fewer.");
     const nativeIdentity = authConfiguration().tenantId + "/" + native.uid;
+    const issuanceKey = issuancePrefix + nativeIdentity;
+    const exchangeId = issuancePrefix + sessionId(input.idToken);
     const cookie = randomBytes(32).toString("base64url");
     const token = sessionId(cookie);
     const profile = await getDb().transaction(async (transaction) => {
+      await transaction.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${nativeIdentity}, 5))`);
       await transaction.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${email}, 4))`);
+      const now = new Date(Date.now());
+      if (now.getTime() - authenticatedAt.getTime() >= exchangeWindowMs) throw new ApiError(401, "Sign in again.");
+      // Issuance records outlive sign-out, so revoking a lease cannot restore its exchange budget.
+      const recent = await transaction.select({ id: verification.id }).from(verification)
+        .where(and(eq(verification.identifier, issuanceKey), gt(verification.expiresAt, now))).limit(maxIssuances);
+      if (recent.some(row => row.id === exchangeId)) throw new ApiError(409, "Sign in again.");
+      if (recent.length >= maxIssuances) throw new ApiError(429, "Too many sign-ins. Try again shortly.");
+      await transaction.insert(verification).values({
+        id: exchangeId, identifier: issuanceKey, value: "session-issued",
+        expiresAt: new Date(Math.max(now.getTime(), authenticatedAt.getTime()) + exchangeWindowMs),
+      });
       const [linked] = await transaction.select().from(user).where(eq(user.nativeIdentity, nativeIdentity));
       let actor = linked;
       if (!actor) {
@@ -57,9 +93,18 @@ export async function POST(request: Request) {
         }
       }
       if (!actor) throw new ApiError(409, "Sign in again to reconnect the workspace.");
+      // Keep the newest existing leases and leave room for the new sign-in.
+      await transaction.delete(session).where(inArray(session.id, transaction.select({ id: session.id }).from(session)
+        .where(and(eq(session.userId, actor.id), gt(session.expiresAt, now)))
+        .orderBy(desc(session.updatedAt), desc(session.id)).offset(maxActiveLeases - 1)));
+      await transaction.delete(session).where(inArray(session.id, transaction.select({ id: session.id }).from(session)
+        .where(lte(session.expiresAt, now)).limit(32).for("update", { skipLocked: true })));
+      await transaction.delete(verification).where(inArray(verification.id, transaction.select({ id: verification.id }).from(verification)
+        .where(and(like(verification.identifier, issuancePrefix + "%"), lte(verification.expiresAt, now)))
+        .limit(32).for("update", { skipLocked: true })));
       await transaction.insert(session).values({
-        id: token, token, userId: actor.id, createdAt: new Date(native.auth_time * 1000),
-        expiresAt: new Date(Date.now() + sessionSeconds * 1000), updatedAt: new Date(),
+        id: token, token, userId: actor.id, createdAt: authenticatedAt,
+        expiresAt: new Date(now.getTime() + sessionSeconds * 1000), updatedAt: now,
       });
       return actor;
     });
@@ -70,6 +115,8 @@ export async function POST(request: Request) {
     const invalid = ["auth/argument-error", "auth/invalid-id-token", "auth/id-token-expired", "auth/id-token-revoked", "auth/user-disabled", "auth/tenant-id-mismatch", "auth/user-not-found"].includes(code);
     console.error("Managed sign-in failed", { code });
     return Response.json({ error: invalid ? "Sign in again." : "Managed sign-in is temporarily unavailable. Try again shortly." }, { status: invalid ? 401 : 503 });
+  } finally {
+    pendingExchanges--;
   }
 }
 
