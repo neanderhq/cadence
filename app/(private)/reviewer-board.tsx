@@ -12,8 +12,9 @@ import { useRef, useState } from "react";
 import { SignOutButton } from "../sign-out-button";
 import type { BoardView } from "./board-client";
 import { CardDetail } from "./card-detail";
+import { BoardPagination, type BoardPaginationState } from "./board-pagination";
 
-export function ReviewerBoard({ board }: { board: BoardView }) {
+export function ReviewerBoard({ board, pagination }: { board: BoardView; pagination?: BoardPaginationState }) {
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -38,10 +39,11 @@ export function ReviewerBoard({ board }: { board: BoardView }) {
             <span className="task-card-title">{card.title}</span>
             {card.dueDate && <span className="due-badge">{new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(card.dueDate))}</span>}
           </Button>
-        </Card></li>)}</ul> : <p>No active cards.</p>}
+        </Card></li>)}</ul> : <p>{pagination && pagination.pageCount > 1 ? "No active cards on this page." : "No active cards."}</p>}
       </section>)}
       {!board.columns.length && <p className="archive-empty">No lists to review yet.</p>}
     </section>
+    {pagination && <BoardPagination {...pagination} />}
     <footer className="board-footer"><Button asChild variant="link"><Link href="/"><ArrowLeft aria-hidden="true" />Back to workspace</Link></Button></footer>
     {activeCardId && <CardDetail key={activeCardId} cardId={activeCardId} boardId={board.id} columns={board.columns} initialPosition={0} reviewOnly onClose={closeCard} onRestoreFocus={() => triggerRef.current?.focus()} />}
   </main>;

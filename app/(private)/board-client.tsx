@@ -25,6 +25,7 @@ import { boardCollision, cardInsertion, isInteractiveTarget, type CardInsertion 
 import { SignOutButton } from "../sign-out-button";
 import { apiRequest } from "./client-api";
 import { BoardCalendar } from "./board-calendar";
+import { BoardPagination, type BoardPaginationState } from "./board-pagination";
 import { CardDetail, type BriefCopyResult } from "./card-detail";
 import { ReviewerAccessPanel } from "./reviewer-access-panel";
 
@@ -40,10 +41,17 @@ export type BoardCardView = {
 };
 
 export type ArchivedCardView = BoardCardView & { listId: string; listName: string; archivedAt: string | null };
-export type BoardColumnView = { id: string; name: string; position: number; cards: BoardCardView[] };
+export type BoardColumnView = { id: string; name: string; position: number; cards: BoardCardView[]; cardOffset?: number };
 export type BoardView = { id: string; name: string; columns: BoardColumnView[] };
 
-type Props = { initialBoard: BoardView; initialArchivedCards: ArchivedCardView[]; initialReviewer: { id: string; name: string } | null };
+type BoardMode = "board" | "calendar" | "archive";
+type Props = {
+  initialBoard: BoardView;
+  initialArchivedCards: ArchivedCardView[];
+  initialReviewer: { id: string; name: string } | null;
+  initialView?: BoardMode;
+  pagination?: BoardPaginationState;
+};
 const CARD_TRIGGER_PREFIX = "open-card-";
 const CARD_PREFIX = "card-";
 
@@ -153,13 +161,14 @@ const boardKeyboardCoordinates: KeyboardCoordinateGetter = (event, args) => {
   return sortableKeyboardCoordinates(event, { ...args, context: { ...args.context, droppableContainers } });
 };
 
-export function BoardClient({ initialBoard, initialArchivedCards, initialReviewer }: Props) {
+export function BoardClient({ initialBoard, initialArchivedCards, initialReviewer, initialView = "board", pagination }: Props) {
   const board = initialBoard;
   const dndContextId = useId();
   const [columns, setColumns] = useState(initialBoard.columns);
   const [archivedCards, setArchivedCards] = useState(initialArchivedCards);
-  const [view, setView] = useState<"board" | "calendar" | "archive">("board");
+  const [view, setView] = useState<BoardMode>(initialView);
   const archiveView = view === "archive";
+  const paged = (pagination?.pageCount ?? 1) > 1;
   const [searchText, setSearchText] = useState("");
   const [selectedLabelIds, setSelectedLabelIds] = useState<string[]>([]);
   const [dueFilter, setDueFilter] = useState("");
@@ -328,7 +337,8 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
     setColumns(next);
     setError("");
     try {
-      await apiRequest(`/api/cards/${cardId}/move`, { method: "POST", body: JSON.stringify({ listId: destinationId, position }) });
+      const offset = previous.find((column) => column.id === destinationId)?.cardOffset ?? 0;
+      await apiRequest(`/api/cards/${cardId}/move`, { method: "POST", body: JSON.stringify({ listId: destinationId, position: offset + position }) });
     } catch (requestError) {
       setColumns(previous);
       const message = requestError instanceof Error ? requestError.message : "We couldn’t move that card.";
@@ -514,14 +524,14 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
             <TabsTrigger value="calendar" className="h-9 border-0 group-data-[variant=default]/tabs-list:data-[state=active]:shadow-none"><CalendarDays aria-hidden="true" />Calendar</TabsTrigger>
           </TabsList>}
           {view === "board" && <Button variant="default" className="button-primary" type="button" disabled={busy} onClick={() => setShowAddList((visible) => !visible)}><Plus aria-hidden="true" />Add a list</Button>}
-          {view !== "calendar" && <Button variant="outline" className="button-small" type="button" onClick={() => setView(archiveView ? "board" : "archive")}>{archiveView ? <><ArrowLeft aria-hidden="true" />Back to board</> : `Archive (${archivedCards.length})`}</Button>}
+          {view !== "calendar" && <Button variant="outline" className="button-small" type="button" onClick={() => setView(archiveView ? "board" : "archive")}>{archiveView ? <><ArrowLeft aria-hidden="true" />Back to board</> : paged ? "Archive" : `Archive (${archivedCards.length})`}</Button>}
         </div>
       </section>
 
       {error && <p className="app-error board-error" role="alert">{error}</p>}
 
       {archiveView ? <section className="archive-view" aria-label="Archived cards">
-        {archivedCards.length === 0 ? <p className="archive-empty">No archived cards yet.</p> : archivedCards.map((card) => <article className="archive-card" key={card.id}>
+        {archivedCards.length === 0 ? <p className="archive-empty">{paged ? "No archived cards on this page." : "No archived cards yet."}</p> : archivedCards.map((card) => <article className="archive-card" key={card.id}>
           <div className="archive-card-content"><h2>{card.title}</h2><p>{card.listName} <span>·</span> Archived {card.archivedAt ? new Intl.DateTimeFormat("en-US", { timeZone: "UTC" }).format(new Date(card.archivedAt)) : "date unavailable"}</p>{card.description && <p className="archive-description">{card.description}</p>}</div>
           <div className="archive-card-actions"><Button variant="default" className="button-small" type="button" disabled={busy} onClick={() => void restoreCard(card)}>{busy ? "Saving…" : "Restore"}</Button><Button variant="ghost" className="button-quiet danger-text text-destructive hover:text-destructive" type="button" disabled={busy} onClick={(event) => { deleteFocusRef.current = event.currentTarget; setError(""); setDeleteTarget({ kind: "card", value: card }); }}>Delete permanently</Button></div>
         </article>)}
@@ -531,7 +541,7 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
       }} /></TabsContent> : <TabsContent value="board" className="contents">
       <Button variant="outline" className="filters-toggle min-[621px]:hidden" type="button" aria-expanded={filtersOpen} aria-controls="board-filters" onClick={() => setFiltersOpen((open) => !open)}>Filters{hasFilters ? ` (${selectedLabelIds.length + (dueFilter ? 1 : 0) + (normalizedSearch ? 1 : 0)})` : ""}</Button>
       <section id="board-filters" className={`board-filters${filtersOpen ? " is-open" : " is-collapsed"}`} aria-label="Search and filters">
-        <Label className="grid gap-2 board-search"><span>Search cards</span><Input type="search" value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Search titles and descriptions…" /></Label>
+        <Label className="grid gap-2 board-search"><span>{paged ? "Search cards on this page" : "Search cards"}</span><Input type="search" value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Search titles and descriptions…" /></Label>
         <div className="grid gap-2 labels-filter"><Label id="labels-filter-label" htmlFor="labels-filter-trigger">Labels</Label><DropdownMenu><DropdownMenuTrigger asChild><Button id="labels-filter-trigger" variant="outline" className="justify-between" aria-labelledby="labels-filter-label labels-filter-trigger">{selectedLabelIds.length ? `${selectedLabelIds.length} selected` : "All labels"}<ChevronDown aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="start">
           {boardLabels.length === 0 && <DropdownMenuItem disabled>No labels</DropdownMenuItem>}
           {boardLabels.map((label) => <DropdownMenuCheckboxItem key={label.id} checked={selectedLabelIds.includes(label.id)} onSelect={(event) => event.preventDefault()} onCheckedChange={(checked) => setSelectedLabelIds((current) => checked ? [...current, label.id] : current.filter((id) => id !== label.id))}><span className="label-filter-dot" style={{ backgroundColor: label.color }} />{label.name}</DropdownMenuCheckboxItem>)}
@@ -567,7 +577,7 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
                     {column.cards.map((card) => <div className="card-position" key={card.id}>{insertion?.listId === column.id && insertion.beforeId === card.id && <div className="card-insertion-slot" role="status" aria-label={`Drop before ${card.title}`} />}<SortableCard card={card} column={column} columns={columns} busy={busy} suppressOpen={() => dragActive.current || Date.now() < suppressClickUntil.current} onOpen={() => setActiveCardId(card.id)} onMove={moveCard} formatDueDate={formatDueDate} /></div>)}
                   </SortableContext>
                   {insertion?.listId === column.id && insertion.beforeId === null && <div className="card-position insertion-end"><div className="card-insertion-slot" role="status" aria-label={`Drop at end of ${column.name}`} /></div>}
-                  {column.cards.length === 0 && <span className="empty-drop-hint">{hasFilters && columns[index]?.cards.length ? "No matching cards" : "No cards yet"}</span>}
+                  {column.cards.length === 0 && <span className="empty-drop-hint">{hasFilters && columns[index]?.cards.length ? "No matching cards" : paged ? "No cards on this page" : "No cards yet"}</span>}
                 </DroppableCardStack>
 
                 {creatingCards[column.id] ? <form className="add-card-form" onSubmit={(event) => void addCard(event, column)}>
@@ -600,6 +610,7 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
         </div>}
       </section>
       </TabsContent>}
+      {pagination && <BoardPagination {...pagination} view={view} />}
       <footer className="board-footer"><span>{view === "board" && (draggingCardId ? "Drop the card into another list or position." : "Drag a card to reorder it, or use Move to.")}</span><Button asChild variant="link"><Link href="/"><ArrowLeft aria-hidden="true" />All boards</Link></Button></footer>
 
       {activeCardId && <CardDetail key={activeCardId} boardId={board.id} cardId={activeCardId} columns={columns} initialPosition={activePosition} onClose={() => setActiveCardId(null)} onRestoreFocus={() => restoreCardFocus(activeCardId)} onCardChange={updateCardFront} onMove={moveCard} onBriefCopied={openCopiedBrief} />}
