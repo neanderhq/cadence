@@ -38,7 +38,9 @@ export async function POST(request: Request) {
     if (native.email_verified !== true || !current.emailVerified) {
       throw new ApiError(428, "Verify your email before signing in to Cadence.");
     }
-    const name = (typeof input.name === "string" ? input.name.trim() : "") || email.split("@")[0];
+    const displayName = current.displayName?.trim();
+    const name = (typeof input.name === "string" ? input.name.trim() : "")
+      || (displayName && displayName.length <= 120 ? displayName : email.split("@")[0]);
     if (name.length > 120) throw new ApiError(400, "Name must be 120 characters or fewer.");
     const nativeIdentity = authConfiguration().tenantId + "/" + native.uid;
     const cookie = randomBytes(32).toString("base64url");
@@ -55,16 +57,20 @@ export async function POST(request: Request) {
         if (duplicate || (existing?.nativeIdentity && existing.emailVerified)) {
           throw new ApiError(409, "This email is already associated with another Cadence identity.");
         }
-        if (existing?.nativeIdentity) {
-          // Retire the binding while keeping its workspace and grants under the old owner ID.
-          await transaction.update(user).set({ email: `retired:${randomUUID()}`, nativeIdentity: null })
-            .where(eq(user.id, existing.id));
-          await transaction.delete(session).where(eq(session.userId, existing.id));
-        }
-        if (existing && !existing.nativeIdentity) {
+        if (linked) {
+          [actor] = await transaction.update(user).set({ emailVerified: true })
+            .where(eq(user.id, linked.id)).returning();
+          await transaction.delete(session).where(eq(session.userId, linked.id));
+        } else if (existing && !existing.nativeIdentity) {
           [actor] = await transaction.update(user).set({ nativeIdentity, emailVerified: true })
             .where(and(eq(user.id, existing.id), isNull(user.nativeIdentity))).returning();
         } else {
+          if (existing) {
+            // Retire the binding while keeping its workspace and grants under the old owner ID.
+            await transaction.update(user).set({ email: `retired:${randomUUID()}`, nativeIdentity: null })
+              .where(eq(user.id, existing.id));
+            await transaction.delete(session).where(eq(session.userId, existing.id));
+          }
           [actor] = await transaction.insert(user).values({
             id: randomUUID(), email, name, nativeIdentity, emailVerified: true,
           }).returning();

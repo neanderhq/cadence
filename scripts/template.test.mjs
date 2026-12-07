@@ -60,17 +60,21 @@ test('managed sign-in requires a verified address before claiming email or issui
       else process.env[key] = previous;
     });
   }
-  const { tenantAuth } = requireTsx('../server/auth.ts', import.meta.url);
+  const { getAuth, sessionId, tenantAuth } = requireTsx('../server/auth.ts', import.meta.url);
+  const { getTableColumns } = requireTsx('drizzle-orm', import.meta.url);
+  const { session: sessionTable } = requireTsx('../server/schema.ts', import.meta.url);
   const { POST } = requireTsx('../app/api/auth/managed/route.ts', import.meta.url);
   const auth = Object.getPrototypeOf(tenantAuth());
   let email = 'editor@example.invalid';
   let uid = 'pending-editor';
   let tokenVerified = false;
   let verified = false;
+  let liveEmail;
+  let displayName;
   t.mock.method(auth, 'verifyIdToken', async () => ({
     uid, email, email_verified: tokenVerified, auth_time: Math.floor(Date.now() / 1000),
   }));
-  t.mock.method(auth, 'getUser', async () => ({ email, emailVerified: verified }));
+  t.mock.method(auth, 'getUser', async () => ({ email: liveEmail ?? email, emailVerified: verified, displayName }));
 
   const queries = [];
   const client = {
@@ -89,10 +93,11 @@ test('managed sign-in requires a verified address before claiming email or issui
     method: 'POST', headers: { origin, 'content-type': 'application/json' },
     body: JSON.stringify({ idToken: 'fixture' }),
   }));
-  const row = (id, identity, emailVerified) => [
-    id, 'Editor', email, emailVerified, null, identity, '2026-01-01 00:00:00', '2026-01-01 00:00:00',
+  const row = (id, identity, emailVerified, name = 'Editor') => [
+    id, name, email, emailVerified, null, identity, '2026-01-01 00:00:00', '2026-01-01 00:00:00',
   ];
-  const begin = [[/^begin$/], [/pg_advisory_xact_lock/], [/^select .* from "user" where "user"\."native_identity"/]];
+  const linkedLookup = /^select .* from "user" where "user"\."native_identity"/;
+  const begin = [[/^begin$/], [/pg_advisory_xact_lock/], [linkedLookup]];
   const session = (ownerId) => [/^insert into "session"/, [], (params) => assert.ok(params.includes(ownerId))];
 
   const pending = await exchange();
@@ -102,17 +107,45 @@ test('managed sign-in requires a verified address before claiming email or issui
   const stale = await exchange();
   assert.equal(stale.status, 428);
   assert.equal(stale.headers.get('set-cookie'), null);
+  tokenVerified = false;
+  verified = true;
+  const unverifiedToken = await exchange();
+  assert.equal(unverifiedToken.status, 428);
+  assert.equal(unverifiedToken.headers.get('set-cookie'), null);
   assert.equal(connect.mock.callCount(), 0, 'Pending verification leaves local identities and sessions untouched');
 
   uid = 'verified-editor';
-  verified = true;
+  tokenVerified = true;
+  displayName = 'Verified Editor';
   queries.push(...begin, [/^select .* from "user" where lower/],
-    [/^insert into "user"/, [row(uid, 'cadence-test/' + uid, true)], (params) => assert.ok(params.includes(email))],
+    [/^insert into "user"/, [row(uid, 'cadence-test/' + uid, true, displayName)],
+      (params) => {
+        assert.ok(params.includes(email));
+        assert.ok(params.includes(displayName));
+      }],
     [/pg_advisory_xact_lock/], [/^select .* from "boards"/, [['starter-board']]], session(uid), [/^commit$/]);
   const accepted = await exchange();
   assert.equal(accepted.status, 200);
-  assert.equal((await accepted.json()).user.id, uid);
+  assert.deepEqual((await accepted.json()).user, { id: uid, name: displayName });
   assert.match(accepted.headers.get('set-cookie'), /^cadence\.cadence-test\.session=/);
+  assert.equal(queries.length, 0);
+
+  email = 'linked@example.invalid';
+  uid = 'verified-linked';
+  const identity = 'cadence-test/' + uid;
+  const linked = row('linked-owner', identity, false);
+  queries.push(...begin.slice(0, 2), [linkedLookup, [linked]],
+    [/^select .* from "user" where lower/, [linked]],
+    [/^update "user" set "email_verified" = \$1/, [row('linked-owner', identity, true)], (params) => {
+      assert.equal(params[0], true);
+      assert.equal(params.at(-1), 'linked-owner');
+    }],
+    [/^delete from "session"/, [], (params) => assert.deepEqual(params, ['linked-owner'])],
+    session('linked-owner'), [/^commit$/]);
+  const upgraded = await exchange();
+  assert.equal(upgraded.status, 200);
+  assert.deepEqual((await upgraded.json()).user, { id: 'linked-owner', name: 'Editor' });
+  assert.match(upgraded.headers.get('set-cookie'), /^cadence\.cadence-test\.session=/);
   assert.equal(queries.length, 0);
 
   email = 'legacy@example.invalid';
@@ -131,4 +164,34 @@ test('managed sign-in requires a verified address before claiming email or issui
     [/pg_advisory_xact_lock/], [/^select .* from "boards"/, [['starter-board']]], session('new-owner'), [/^commit$/]);
   assert.equal((await (await exchange()).json()).user.id, 'new-owner');
   assert.equal(queries.length, 0);
+
+  await t.test('session lookup requires local and live verification of the bound email', async () => {
+    t.mock.method(pg.Pool.prototype, 'query', client.query);
+    const cookie = 'fixture-session';
+    const token = sessionId(cookie);
+    const headers = new Headers({ cookie: `cadence.cadence-test.session=${cookie}` });
+    const lease = {
+      id: token, token, userId: 'new-owner', createdAt: '2026-01-01 00:00:00',
+      expiresAt: '2099-01-01 00:00:00', updatedAt: '2026-01-01 00:00:00',
+    };
+    const leaseRow = Object.keys(getTableColumns(sessionTable)).map(key => lease[key]);
+    const lookup = (localVerified) => {
+      queries.push([/^select .* from "session" inner join "user"/,
+        [[...row(lease.userId, 'cadence-test/' + uid, localVerified), ...leaseRow]],
+        (params) => assert.equal(params[0], token)]);
+      return getAuth().api.getSession({ headers });
+    };
+
+    assert.equal(await lookup(false), null, 'A verified live account needs a verified local profile');
+    verified = false;
+    assert.equal(await lookup(true), null, 'A verified local profile needs a verified live account');
+    verified = true;
+    liveEmail = 'other@example.invalid';
+    assert.equal(await lookup(true), null, 'The live email must match the local binding');
+    liveEmail = ` ${email.toUpperCase()} `;
+    const matched = await lookup(true);
+    assert.equal(matched?.user.id, lease.userId);
+    assert.equal(matched?.session.id, token);
+    assert.equal(queries.length, 0);
+  });
 });
