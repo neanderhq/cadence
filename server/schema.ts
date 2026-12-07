@@ -41,7 +41,7 @@ export const briefCopies = pgTable("brief_copies", {
   requestId: uuid("request_id").notNull(),
   sourceId: uuid("source_id").notNull(),
   destinationId: uuid("destination_id").notNull(),
-  title: text("title").notNull(),
+  requestState: text("title").notNull(), // Legacy column, now stores expiry and fingerprint.
   copyId: uuid("copy_id").references(() => cards.id, { onDelete: "set null" }),
 }, (table) => [
   primaryKey({ columns: [table.boardId, table.requestId] }),
