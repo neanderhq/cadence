@@ -1,4 +1,5 @@
 contract_version: 1
+minimum_neander_release: "2026.12.1796554755"
 id: content-board
 title: Cadence
 description: Plan editorial work on private boards, schedule deadlines on a calendar, reuse briefs, and collect feedback from a reviewer you choose.
