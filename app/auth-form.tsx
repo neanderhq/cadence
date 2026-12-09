@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { authClient } from "./auth-client";
 
 type Props = { mode: "login" | "signup"; expired?: boolean };
@@ -18,7 +18,12 @@ export function AuthForm({ mode, expired = false }: Props) {
   const router = useRouter();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [ready, setReady] = useState(false);
   const isSignup = mode === "signup";
+
+  useEffect(() => {
+    setReady(true);
+  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -57,11 +62,11 @@ export function AuthForm({ mode, expired = false }: Props) {
       <CardContent className="space-y-6">
       {expired && <p className="error" role="status">Your session expired. Please sign in again.</p>}
       {error && <p className="error" role="alert">{error}</p>}
-      <form className="grid gap-4" onSubmit={submit}>
+      <form className="grid gap-4" method="post" onSubmit={submit}>
         {isSignup && <div className="grid gap-2"><Label htmlFor="auth-name">Name</Label><Input id="auth-name" name="name" autoComplete="name" required maxLength={120} /></div>}
         <div className="grid gap-2"><Label htmlFor="auth-email">Email</Label><Input id="auth-email" name="email" type="email" autoComplete="email" required maxLength={254} /></div>
         <div className="grid gap-2"><Label htmlFor="auth-password">Password</Label><Input id="auth-password" name="password" type="password" autoComplete={isSignup ? "new-password" : "current-password"} required minLength={isSignup ? 12 : undefined} maxLength={128} /></div>
-        <Button type="submit" disabled={busy}>{busy ? "Please wait…" : isSignup ? "Create account" : "Sign in"}</Button>
+        <Button type="submit" disabled={!ready || busy}>{busy ? "Please wait…" : isSignup ? "Create account" : "Sign in"}</Button>
       </form>
       <p className="text-sm text-muted-foreground">{isSignup ? "Already have an account? " : "New to Cadence? "}<Link className="text-primary underline underline-offset-4" href={isSignup ? "/login" : "/signup"}>{isSignup ? "Sign in" : "Create an account"}</Link></p>
       {isSignup && <p className="text-sm text-muted-foreground">Returning from the previous sign-in system? Use the same email to reconnect your boards after verification.</p>}
