@@ -44,6 +44,12 @@ test('sample due dates use UTC across month and year boundaries', () => {
 });
 
 test('board and card reads share an authorized snapshot and reviewer comment writes recheck access', async (t) => {
+  const previousAppUrl = process.env.CADENCE_APP_URL;
+  process.env.CADENCE_APP_URL = 'https://snapshot.invalid';
+  t.after(() => {
+    if (previousAppUrl === undefined) delete process.env.CADENCE_APP_URL;
+    else process.env.CADENCE_APP_URL = previousAppUrl;
+  });
   const unregister = register({ namespace: 'reviewer-snapshot-test' });
   t.after(() => unregister());
   const reviewerId = 'reviewer';
@@ -163,7 +169,12 @@ test('board and card reads share an authorized snapshot and reviewer comment wri
   }
 
   function commentWriteRows(text, params, steps) {
-    if (steps.length === 1) return queryRows(text, params, committed, steps);
+    if (steps.length === 1) {
+      const tables = [];
+      const rows = queryRows(text, params, committed, tables);
+      steps.push(...tables);
+      return rows;
+    }
     if (text.includes(' from "board_reviewers"')) {
       steps.push('lock grant');
       assert.match(text, / for share$/);
