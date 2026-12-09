@@ -43,12 +43,13 @@ test('sample due dates use UTC across month and year boundaries', () => {
   assert.equal(sampleDueDate(null), null);
 });
 
-test('reviewer entry points share the authorized snapshot across access changes', async (t) => {
+test('board and card reads share an authorized snapshot and reviewer comment writes recheck access', async (t) => {
   const unregister = register({ namespace: 'reviewer-snapshot-test' });
   t.after(() => unregister());
   const reviewerId = 'reviewer';
   const ownerId = 'owner';
-  const auth = { getAuth: () => ({ api: { getSession: async () => ({ user: { id: reviewerId } }) } }) };
+  let userId = reviewerId;
+  const auth = { getAuth: () => ({ api: { getSession: async () => ({ user: { id: userId } }) } }) };
   const originalRequire = Module.prototype.require;
   t.mock.method(Module.prototype, 'require', function (specifier) {
     const filename = this.filename?.split('?')[0];
@@ -62,6 +63,7 @@ test('reviewer entry points share the authorized snapshot across access changes'
 
   const { getDb } = unregister.require('../server/db.ts', import.meta.url);
   const { default: BoardPage } = unregister.require('../app/(private)/boards/[boardId]/page.tsx', import.meta.url);
+  const { POST: postComment } = unregister.require('../app/api/cards/[cardId]/comments/route.ts', import.meta.url);
   const routes = [
     ['checklist', 'checklist_items', 'text'],
     ['comments', 'comments', 'text'],
@@ -84,9 +86,10 @@ test('reviewer entry points share the authorized snapshot across access changes'
   const transactions = [];
   let committed;
   let pendingChange;
+  let commentWrite;
 
   function assertWhere(text, params, expected, values) {
-    const where = text.match(/ where (.*?)(?= order by | limit |$)/)?.[1];
+    const where = text.match(/ where (.*?)(?= order by | limit | for |$)/)?.[1];
     assert.ok(where, 'expected a WHERE clause');
     assert.equal(where.replace(/\$\d+/g, '?'), expected);
     assert.deepEqual([...where.matchAll(/\$(\d+)/g)].map(([, index]) => params[Number(index) - 1]), values);
@@ -102,20 +105,20 @@ test('reviewer entry points share the authorized snapshot across access changes'
       assert.ok(table === 'cards' || table === 'boards', 'authorize before reading protected data');
       const join = text.match(/left join "board_reviewers" on \("board_reviewers"\."board_id" = "boards"\."id" and "board_reviewers"\."reviewer_id" = \$(\d+)\)/);
       assert.ok(join, 'scope the reviewer grant to this board and reviewer');
-      assert.equal(params[Number(join[1]) - 1], reviewerId);
+      assert.equal(params[Number(join[1]) - 1], userId);
 
       if (boardRead) {
         assertWhere(text, params,
           '("boards"."id" = ? and ("boards"."owner_id" = ? or "board_reviewers"."reviewer_id" = ?))',
-          [boardId, reviewerId, reviewerId]);
+          [boardId, userId, userId]);
       } else {
         assertWhere(text, params,
           '("cards"."id" = ? and ("boards"."owner_id" = ? or ' +
             '("board_reviewers"."reviewer_id" = ? and "cards"."archived" = ?)))',
-          [cardId, reviewerId, reviewerId, false]);
+          [cardId, userId, userId, false]);
       }
 
-      if (!state.granted || (!boardRead && state.archived)) return [];
+      if (userId !== ownerId && (!state.granted || (!boardRead && state.archived))) return [];
       if (pendingChange) {
         committed = { ...committed, ...pendingChange, records: [...committed.records, 'Later'] };
         pendingChange = undefined;
@@ -128,8 +131,16 @@ test('reviewer entry points share the authorized snapshot across access changes'
       return [[listId, boardId, 'List', 0]];
     }
     if (table === 'cards') {
+      if (userId === ownerId) {
+        assertWhere(text, params, '"cards"."list_id" in (?)', [listId]);
+        return [card];
+      }
       assertWhere(text, params, '("cards"."list_id" in (?) and "cards"."archived" = ?)', [listId, false]);
       return state.archived ? [] : [card];
+    }
+    if (table === 'board_reviewers' && boardRead && userId === ownerId) {
+      assertWhere(text, params, '"board_reviewers"."board_id" = ?', [boardId]);
+      return state.granted ? [[reviewerId, 'Reviewer']] : [];
     }
     if (table === 'card_labels' && !boardRead) {
       assertWhere(text, params, '("card_labels"."card_id" = ? and "labels"."board_id" = ?)', [cardId, boardId]);
@@ -151,9 +162,66 @@ test('reviewer entry points share the authorized snapshot across access changes'
     });
   }
 
+  function commentWriteRows(text, params, steps) {
+    if (steps.length === 1) return queryRows(text, params, committed, steps);
+    if (text.includes(' from "board_reviewers"')) {
+      steps.push('lock grant');
+      assert.match(text, / for share$/);
+      assertWhere(text, params,
+        '("board_reviewers"."board_id" = ? and "board_reviewers"."reviewer_id" = ?)', [boardId, reviewerId]);
+      return committed.granted ? [[boardId]] : [];
+    }
+    if (text.includes(' from "cards"')) {
+      steps.push('lock active card');
+      assert.match(text, /inner join "lists" on "lists"\."id" = "cards"\."list_id"/);
+      assert.match(text, / for share of "cards"$/);
+      assertWhere(text, params,
+        '("cards"."id" = ? and "cards"."archived" = ? and "lists"."board_id" = ?)', [cardId, false, boardId]);
+      return committed.archived ? [] : [[cardId]];
+    }
+    if (text.includes('pg_advisory_xact_lock')) {
+      steps.push('lock comment count');
+      assert.deepEqual(params, [cardId]);
+      return [];
+    }
+    if (text.includes(' from "comments"')) {
+      steps.push('count comments');
+      assertWhere(text, params, '"comments"."card_id" = ?', [cardId]);
+      return [[0]];
+    }
+    if (text.startsWith('insert into "comments"')) {
+      steps.push('insert comment');
+      assert.deepEqual(params, [cardId, reviewerId, 'New comment']);
+      return [['new-comment', cardId, reviewerId, 'New comment', '2026-01-01T00:00:00.000Z']];
+    }
+    assert.fail('Unexpected comment write query');
+  }
+
   const pool = getDb().$client;
-  t.mock.method(pool, 'query', async () => assert.fail('Protected reads must use the authorization transaction'));
+  t.mock.method(pool, 'query', async (query, params) => {
+    assert.ok(commentWrite, 'Protected reads must use the authorization transaction');
+    assert.equal(commentWrite.at(-1), 'commit', 'Look up the author after committing the comment');
+    const authorTable = query.text.match(/^select "name" from "([^"]+)" where /)?.[1];
+    assert.ok(authorTable, 'Read the author name');
+    assertWhere(query.text, params, `"${authorTable}"."id" = ?`, [reviewerId]);
+    commentWrite.push('read author');
+    return { rows: [['Reviewer']] };
+  });
   t.mock.method(pool, 'connect', async () => {
+    if (commentWrite) {
+      const steps = commentWrite;
+      return {
+        async query(query, params) {
+          if (['begin', 'commit', 'rollback'].includes(query.text)) {
+            steps.push(query.text);
+            return { rows: [] };
+          }
+          assert.equal(steps[0], 'begin', 'Authorize and insert inside the write transaction');
+          return { rows: commentWriteRows(query.text, params, steps) };
+        },
+        release() {},
+      };
+    }
     const tables = [];
     transactions.push(tables);
     let snapshot;
@@ -224,5 +292,47 @@ test('reviewer entry points share the authorized snapshot across access changes'
       await assert.rejects(readBoard(), { digest: /^(NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND)$/ });
       assertTransaction('boards');
     }
+  }
+
+  userId = ownerId;
+  startRead({ granted: false });
+  const { props: ownerSnapshot } = await readBoard();
+  assert.deepEqual(ownerSnapshot.initialReviewer, { id: reviewerId, name: 'Reviewer' });
+  assert.equal(ownerSnapshot.initialBoard.columns[0].cards[0].commentCount, 1);
+  assertTransaction('boards', 'lists', 'cards', 'card_labels', 'checklist_items', 'comments', 'board_reviewers');
+
+  const { props: ownerAfterRevocation } = await readBoard();
+  assert.equal(ownerAfterRevocation.initialReviewer, null);
+  assert.equal(ownerAfterRevocation.initialBoard.columns[0].cards[0].commentCount, 2);
+  assertTransaction('boards', 'lists', 'cards', 'card_labels', 'checklist_items', 'comments', 'board_reviewers');
+
+  userId = reviewerId;
+  const writeComment = () => postComment(new Request(`https://snapshot.invalid/api/cards/${cardId}/comments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'https://snapshot.invalid' },
+    body: JSON.stringify({ text: 'New comment' }),
+  }), { params: Promise.resolve({ cardId }) });
+
+  startRead();
+  commentWrite = [];
+  const accepted = await writeComment();
+  assert.equal(accepted.status, 201);
+  const created = await accepted.json();
+  assert.equal(created.authorName, 'Reviewer');
+  assert.equal(created.canDelete, false);
+  assert.deepEqual(commentWrite, [
+    'begin', 'cards', 'lock grant', 'lock active card', 'lock comment count', 'count comments',
+    'insert comment', 'commit', 'read author',
+  ]);
+
+  for (const [change, locks] of [
+    [{ granted: false }, ['lock grant']],
+    [{ archived: true }, ['lock grant', 'lock active card']],
+  ]) {
+    startRead(change);
+    commentWrite = [];
+    const denied = await writeComment();
+    assert.equal(denied.status, 404);
+    assert.deepEqual(commentWrite, ['begin', 'cards', ...locks, 'rollback']);
   }
 });
