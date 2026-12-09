@@ -93,11 +93,14 @@ test('managed sign-in requires a verified address before claiming email or issui
     method: 'POST', headers: { origin, 'content-type': 'application/json' },
     body: JSON.stringify({ idToken: 'fixture' }),
   }));
-  const row = (id, identity, emailVerified, name = 'Editor') => [
-    id, name, email, emailVerified, null, identity, '2026-01-01 00:00:00', '2026-01-01 00:00:00',
+  const row = (id, identity, emailVerified, name = 'Editor', boundEmail = email) => [
+    id, name, boundEmail, emailVerified, null, identity, '2026-01-01 00:00:00', '2026-01-01 00:00:00',
   ];
   const linkedLookup = /^select .* from "user" where "user"\."native_identity"/;
-  const begin = [[/^begin$/], [/pg_advisory_xact_lock/], [linkedLookup]];
+  const emailLookup = /^select .* from "user" where lower/;
+  const locks = [[/^begin$/], [/pg_advisory_xact_lock/, [], (params) => assert.deepEqual(params, ['cadence-test/' + uid])],
+    [/pg_advisory_xact_lock/, [], (params) => assert.deepEqual(params, [email])]];
+  const begin = [...locks, [linkedLookup]];
   const session = (ownerId) => [/^insert into "session"/, [], (params) => assert.ok(params.includes(ownerId))];
 
   const pending = await exchange();
@@ -134,8 +137,7 @@ test('managed sign-in requires a verified address before claiming email or issui
   uid = 'verified-linked';
   const identity = 'cadence-test/' + uid;
   const linked = row('linked-owner', identity, false);
-  queries.push(...begin.slice(0, 2), [linkedLookup, [linked]],
-    [/^select .* from "user" where lower/, [linked]],
+  queries.push(...locks, [linkedLookup, [linked]], [emailLookup, [linked]],
     [/^update "user" set "email_verified" = \$1/, [row('linked-owner', identity, true)], (params) => {
       assert.equal(params[0], true);
       assert.equal(params.at(-1), 'linked-owner');
@@ -146,6 +148,44 @@ test('managed sign-in requires a verified address before claiming email or issui
   assert.equal(upgraded.status, 200);
   assert.deepEqual((await upgraded.json()).user, { id: 'linked-owner', name: 'Editor' });
   assert.match(upgraded.headers.get('set-cookie'), /^cadence\.cadence-test\.session=/);
+  assert.equal(queries.length, 0);
+
+  const previousEmail = email;
+  email = 'changed@example.invalid';
+  queries.push(...locks, [linkedLookup, [row('linked-owner', identity, false, 'Editor', previousEmail)]],
+    [/^rollback$/]);
+  const unverifiedBindingChange = await exchange();
+  assert.equal(unverifiedBindingChange.status, 409);
+  assert.equal(unverifiedBindingChange.headers.get('set-cookie'), null);
+  assert.equal(queries.length, 0);
+
+  queries.push(...locks, [linkedLookup, [row('linked-owner', identity, true, 'Editor', previousEmail)]],
+    [emailLookup, [], (params) => assert.deepEqual(params, [email])],
+    [/^update "user" set "email" = \$1, "email_verified" = \$2/, [row('linked-owner', identity, true)],
+      (params) => assert.deepEqual(params, [email, true, 'linked-owner'])],
+    [/^delete from "session"/, [], (params) => assert.deepEqual(params, ['linked-owner'])],
+    session('linked-owner'), [/^commit$/]);
+  const changed = await exchange();
+  assert.equal(changed.status, 200);
+  assert.deepEqual((await changed.json()).user, { id: 'linked-owner', name: 'Editor' });
+  assert.match(changed.headers.get('set-cookie'), /^cadence\.cadence-test\.session=/);
+  assert.equal(queries.length, 0);
+
+  const changedEmail = email;
+  email = 'claimed@example.invalid';
+  const verifiedOwner = row('verified-owner', 'cadence-test/other-uid', true);
+  queries.push(...locks, [linkedLookup, [row('linked-owner', identity, true, 'Editor', changedEmail)]],
+    [emailLookup, [verifiedOwner]], [/^rollback$/]);
+  const blockedChange = await exchange();
+  assert.equal(blockedChange.status, 409);
+  assert.equal(blockedChange.headers.get('set-cookie'), null);
+  assert.equal(queries.length, 0);
+
+  uid = 'unlinked-uid';
+  queries.push(...begin, [emailLookup, [verifiedOwner]], [/^rollback$/]);
+  const blockedClaim = await exchange();
+  assert.equal(blockedClaim.status, 409);
+  assert.equal(blockedClaim.headers.get('set-cookie'), null);
   assert.equal(queries.length, 0);
 
   email = 'legacy@example.invalid';

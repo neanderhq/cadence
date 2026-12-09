@@ -46,19 +46,22 @@ export async function POST(request: Request) {
     const cookie = randomBytes(32).toString("base64url");
     const token = sessionId(cookie);
     const profile = await getDb().transaction(async (transaction) => {
+      await transaction.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${nativeIdentity}, 5))`);
       await transaction.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${email}, 4))`);
       const [linked] = await transaction.select().from(user).where(eq(user.nativeIdentity, nativeIdentity));
-      if (linked && linked.email.trim().toLowerCase() !== email) {
+      const emailChanged = linked && linked.email.trim().toLowerCase() !== email;
+      if (emailChanged && !linked.emailVerified) {
         throw new ApiError(409, "This identity is associated with another Cadence email.");
       }
-      let actor = linked?.emailVerified ? linked : undefined;
+      let actor = linked?.emailVerified && !emailChanged ? linked : undefined;
       if (!actor) {
         const [existing, duplicate] = await transaction.select().from(user).where(sql`lower(btrim(${user.email})) = ${email}`).limit(2);
-        if (duplicate || (existing?.nativeIdentity && existing.emailVerified)) {
+        const claimedByAnother = existing && existing.id !== linked?.id;
+        if (duplicate || (claimedByAnother && (linked || (existing.nativeIdentity && existing.emailVerified)))) {
           throw new ApiError(409, "This email is already associated with another Cadence identity.");
         }
         if (linked) {
-          [actor] = await transaction.update(user).set({ emailVerified: true })
+          [actor] = await transaction.update(user).set({ ...(emailChanged ? { email } : {}), emailVerified: true })
             .where(eq(user.id, linked.id)).returning();
           await transaction.delete(session).where(eq(session.userId, linked.id));
         } else if (existing && !existing.nativeIdentity) {
