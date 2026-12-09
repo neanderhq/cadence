@@ -1,6 +1,27 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { require as requireTsx } from 'tsx/cjs/api';
 import { sampleData, sampleDueDate, seed } from '../.neander/seed.mjs';
+
+test('login and signup render POST forms with submission disabled before hydration', async () => {
+  const { AppRouterContext } = requireTsx('next/dist/shared/lib/app-router-context.shared-runtime', import.meta.url);
+  const { default: LoginPage } = requireTsx('../app/login/page.tsx', import.meta.url);
+  const { default: SignupPage } = requireTsx('../app/signup/page.tsx', import.meta.url);
+
+  for (const [path, page] of [
+    ['/login', await LoginPage({ searchParams: Promise.resolve({}) })],
+    ['/signup', SignupPage()],
+  ]) {
+    const markup = renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} }, page));
+    const form = markup.match(/<form\b[^>]*>[\s\S]*?<\/form>/)?.[0];
+    assert.ok(form, `${path} renders a form`);
+    assert.match(form, /^<form\b[^>]*\smethod="post"/, `${path} keeps native form data out of the URL`);
+    assert.doesNotMatch(form, /\sformmethod=/i, `${path} preserves the form method on submit`);
+    assert.match(form, /<button\b[^>]*\stype="submit"[^>]*\sdisabled=""/, `${path} blocks submission until hydration`);
+  }
+});
 
 test('seed rejects missing database configuration before connecting', async () => {
   await assert.rejects(seed({}), /DATABASE_URL/);
