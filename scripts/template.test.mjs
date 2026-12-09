@@ -44,6 +44,29 @@ test('sample due dates use UTC across month and year boundaries', () => {
   assert.equal(sampleDueDate(null), null);
 });
 
+test('card detail shows comment deletion only to the board owner', () => {
+  const { CardCommentList } = requireTsx('../app/(private)/card-detail.tsx', import.meta.url);
+  const props = {
+    comments: [{
+      id: 'reviewer-comment',
+      authorId: 'reviewer',
+      authorName: 'Reviewer',
+      text: 'Reviewer comment',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    }],
+    saving: false,
+    onDelete() {},
+  };
+  const deleteButton = /<button\b[^>]*>Delete<\/button>/;
+  const ownerMarkup = renderToStaticMarkup(createElement(CardCommentList, { ...props, reviewOnly: false }));
+  assert.match(ownerMarkup, /<p>Reviewer comment<\/p>/);
+  assert.match(ownerMarkup, deleteButton);
+
+  const reviewerMarkup = renderToStaticMarkup(createElement(CardCommentList, { ...props, reviewOnly: true }));
+  assert.match(reviewerMarkup, /<p>Reviewer comment<\/p>/);
+  assert.doesNotMatch(reviewerMarkup, deleteButton);
+});
+
 test('board owners can free a comment slot after revoking reviewer access', async (t) => {
   const db = new DatabaseSync(':memory:');
   const boardId = '00000000-0000-4000-8000-000000000001';
@@ -51,6 +74,7 @@ test('board owners can free a comment slot after revoking reviewer access', asyn
   const cardId = '00000000-0000-4000-8000-000000000003';
   const ownerCommentId = '00000000-0000-4000-8000-000000000004';
   const replacementId = '00000000-0000-4000-8000-000000000005';
+  const otherBoardId = '00000000-0000-4000-8000-000000000006';
   const createdAt = '2026-01-01T00:00:00.000Z';
   const origin = 'http://localhost:3000';
   const tenantId = 'fixture-tenant';
@@ -91,7 +115,7 @@ test('board owners can free a comment slot after revoking reviewer access', asyn
     );
     INSERT INTO lists VALUES ('list', '${boardId}');
     INSERT INTO cards VALUES ('${cardId}', 'list', 'Card', '', 0, NULL, 0, NULL);
-    INSERT INTO boards VALUES ('${boardId}', 'owner');
+    INSERT INTO boards VALUES ('${boardId}', 'owner'), ('${otherBoardId}', 'other-owner');
     INSERT INTO board_reviewers VALUES ('${boardId}', 'reviewer');
     INSERT INTO comments (id, card_id, author_id, text) VALUES
       ('${commentId}', '${cardId}', 'reviewer', 'Reviewer comment'),
@@ -103,7 +127,7 @@ test('board owners can free a comment slot after revoking reviewer access', asyn
   const { getTableColumns, getTableName } = requireTsx('drizzle-orm', import.meta.url);
   const { session, user } = requireTsx('../server/schema.ts', import.meta.url);
   const { sessionCookieName, sessionId, tenantAuth } = requireTsx('../server/auth.ts', import.meta.url);
-  const accounts = ['owner', 'reviewer', 'outsider'];
+  const accounts = ['owner', 'reviewer', 'outsider', 'other-owner'];
 
   // Authentication selects the full user and session records.
   function seedAuthTable(table, rows) {
@@ -188,6 +212,7 @@ test('board owners can free a comment slot after revoking reviewer access', asyn
   assert.equal((await listComments(request('GET', cardPath, 'reviewer'), cardContext)).status, 404);
   assert.equal((await deleteComment(request('DELETE', commentPath, 'reviewer'), commentContext)).status, 404);
   assert.equal((await deleteComment(request('DELETE', commentPath, 'outsider'), commentContext)).status, 404);
+  assert.equal((await deleteComment(request('DELETE', commentPath, 'other-owner'), commentContext)).status, 404);
   assert.equal(findComment.get(commentId)?.id, commentId);
   assert.equal(count.get(cardId).total, 500);
   const full = await createComment(request('POST', cardPath, 'owner', { text }), cardContext);
