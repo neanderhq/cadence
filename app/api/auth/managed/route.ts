@@ -45,13 +45,15 @@ export function GET() {
 
 export async function POST(request: Request) {
   if (!isAllowedOrigin(request)) return Response.json({ error: "Request origin rejected." }, { status: 403 });
-  if (!admitExchange()) return Response.json({ error: "Too many sign-in requests. Try again shortly." }, { status: 429 });
+  let admitted = false;
   try {
     const input = await readJson(request);
     const idToken = input.idToken;
     if (typeof idToken !== "string" || idToken.length > 20000) throw new ApiError(400, "Sign in again.");
     const signedContent = jwtSignedContent(idToken);
     if (!signedContent) throw new ApiError(400, "Sign in again.");
+    admitted = admitExchange();
+    if (!admitted) return Response.json({ error: "Too many sign-in requests. Try again shortly." }, { status: 429 });
     const native = await tenantAuth().verifyIdToken(idToken, true);
     const authenticatedAt = new Date(native.auth_time * 1000);
     if (!native.email || Date.now() - authenticatedAt.getTime() >= exchangeWindowMs) throw new ApiError(401, "Sign in again.");
@@ -119,7 +121,7 @@ export async function POST(request: Request) {
     console.error("Managed sign-in failed", { code });
     return Response.json({ error: invalid ? "Sign in again." : "Managed sign-in is temporarily unavailable. Try again shortly." }, { status: invalid ? 401 : 503 });
   } finally {
-    pendingExchanges--;
+    if (admitted) pendingExchanges--;
   }
 }
 

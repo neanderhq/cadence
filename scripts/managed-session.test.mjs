@@ -103,7 +103,26 @@ test('managed exchanges enforce admission and lease budgets while preserving sig
   assert.equal(verified.mock.callCount(), 21, 'The saturated account cannot exceed its issuance limit');
   assert.deepEqual(await counts(), { leases: 4, issuances: 8 });
 
-  const independent = await exchange('independent-account');
+  const completeBodies = Promise.withResolvers();
+  const reading = Array.from({length:8}, () => Promise.withResolvers());
+  const readingRequests = reading.map(started => POST(new Request(path, {
+    method: 'POST', headers: { origin, 'content-type': 'application/json' }, duplex: 'half',
+    body: new ReadableStream({
+      async pull(controller) {
+        started.resolve();
+        await completeBodies.promise;
+        controller.close();
+      },
+    }, {highWaterMark:0}),
+  })));
+  let independent;
+  try {
+    await Promise.race([Promise.all(reading.map(started => started.promise)), Promise.all(readingRequests)]);
+    independent = await exchange('independent-account');
+  } finally {
+    completeBodies.resolve();
+  }
+  assert.deepEqual((await Promise.all(readingRequests)).map(response => response.status), Array(8).fill(400));
   assert.equal(independent.status, 200);
   assert.ok(await signedIn(cookie(independent)));
   assert.equal((await DELETE(new Request(path, { method: 'DELETE', headers: { origin, cookie: cookie(independent) } }))).status, 200);
