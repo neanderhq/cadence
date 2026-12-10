@@ -543,14 +543,15 @@ export function BoardClient({
 
   function updateCardFront(cardId: string, updates: Partial<BoardCardView> & { archived?: boolean }, catalogChanged = false) {
     const localQuery = searchText.trim();
-    if (catalogChanged && !pageBacked && view === "board" && (localQuery || selectedLabelIds.length || dueFilter)) {
+    const changesFilter = updates.title !== undefined || updates.description !== undefined
+      || updates.dueDate !== undefined || updates.labels !== undefined;
+    const pending = pendingSearch.current;
+    if (pending && view === "board" && (catalogChanged || updates.archived || changesFilter)) {
+      loadSearchedPage(pending);
+    } else if (catalogChanged && !pageBacked && view === "board" && (localQuery || selectedLabelIds.length || dueFilter)) {
       loadSearchedPage({ query: localQuery, labelIds: selectedLabelIds, due: dueFilter || undefined, labelPage: labelPagination?.page });
     } else if (catalogChanged && labelPagination && !searchedPage) startPageLoad(() => router.refresh());
-    else {
-      const changesFilter = updates.title !== undefined || updates.description !== undefined
-        || updates.dueDate !== undefined || updates.labels !== undefined;
-      if (catalogChanged || updates.archived || (filteredPage && changesFilter)) refreshPage();
-    }
+    else if (catalogChanged || updates.archived || (filteredPage && changesFilter)) refreshPage();
     if (updates.archived) {
       const source = columns.find((column) => column.cards.some((card) => card.id === cardId));
       const card = source?.cards.find((item) => item.id === cardId);

@@ -459,14 +459,17 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
       const {rows:order}=await db.query('SELECT id FROM cards WHERE list_id=$1 ORDER BY position,id',[list.id]);
       assert.deepEqual(order.map(({id})=>id),[hidden.id,visible.id]);
       await post(`/api/lists/${list.id}/cards`,{title:'Unrelated card'});
+      const descriptionMatch='Unique text stored only in the description';
+      await db.query('UPDATE cards SET description=$2 WHERE id=$1',[visible.id,descriptionMatch]);
       await db.query(`INSERT INTO labels(board_id,name,color) SELECT $1,'Label '||i,'#2563eb' FROM generate_series(1,20) i`,[labelBoard.id]);
       await page.goto(origin+'/boards/'+labelBoard.id);
       const search=page.getByRole('searchbox',{name:'Search cards'});
       const unrelated=page.locator('.task-card-open').filter({hasText:'Unrelated card'});
       await expect(unrelated).toBeVisible();
-      await search.fill('Calendar label card');
+      await search.fill(descriptionMatch);
       await expect(unrelated).toHaveCount(0);
-      await page.locator('.task-card-open').filter({hasText:'Calendar label card'}).click();
+      const matchingCard=page.locator('.task-card-open').filter({hasText:'Calendar label card'});
+      await matchingCard.click();
       const cardPath=origin+'/api/cards/'+visible.id;
       const pendingSave=Promise.withResolvers(),releaseSave=Promise.withResolvers();
       const descriptionAfterLabel='A saved description survives refreshed move positions.';
@@ -487,11 +490,18 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
           drawer.getByRole('button',{name:'Create label',exact:true}).click(),
         ]);
         assert.equal(filteredPage.status(),200);
-        assert.equal(filteredPage.request().postDataJSON().query,'Calendar label card');
+        assert.equal(filteredPage.request().postDataJSON().query,descriptionMatch);
         await expect(drawer.getByRole('spinbutton',{name:'Position'})).toBeVisible();
+        const refreshed=page.waitForResponse(response=>response.url().endsWith(labelBoardApi+'/card-page')
+          && response.request().method()==='POST'&&response.request().postDataJSON().query===descriptionMatch);
         releaseSave.resolve();
         await drawer.getByRole('button',{name:'Close card details'}).click();
-        await page.locator('.task-card-open').filter({hasText:'Calendar label card'}).click();
+        assert.equal((await refreshed).status(),200);
+        await expect(matchingCard).toHaveCount(0);
+        await expect(search).toHaveValue(descriptionMatch);
+        await search.fill('Calendar label card');
+        await search.press('Enter');
+        await matchingCard.click();
         await expect(drawer.getByRole('button',{name:descriptionAfterLabel+', edit description'})).toBeVisible();
         await drawer.getByRole('button',{name:'Close card details'}).click();
       } finally {

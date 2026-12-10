@@ -10,7 +10,7 @@ import { SelectItem } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
-import { startTransition, useEffect, useRef, useState, type FormEvent } from "react";
+import { startTransition, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { SaveStatus } from "@/components/ui/save-status";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -89,6 +89,8 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
   const closingRef = useRef(false);
   const [textErrors, setTextErrors] = useState<Partial<Record<TextField, string>>>({});
   const textQueue = useRef(Promise.resolve());
+  const onSavedCardChange = useRef(onCardChange);
+  useLayoutEffect(() => { onSavedCardChange.current = onCardChange; }, [onCardChange]);
   const savedText = useRef<Record<TextField, string>>({ title: "", description: "" });
   const queuedText = useRef<Partial<Record<TextField, { value: string }>>>({});
   const failedText = useRef(new Set<TextField>());
@@ -211,7 +213,7 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
         savedText.current[field] = saved[field];
         failedText.current.delete(field);
         setCard((current) => current ? { ...current, [field]: saved[field] } : current);
-        onCardChange?.(cardId, { [field]: saved[field] });
+        onSavedCardChange.current?.(cardId, { [field]: saved[field] });
       } catch (requestError) {
         if (queuedText.current[field] === change) {
           failedText.current.add(field);
