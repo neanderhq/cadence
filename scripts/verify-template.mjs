@@ -207,7 +207,10 @@ try {
   const drafting = lists.find(list => list.name === 'Drafting');
   const readyList = lists.find(list => list.name === 'Ready');
   await verifyCardExperience(browser, context, origin.origin, board, ideas);
-  await verifyPagedBoard(context, origin.origin, db);
+  await verifyPagedBoard(context, origin.origin, db, async () => {
+    const { stdout, stderr } = await exec('docker', ['logs', '--tail', '80', name]);
+    return stdout + stderr;
+  });
   await verifyListOrder(context, origin.origin);
   await verifyEditorialExperience(browser, context, origin.origin, { createdUsers: editorialUsers });
   await verifyRetiredBinding();

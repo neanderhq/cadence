@@ -50,7 +50,8 @@ async function readBoard(db: ReadDatabase, boardId: string, userId: string, requ
   const boardView = { id: board.id, name: board.name, columns: data.columns };
   if (!isOwner) return <ReviewerBoard key={data.pagination.page} board={boardView} pagination={data.pagination} />;
 
-  return <BoardClient key={JSON.stringify([initialView, data.pagination])} initialBoard={boardView} initialArchivedCards={data.archivedCards}
+  const { page, month, labelIds, due } = data.pagination;
+  return <BoardClient key={JSON.stringify([board.id, initialView, page, month, labelIds, due])} initialBoard={boardView} initialArchivedCards={data.archivedCards}
     initialLabels={data.labels} labelPagination={data.labelPagination}
     initialReviewer={await boardReviewer(board.id, db)} initialView={initialView} pagination={data.pagination} />;
 }

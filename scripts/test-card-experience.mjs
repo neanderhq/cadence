@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
 
-export async function verifyPagedBoard(context, origin, db) {
+export async function verifyPagedBoard(context, origin, db, readAppLogs) {
   const headers = { origin };
   const post = async (path, data) => {
     const response = await context.request.post(origin + path, { headers, data });
@@ -67,6 +67,18 @@ export async function verifyPagedBoard(context, origin, db) {
     await confirmation.getByRole("button", { name: "Cancel" }).click();
 
     const beforeAppend = await db.query("SELECT max(position) AS position FROM cards WHERE list_id=$1", [primary.id]);
+    const privateQuery = "Synthetic private editorial note";
+    await db.query("ALTER TABLE cards RENAME COLUMN description TO unavailable_description");
+    try {
+      const failure = await context.request.post(origin + boardApi + "/card-page", { headers, data: { query: privateQuery } });
+      assert.equal(failure.status(), 500);
+      assert.deepEqual(await failure.json(), { error: "The server couldn’t complete this request. Please try again." });
+      const logs = await readAppLogs();
+      assert.ok(logs.includes("Cadence API request failed."));
+      assert.ok(!logs.includes(privateQuery), "The API log must omit private search text on a database failure");
+    } finally {
+      await db.query("ALTER TABLE cards RENAME COLUMN unavailable_description TO description");
+    }
     const column = page.locator(".list-column").filter({ has: page.getByRole("heading", { name: "Planning", exact: true }) });
     await column.getByRole("button", { name: "Add card", exact: true }).click();
     await column.getByRole("textbox", { name: "New card title in Planning" }).fill("Appended after the first page");
@@ -213,15 +225,24 @@ export async function verifyPagedBoard(context, origin, db) {
       assert.deepEqual(rows.slice(-3).map(card=>card.title),['Drag check anchor','Drag check source','Hidden drag trailing']);
       if(target==='card')await db.query('UPDATE cards SET list_id=$1,position=0 WHERE id=$2',[primary.id,dragSource.id]);
     }
+    await db.query(`
+      INSERT INTO cards(list_id,title,position)
+      SELECT $1,'Pagination padding '||i,5000+i FROM generate_series(1,
+        200-(SELECT count(*)::int FROM cards c JOIN lists l ON c.list_id=l.id WHERE l.board_id=$2)) i
+    `, [earlier.id,board.id]);
     await page.goto(boardPath+"?page=2");
+    await expect(page.getByText("Page 2 of 2", { exact: true })).toBeVisible();
     await page.locator(".task-card-open").filter({hasText:"Appended after the first page"}).click();
     const drawer = page.getByRole("dialog");
     await drawer.getByRole("button",{name:"Duplicate as new brief",exact:true}).click();
     await drawer.getByLabel("Brief title",{exact:true}).fill("Copy remains open on refresh");
     await drawer.getByRole("button",{name:"Create brief",exact:true}).click();
     await expect(drawer).toHaveAccessibleName("Copy remains open on refresh");
+    await expect(page.getByText("Page 2 of 3", { exact: true })).toBeVisible();
+    await expect(drawer).toHaveAccessibleName("Copy remains open on refresh");
     await expect(page.locator(".task-card-open").filter({hasText:"Copy remains open on refresh"})).toBeVisible();
     await drawer.getByRole("button",{name:"Close card details"}).click();
+    await db.query("DELETE FROM cards WHERE list_id=$1 AND position>5000 AND title LIKE 'Pagination padding %'", [earlier.id]);
 
     await page.locator(".task-card-open").filter({hasText:"Appended after the first page"}).click();
     await drawer.getByRole("button",{name:"Duplicate as new brief",exact:true}).click();
