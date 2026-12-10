@@ -30,7 +30,7 @@ async function providerReleasedEmail(auth: ReturnType<typeof tenantAuth>, tenant
     const previous = await auth.getUser(binding.slice(prefix.length));
     return Boolean(previous.email && previous.email.trim().toLowerCase() !== email);
   } catch (error) {
-    if ((error as { code?: string }).code === "auth/user-not-found") return false;
+    if ((error as { code?: string }).code === "auth/user-not-found") return true;
     throw error;
   }
 }

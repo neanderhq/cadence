@@ -59,7 +59,7 @@ async function launch(database) {
   await exec('docker', ['run', '--detach', '--name', name, '--mount', `type=bind,src=${bundle},dst=/run/secrets/neander_environment,readonly`, ...networking, ...testEnvironment, image], { timeout: 60000 });
   await ready();
 }
-async function verifyRetiredBinding() {
+async function verifyRetiredBinding(previousWasVerified = false) {
   const previous = await browser.newContext();
   const fresh = await browser.newContext();
   try {
@@ -69,12 +69,16 @@ async function verifyRetiredBinding() {
     const originalBoards = await json(await previous.request.get(origin.origin + '/api/boards'));
     assert.equal(originalBoards.length, 1);
 
-    const staleOwner = randomUUID(), staleBoard = randomUUID();
-    const staleIdentity = authFixture.environment.NEANDER_AUTH_TENANT_ID + '/' + randomUUID();
+    const staleOwner = randomUUID(), staleBoard = randomUUID(), staleUid = randomUUID();
+    const staleIdentity = authFixture.environment.NEANDER_AUTH_TENANT_ID + '/' + staleUid;
     const newEmail = randomUUID() + '@example.invalid';
+    if (previousWasVerified) {
+      await authFixture.auth.createUser({ uid: staleUid, email: newEmail, password, emailVerified: true });
+      await authFixture.auth.deleteUser(staleUid);
+    }
     await db.query(`INSERT INTO "user" (id,name,email,email_verified,native_identity,created_at,updated_at)
-      VALUES ($1,'Fictional stale profile',$2,false,$3,now(),now())`,
-    [staleOwner, newEmail, staleIdentity]);
+      VALUES ($1,'Fictional stale profile',$2,$3,$4,now(),now())`,
+    [staleOwner, newEmail, previousWasVerified, staleIdentity]);
     editorialUsers.push(staleOwner);
     await db.query("INSERT INTO boards (id,owner_id,name) VALUES ($1,$2,'Separate stale board')", [staleBoard, staleOwner]);
     const native = await authFixture.auth.getUserByEmail(credentials.email);
@@ -184,6 +188,7 @@ try {
   await verifyListOrder(context, origin.origin);
   await verifyEditorialExperience(browser, context, origin.origin, { createdUsers: editorialUsers });
   await verifyRetiredBinding();
+  await verifyRetiredBinding(true);
   await verifyLegacyOwnerReconnect();
   const cards = await json(await context.request.get(`${origin.origin}/api/lists/${ideas.id}/cards`));
   const card = cards[0];
