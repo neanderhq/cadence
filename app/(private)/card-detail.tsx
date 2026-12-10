@@ -57,13 +57,13 @@ type Props = {
   onClose: () => void;
   onRestoreFocus?: () => void;
   reviewOnly?: boolean;
-  calendarOrdering?: boolean;
+  absoluteOrdering?: boolean;
   onCardChange?: (cardId: string, updates: Partial<BoardCardView> & { archived?: boolean }, catalogChanged?: boolean) => void;
   onBriefCopied?: (result: BriefCopyResult) => void;
   onMove?: (cardId: string, listId: string, position: number) => Promise<void>;
 };
 
-export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, onCardChange, onMove, onBriefCopied, reviewOnly = false, calendarOrdering = false }: Props) {
+export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, onCardChange, onMove, onBriefCopied, reviewOnly = false, absoluteOrdering = false }: Props) {
   const [card, setCard] = useState<DetailCard | null>(null);
   const [titleDraft, setTitleDraft] = useState("");
   const [descriptionDraft, setDescriptionDraft] = useState("");
@@ -112,7 +112,7 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
     setLoading(true);
     setError("");
     Promise.all([
-      apiRequest<DetailCard>(`/api/cards/${cardId}${calendarOrdering ? "?calendarOrder=1" : ""}`),
+      apiRequest<DetailCard>(`/api/cards/${cardId}${absoluteOrdering ? "?moveOrder=1" : ""}`),
       apiRequest<ChecklistItem[]>(`/api/cards/${cardId}/checklist`),
       apiRequest<CardComment[]>(`/api/cards/${cardId}/comments`),
       apiRequest<BoardLabel[]>(`/api/cards/${cardId}/labels`),
@@ -137,7 +137,7 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
       setLoading(false);
     });
     return () => { active = false; };
-  }, [boardId, cardId, reviewOnly, calendarOrdering]);
+  }, [boardId, cardId, reviewOnly, absoluteOrdering]);
 
   useEffect(() => {
     closeRef.current?.focus();

@@ -18,13 +18,19 @@ export async function loadBoardPageData(db: ReadDatabase, boardId: string, isOwn
     .where(and(eq(labels.boardId, boardId), inArray(labels.id, criteria.labelIds))).orderBy(asc(labels.name), asc(labels.id)) : [];
   const visibleLabels = [...new Map([...boardLabels.slice(0, labelsPerPage), ...selectedLabels].map(label => [label.id, label])).values()];
   const display: CardPageFilter = isOwner ? { ...criteria, labelIds: selectedLabels.map(label => label.id) } : {};
-  const { page, pageCount, cards } = await loadBoardCardPage(db, boardId, isOwner, requestedPage, display);
+  const { page, pageCount, cards:pageCards } = await loadBoardCardPage(db, boardId, isOwner, requestedPage, display);
+  const unfilteredPaging = isOwner && pageCount>1 && !display.query && !display.month && !display.labelIds?.length && !display.due;
+  const activeTotals = unfilteredPaging ? await db.select({ listId:cards.listId, total:count() }).from(cards)
+    .innerJoin(lists,eq(lists.id,cards.listId)).where(and(eq(lists.boardId,boardId),eq(cards.archived,false)))
+    .groupBy(cards.listId) : [];
+  const totalsByList=new Map(activeTotals.map(row=>[row.listId,row.total]));
   const columns: BoardColumnView[] = boardLists.map((list) => ({
     id: list.id, name: list.name, position: list.position, cards: [],
+    activeCount: unfilteredPaging ? totalsByList.get(list.id)??0 : undefined,
   }));
   const columnsById = new Map(columns.map((column) => [column.id, column]));
   const archivedCards: ArchivedCardView[] = [];
-  for (const card of cards) {
+  for (const card of pageCards) {
     const column = columnsById.get(card.listId);
     if (card.archived) {
       archivedCards.push({
@@ -35,7 +41,7 @@ export async function loadBoardPageData(db: ReadDatabase, boardId: string, isOwn
       });
     } else if (column) {
       if (column.cards.length === 0) column.cardOffset = card.listIndex;
-      column.cards.push(card.view);
+      column.cards.push(unfilteredPaging ? {...card.view,listIndex:card.listIndex} : card.view);
     }
   }
   return {

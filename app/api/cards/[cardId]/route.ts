@@ -11,7 +11,7 @@ export function GET(request: Request, { params }: Context) {
   return handleApi(request, async (userId) => {
     const { cardId } = await params;
     return withReadableCard(userId,cardId,async (database,{card,boardId,isOwner})=>{
-      if (!isOwner || card.archived || new URL(request.url).searchParams.get("calendarOrder")!=="1") return Response.json(card);
+      if (!isOwner || card.archived || new URL(request.url).searchParams.get("moveOrder")!=="1") return Response.json(card);
       const order=await database.select({
         listId:cards.listId, total:count(),
         before:sql<number>`count(*) filter (where (${cards.position},${cards.id}) < (${card.position}::integer,${card.id}::uuid))`.mapWith(Number),

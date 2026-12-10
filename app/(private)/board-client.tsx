@@ -40,10 +40,11 @@ export type BoardCardView = {
   checklistDone: number;
   checklistTotal: number;
   commentCount: number;
+  listIndex?: number;
 };
 
 export type ArchivedCardView = BoardCardView & { listId: string; listName: string; archivedAt: string | null };
-export type BoardColumnView = { id: string; name: string; position: number; cards: BoardCardView[]; cardOffset?: number };
+export type BoardColumnView = { id: string; name: string; position: number; cards: BoardCardView[]; cardOffset?: number; activeCount?: number };
 export type BoardView = { id: string; name: string; columns: BoardColumnView[] };
 
 type BoardMode = "board" | "calendar" | "archive";
@@ -71,7 +72,7 @@ type SortableCardProps = {
 };
 
 function SortableCard({ card, column, columns, busy, onOpen, onMove, formatDueDate, suppressOpen }: SortableCardProps) {
-  const index = columns.find((item) => item.id === column.id)?.cards.findIndex((item) => item.id === card.id) ?? 0;
+  const index = card.listIndex ?? column.cards.findIndex((item) => item.id === card.id);
   const [targetListId, setTargetListId] = useState(column.id);
   const [targetPosition, setTargetPosition] = useState(index + 1);
   const [moveError, setMoveError] = useState("");
@@ -87,11 +88,13 @@ function SortableCard({ card, column, columns, busy, onOpen, onMove, formatDueDa
   }, [column.id, index]);
 
   const targetColumn = columns.find((item) => item.id === targetListId);
-  const positionCount = (targetColumn?.cards.length ?? 0) + (targetColumn?.cards.some((item) => item.id === card.id) ? 0 : 1);
+  const absoluteOrdering=card.listIndex!==undefined;
+  const positionCount = Math.max(1,(targetColumn?.activeCount ?? targetColumn?.cards.length ?? 0) + (targetListId === column.id ? 0 : 1));
   const due = card.dueDate ? formatDueDate(card.dueDate) : null;
 
   async function submitMove(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if(!targetPosition)return;
     setMoveError("");
     try {
       await onMove(card.id, targetListId, targetPosition - 1);
@@ -122,7 +125,11 @@ function SortableCard({ card, column, columns, busy, onOpen, onMove, formatDueDa
         <CollapsibleContent>
         <form className="card-move-form" onSubmit={(event) => void submitMove(event)}>
           <Label className="grid gap-2"><span>List</span><SelectField disabled={busy} value={targetListId} onValueChange={(value) => { setTargetListId(value); setTargetPosition(1); }}>{columns.map((item) => <SelectItem value={item.id} key={item.id}>{item.name}</SelectItem>)}</SelectField></Label>
-          <Label className="grid gap-2"><span>Position</span><SelectField disabled={busy} value={String(Math.min(targetPosition, Math.max(1, positionCount)))} onValueChange={(value) => setTargetPosition(Number(value))}>{Array.from({ length: Math.max(1, positionCount) }, (_, itemIndex) => <SelectItem value={String(itemIndex + 1)} key={itemIndex}>{itemIndex + 1}</SelectItem>)}</SelectField></Label>
+          <Label className="grid gap-2"><span>Position</span>{absoluteOrdering
+            ? <Input type="number" min={1} max={positionCount} step={1} required disabled={busy} value={targetPosition||""}
+                onChange={(event)=>setTargetPosition(Number(event.target.value))} />
+            : <SelectField disabled={busy} value={String(Math.min(targetPosition, positionCount))} onValueChange={(value) => setTargetPosition(Number(value))}>{Array.from({ length: positionCount }, (_, itemIndex) => <SelectItem value={String(itemIndex + 1)} key={itemIndex}>{itemIndex + 1}</SelectItem>)}</SelectField>}
+          </Label>
           <Button variant="default" className="button-small" type="submit" disabled={busy}>Move</Button>
         </form>
         {moveError && <span className="field-error" role="alert">{moveError}</span>}
@@ -189,6 +196,7 @@ export function BoardClient({
   const paged = (pagination?.pageCount ?? 1) > 1;
   const filteredPage = Boolean(pagination?.query || pagination?.month || pagination?.labelIds?.length || pagination?.due);
   const pageBacked = Boolean(searchedPage) || paged || filteredPage || Boolean(labelPagination && (labelPagination.page > 1 || labelPagination.hasNext));
+  const absoluteMoveControls=pageBacked && (view==="calendar" || (view==="board" && paged && !filteredPage));
   const [searchText, setSearchText] = useState(pagination?.query ?? "");
   const [selectedLabelIds, setSelectedLabelIds] = useState(pagination?.labelIds ?? []);
   const [dueFilter, setDueFilter] = useState<CardPageFilter["due"] | "">(pagination?.due ?? "");
@@ -280,6 +288,7 @@ export function BoardClient({
   }
 
   function selectView(mode: BoardMode) {
+    if (mode===initialView) setView(mode);
     if (pageBacked) navigateBoard(mode, mode === "board" ? { query: pagination?.query } : {});
     else setView(mode);
   }
@@ -414,17 +423,17 @@ export function BoardClient({
 
   async function moveCard(cardId: string, destinationId: string, position: number, anchor?: CardMoveAnchor | "end") {
     const target = columns.find((column) => column.id === destinationId);
-    const calendarPosition = pageBacked && view === "calendar" && anchor === undefined;
-    if (!calendarPosition && anchor === undefined && target?.cards[position]?.id === cardId) return;
+    const absolutePosition = absoluteMoveControls && anchor === undefined;
+    if (!absolutePosition && anchor === undefined && target?.cards[position]?.id === cardId) return;
     if (busyRef.current) throw new Error("Another change is still saving. Please wait and try again.");
     const previous = columns;
-    const next = calendarPosition ? previous : applyOptimisticMove(previous, cardId, destinationId, position);
+    const next = absolutePosition ? previous : applyOptimisticMove(previous, cardId, destinationId, position);
     if (!startBusy()) throw new Error("Another change is still saving. Please wait and try again.");
     setColumns(next);
     setError("");
     try {
       let relative = anchor;
-      if (pageBacked && !relative && !calendarPosition) {
+      if (pageBacked && !relative && !absolutePosition) {
         const shown = target?.cards.filter((card) => card.id !== cardId) ?? [];
         const before = shown[position];
         const after = shown.at(-1);
@@ -746,7 +755,7 @@ export function BoardClient({
         onPageChange={searchedPage ? page => navigateBoard("board", { page }) : undefined} />}
       <footer className="board-footer"><span>{view === "board" && (draggingCardId ? "Drop the card into another list or position." : "Drag a card to reorder it, or use Move to.")}</span><Button asChild variant="link"><Link href="/"><ArrowLeft aria-hidden="true" />All boards</Link></Button></footer>
 
-      {activeCardId && <CardDetail key={activeCardId} boardId={board.id} cardId={activeCardId} columns={columns} calendarOrdering={pageBacked && view === "calendar"} onClose={() => setActiveCardId(null)} onRestoreFocus={() => restoreCardFocus(activeCardId)} onCardChange={updateCardFront} onMove={moveCard} onBriefCopied={openCopiedBrief} />}
+      {activeCardId && <CardDetail key={activeCardId} boardId={board.id} cardId={activeCardId} columns={columns} absoluteOrdering={absoluteMoveControls} onClose={() => setActiveCardId(null)} onRestoreFocus={() => restoreCardFocus(activeCardId)} onCardChange={updateCardFront} onMove={moveCard} onBriefCopied={openCopiedBrief} />}
       <ConfirmDelete onRestoreFocus={() => { (deleteFocusRef.current?.isConnected ? deleteFocusRef.current : boardHeadingRef.current)?.focus(); }} open={Boolean(deleteTarget)} title={deleteTarget ? `Delete “${deleteTarget.kind === "list" ? deleteTarget.value.name : deleteTarget.value.title}”?` : "Delete?"} description={deleteTarget?.kind === "list" ? "This permanently deletes the list and all its active cards, including cards on other pages. This cannot be undone." : "This permanently deletes this card and all of its details. This cannot be undone."} busy={busy} error={error} onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget?.kind === "list") void deleteList(deleteTarget.value); else if (deleteTarget) void permanentlyDeleteCard(deleteTarget.value); }} />
     </main></Tabs>
   );

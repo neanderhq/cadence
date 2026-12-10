@@ -272,15 +272,15 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await expect(drawer).toHaveAccessibleName(unchangedCopyTitle);
     await expect(page.locator(".task-card-open").filter({ hasText: unchangedCopyTitle })).toHaveCount(0);
     const moveForm = drawer.getByRole("region", { name: "Move to", exact: true });
-    await expect(moveForm.getByRole("combobox", { name: "Position", exact: true })).toHaveText("Keep current position");
+    const absolutePosition=moveForm.getByRole("spinbutton", { name: "Position", exact: true });
+    await expect(absolutePosition).toBeVisible();
     const savedPosition = async () => (await db.query("SELECT id,position FROM cards WHERE list_id=$1 AND title=$2",
       [primary.id, unchangedCopyTitle])).rows[0];
     const original = await savedPosition();
     await moveForm.getByRole("button", { name: "Move card", exact: true }).click();
     await expect(moveForm.getByRole("button", { name: "Move card", exact: true })).toBeEnabled();
     assert.deepEqual(await savedPosition(), original);
-    await moveForm.getByRole("combobox", { name: "Position", exact: true }).click();
-    await page.getByRole("option", { name: "1", exact: true }).click();
+    await absolutePosition.fill('1');
     const [explicitMove] = await Promise.all([
       page.waitForResponse(response => response.url().endsWith(`/api/cards/${original.id}/move`)),
       moveForm.getByRole("button", { name: "Move card", exact: true }).click(),
@@ -376,6 +376,40 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await page.getByRole("alertdialog").getByRole("button",{name:"Delete",exact:true}).click();
     await expect(page.getByRole("navigation",{name:"Card pages"})).toHaveCount(0);
     await expect(hiddenDeadline).toBeVisible();
+
+    const labelBoard=await post('/api/boards',{name:'Calendar label threshold'});
+    const labelBoardApi='/api/boards/'+labelBoard.id;
+    try {
+      const list=await post(labelBoardApi+'/lists',{name:'Planning'});
+      await post(`/api/lists/${list.id}/cards`,{title:'Calendar label card',dueDate:new Date().toISOString().slice(0,10)});
+      await db.query(`INSERT INTO labels(board_id,name,color) SELECT $1,'Label '||i,'#2563eb' FROM generate_series(1,20) i`,[labelBoard.id]);
+      await page.goto(origin+'/boards/'+labelBoard.id);
+      await page.getByRole('tab',{name:'Calendar',exact:true}).click();
+      await page.getByRole('button',{name:/^Calendar label card/}).click();
+      await drawer.getByRole('textbox',{name:'New label name'}).fill('One more calendar label');
+      await drawer.getByRole('button',{name:'Create label',exact:true}).click();
+      await expect(drawer.getByRole('button',{name:'One more calendar label',exact:true})).toHaveAttribute('aria-pressed','true');
+      await drawer.getByRole('button',{name:'Close card details'}).click();
+      await page.getByRole('tab',{name:'Board',exact:true}).click();
+      await expect(page.getByRole('tab',{name:'Board',exact:true})).toHaveAttribute('aria-selected','true');
+      await expect(page.locator('.task-card-open').filter({hasText:'Calendar label card'})).toBeVisible();
+      await db.query(`INSERT INTO cards(list_id,title,position)
+        SELECT $1,'Paged position card '||i,i FROM generate_series(1,105) i`,[list.id]);
+      await page.goto(origin+'/boards/'+labelBoard.id+'?page=2');
+      const paddingCard=page.locator('.task-card').filter({has:page.getByRole('button',{name:/^Paged position card /})}).first();
+      const paddingId=(await paddingCard.getAttribute('id')).slice('card-'.length);
+      await paddingCard.getByRole('button',{name:'Move to',exact:true}).click();
+      await paddingCard.getByRole('spinbutton',{name:'Position',exact:true}).fill('1');
+      const [firstPosition]=await Promise.all([
+        page.waitForResponse(response=>response.url().endsWith(`/api/cards/${paddingId}/move`)),
+        paddingCard.getByRole('button',{name:'Move',exact:true}).click(),
+      ]);
+      assert.equal(firstPosition.status(),200);
+      assert.equal((await db.query('SELECT id FROM cards WHERE list_id=$1 ORDER BY position,id LIMIT 1',[list.id])).rows[0].id,paddingId);
+    } finally {
+      const deleted=await context.request.delete(origin+labelBoardApi,{headers});
+      assert.equal(deleted.status(),204);
+    }
   } finally {
     await page.close();
     const response = await context.request.delete(origin + boardApi, { headers });
