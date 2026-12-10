@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { getAuth } from "./auth";
 import { getDb } from "./db";
 import { boards, cards, checklistItems, comments, labels, lists } from "./schema";
@@ -213,15 +213,26 @@ export async function ownedChecklistItem(userId: string, rawId: string) {
   return result;
 }
 
-export async function ownedComment(userId: string, rawId: string) {
-  const id = pathId(rawId);
-  const [result] = await getDb().select({ id: comments.id, cardId: comments.cardId }).from(comments)
+function boardCommentQuery() {
+  return getDb().select({ id: comments.id }).from(comments)
     .innerJoin(cards, eq(comments.cardId, cards.id))
     .innerJoin(lists, eq(cards.listId, lists.id))
-    .innerJoin(boards, eq(lists.boardId, boards.id))
+    .innerJoin(boards, eq(lists.boardId, boards.id));
+}
+
+export async function ownedComment(userId: string, rawId: string) {
+  const id = pathId(rawId);
+  const [result] = await boardCommentQuery()
     .where(and(eq(comments.id, id), eq(boards.ownerId, userId), eq(comments.authorId, userId))).limit(1);
   if (!result) throw new ApiError(404, "Resource not found.");
   return result;
+}
+
+export async function deleteBoardComment(userId: string, rawId: string) {
+  const id = pathId(rawId);
+  const owned = boardCommentQuery().where(and(eq(comments.id, id), eq(boards.ownerId, userId)));
+  const [deleted] = await getDb().delete(comments).where(inArray(comments.id, owned)).returning({ id: comments.id });
+  if (!deleted) notFound();
 }
 
 export function notFound() {
