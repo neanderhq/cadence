@@ -1,17 +1,28 @@
-import { eq } from "drizzle-orm";
+import { and, count, eq, sql } from "drizzle-orm";
 import { handleApi, optionalDate, optionalPosition, optionalText, ownedCard, pathId, readJson } from "../../../../server/api";
 import { deleteBoardCard, moveBoardCard, restoreBoardCard } from "../../../../server/card-order";
 import { getDb } from "../../../../server/db";
-import { readableCard } from "../../../../server/reviewer-access";
-import { cards } from "../../../../server/schema";
+import { withReadableCard } from "../../../../server/reviewer-access";
+import { cards, lists } from "../../../../server/schema";
 
 type Context = { params: Promise<{ cardId: string }> };
 
 export function GET(request: Request, { params }: Context) {
   return handleApi(request, async (userId) => {
     const { cardId } = await params;
-    const { card } = await readableCard(userId, cardId);
-    return Response.json(card);
+    return withReadableCard(userId,cardId,async (database,{card,boardId,isOwner})=>{
+      if (!isOwner || card.archived || new URL(request.url).searchParams.get("moveOrder")!=="1") return Response.json(card);
+      const order=await database.select({
+        listId:cards.listId, total:count(),
+        before:sql<number>`count(*) filter (where (${cards.position},${cards.id}) < (${card.position}::integer,${card.id}::uuid))`.mapWith(Number),
+      }).from(cards).innerJoin(lists,eq(lists.id,cards.listId)).where(and(eq(lists.boardId,boardId),eq(cards.archived,false)))
+        .groupBy(cards.listId);
+      const movement={
+        position:1+(order.find(list=>list.listId===card.listId)?.before??0),
+        counts:Object.fromEntries(order.map(list=>[list.listId,list.total])),
+      };
+      return Response.json({...card,movement});
+    });
   });
 }
 

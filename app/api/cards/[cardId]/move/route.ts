@@ -9,7 +9,11 @@ export function POST(request: Request, { params }: Context) {
     const body = await readJson(request);
     const listId = pathId(requiredText(body, "listId", "List ID", 64));
     const position = optionalPosition(body);
-    if (position === undefined) return Response.json({ error: "Position is required." }, { status: 400 });
-    return Response.json(await moveBoardCard(userId, pathId(cardId), listId, position));
+    const placement = body.placement;
+    const anchor = placement === "before" || placement === "after"
+      ? { side: placement, cardId: pathId(requiredText(body, "anchorId", "Anchor card ID", 64)) } as const
+      : undefined;
+    if (position === undefined && !anchor && placement !== "end") return Response.json({ error: "Position is required." }, { status: 400 });
+    return Response.json(await moveBoardCard(userId, pathId(cardId), listId, position, anchor));
   });
 }

@@ -13,6 +13,7 @@ import { SelectItem } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDelete } from "@/components/ui/confirm-delete";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -20,13 +21,17 @@ import { LockKeyhole, ArrowLeft, ArrowRight, CalendarDays, Check, CheckSquare, C
 import { DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useDroppable, useSensor, useSensors, type DragEndEvent, type DragOverEvent, type KeyboardCoordinateGetter, type UniqueIdentifier } from "@dnd-kit/core";
 import { SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { boardCollision, cardInsertion, isInteractiveTarget, type CardInsertion } from "@/lib/board-drag";
+import { useContext, useEffect, useEffectEvent, useId, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { boardCollision, cardInsertion, isInteractiveTarget, type CardInsertion, type CardMoveAnchor } from "@/lib/board-drag";
 import { SignOutButton } from "../sign-out-button";
 import { apiRequest } from "./client-api";
 import { BoardCalendar } from "./board-calendar";
+import { BoardPagination, type BoardPaginationState } from "./board-pagination";
+import { labelSelectionLimit } from "../../lib/board-filters";
+import type { BoardPageData, CardPageFilter } from "../../server/board-card-page";
 import { CardDetail, type BriefCopyResult } from "./card-detail";
 import { ReviewerAccessPanel } from "./reviewer-access-panel";
+import { BoardViewMemoryContext, type BoardSearchCriteria, type CardComposers, useListDrafts } from "./board-view-memory";
 
 export type BoardCardView = {
   id: string;
@@ -37,13 +42,24 @@ export type BoardCardView = {
   checklistDone: number;
   checklistTotal: number;
   commentCount: number;
+  listIndex?: number;
 };
 
 export type ArchivedCardView = BoardCardView & { listId: string; listName: string; archivedAt: string | null };
-export type BoardColumnView = { id: string; name: string; position: number; cards: BoardCardView[] };
+export type BoardColumnView = { id: string; name: string; position: number; cards: BoardCardView[]; cardOffset?: number; activeCount?: number };
 export type BoardView = { id: string; name: string; columns: BoardColumnView[] };
 
-type Props = { initialBoard: BoardView; initialArchivedCards: ArchivedCardView[]; initialReviewer: { id: string; name: string } | null };
+type BoardMode = "board" | "calendar" | "archive";
+type Props = {
+  initialBoard: BoardView;
+  initialArchivedCards: ArchivedCardView[];
+  initialArchivedCount?: number;
+  initialLabels?: BoardCardView["labels"];
+  labelPagination?: { page: number; hasNext: boolean };
+  initialReviewer: { id: string; name: string } | null;
+  initialView?: BoardMode;
+  pagination?: BoardPaginationState;
+};
 const CARD_TRIGGER_PREFIX = "open-card-";
 const CARD_PREFIX = "card-";
 
@@ -59,7 +75,7 @@ type SortableCardProps = {
 };
 
 function SortableCard({ card, column, columns, busy, onOpen, onMove, formatDueDate, suppressOpen }: SortableCardProps) {
-  const index = columns.find((item) => item.id === column.id)?.cards.findIndex((item) => item.id === card.id) ?? 0;
+  const index = card.listIndex ?? column.cards.findIndex((item) => item.id === card.id);
   const [targetListId, setTargetListId] = useState(column.id);
   const [targetPosition, setTargetPosition] = useState(index + 1);
   const [moveError, setMoveError] = useState("");
@@ -75,11 +91,13 @@ function SortableCard({ card, column, columns, busy, onOpen, onMove, formatDueDa
   }, [column.id, index]);
 
   const targetColumn = columns.find((item) => item.id === targetListId);
-  const positionCount = (targetColumn?.cards.length ?? 0) + (targetColumn?.cards.some((item) => item.id === card.id) ? 0 : 1);
+  const absoluteOrdering=card.listIndex!==undefined;
+  const positionCount = Math.max(1,(targetColumn?.activeCount ?? targetColumn?.cards.length ?? 0) + (targetListId === column.id ? 0 : 1));
   const due = card.dueDate ? formatDueDate(card.dueDate) : null;
 
   async function submitMove(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if(!targetPosition)return;
     setMoveError("");
     try {
       await onMove(card.id, targetListId, targetPosition - 1);
@@ -110,7 +128,11 @@ function SortableCard({ card, column, columns, busy, onOpen, onMove, formatDueDa
         <CollapsibleContent>
         <form className="card-move-form" onSubmit={(event) => void submitMove(event)}>
           <Label className="grid gap-2"><span>List</span><SelectField disabled={busy} value={targetListId} onValueChange={(value) => { setTargetListId(value); setTargetPosition(1); }}>{columns.map((item) => <SelectItem value={item.id} key={item.id}>{item.name}</SelectItem>)}</SelectField></Label>
-          <Label className="grid gap-2"><span>Position</span><SelectField disabled={busy} value={String(Math.min(targetPosition, Math.max(1, positionCount)))} onValueChange={(value) => setTargetPosition(Number(value))}>{Array.from({ length: Math.max(1, positionCount) }, (_, itemIndex) => <SelectItem value={String(itemIndex + 1)} key={itemIndex}>{itemIndex + 1}</SelectItem>)}</SelectField></Label>
+          <Label className="grid gap-2"><span>Position</span>{absoluteOrdering
+            ? <Input type="number" min={1} max={positionCount} step={1} required disabled={busy} value={targetPosition||""}
+                onChange={(event)=>setTargetPosition(Number(event.target.value))} />
+            : <SelectField disabled={busy} value={String(Math.min(targetPosition, positionCount))} onValueChange={(value) => setTargetPosition(Number(value))}>{Array.from({ length: positionCount }, (_, itemIndex) => <SelectItem value={String(itemIndex + 1)} key={itemIndex}>{itemIndex + 1}</SelectItem>)}</SelectField>}
+          </Label>
           <Button variant="default" className="button-small" type="submit" disabled={busy}>Move</Button>
         </form>
         {moveError && <span className="field-error" role="alert">{moveError}</span>}
@@ -153,26 +175,51 @@ const boardKeyboardCoordinates: KeyboardCoordinateGetter = (event, args) => {
   return sortableKeyboardCoordinates(event, { ...args, context: { ...args.context, droppableContainers } });
 };
 
-export function BoardClient({ initialBoard, initialArchivedCards, initialReviewer }: Props) {
+export function BoardClient({
+  initialBoard, initialArchivedCards, initialArchivedCount = 0, initialLabels = [], labelPagination: initialLabelPagination,
+  initialReviewer, initialView = "board", pagination: initialPagination,
+}: Props) {
   const board = initialBoard;
+  const router = useRouter();
   const dndContextId = useId();
   const [columns, setColumns] = useState(initialBoard.columns);
   const [archivedCards, setArchivedCards] = useState(initialArchivedCards);
-  const [view, setView] = useState<"board" | "calendar" | "archive">("board");
+  const [loadedBoard, setLoadedBoard] = useState(initialBoard);
+  if (loadedBoard !== initialBoard) {
+    setLoadedBoard(initialBoard);
+    setColumns(initialBoard.columns);
+    setArchivedCards(initialArchivedCards);
+  }
+  const [view, setView] = useState<BoardMode>(initialView);
   const archiveView = view === "archive";
-  const [searchText, setSearchText] = useState("");
-  const [selectedLabelIds, setSelectedLabelIds] = useState<string[]>([]);
-  const [dueFilter, setDueFilter] = useState("");
+  const [searchedPage, setSearchedPage] = useState<Pick<BoardPageData, "pagination" | "labelPagination" | "labels" | "archivedCount"> | null>(null);
+  const searchRequest = useRef(0);
+  const pendingSearch = useRef<BoardSearchCriteria | null>(null);
+  const boardMemory = useContext(BoardViewMemoryContext);
+  const savedSearch = boardMemory?.savedSearch;
+  const pagination = searchedPage?.pagination ?? initialPagination;
+  const labelPagination = searchedPage?.labelPagination ?? initialLabelPagination;
+  const paged = (pagination?.pageCount ?? 1) > 1;
+  const filteredPage = Boolean(pagination?.query || pagination?.month || pagination?.labelIds?.length || pagination?.due);
+  const pageBacked = initialView === "archive" || Boolean(searchedPage) || paged || filteredPage ||
+    Boolean(labelPagination && (labelPagination.page > 1 || labelPagination.hasNext));
+  const absoluteMoveControls=pageBacked && (view==="calendar" || (view==="board" && (paged || filteredPage)));
+  const [searchText, setSearchText] = useState(pagination?.query ?? "");
+  const [selectedLabelIds, setSelectedLabelIds] = useState(pagination?.labelIds ?? []);
+  const pendingLabelIds = useRef(selectedLabelIds);
+  const [dueFilter, setDueFilter] = useState<CardPageFilter["due"] | "">(pagination?.due ?? "");
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [newListName, setNewListName] = useState("");
-  const [showAddList, setShowAddList] = useState(false);
-  const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [renamingValue, setRenamingValue] = useState("");
-  const [cardDrafts, setCardDrafts] = useState<Record<string, string>>({});
-  const [creatingCards, setCreatingCards] = useState<Record<string, boolean>>({});
+  const localListDrafts = useListDrafts();
+  const { newListName, setNewListName, showAddList, setShowAddList, renamingId, setRenamingId,
+    renamingValue, setRenamingValue } = boardMemory?.listDrafts ?? localListDrafts;
+  const [localCardComposers, setLocalCardComposers] = useState<CardComposers>({});
+  const cardComposers = boardMemory?.cardComposers ?? localCardComposers;
+  const setCardComposers = boardMemory?.setCardComposers ?? setLocalCardComposers;
   const [cardErrors, setCardErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [saving, setBusy] = useState(false);
+  const [loadingPage, startPageLoad] = useTransition();
+  const busy = saving || loadingPage;
   const busyRef = useRef(false);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ kind: "list"; value: BoardColumnView } | { kind: "card"; value: ArchivedCardView } | null>(null);
@@ -192,10 +239,97 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
   );
 
   function startBusy() {
-    if (busyRef.current) return false;
+    if (busyRef.current || loadingPage) return false;
     busyRef.current = true;
     setBusy(true);
     return true;
+  }
+
+  function loadSearchedPage(criteria: BoardSearchCriteria) {
+    pendingSearch.current = criteria;
+    const sequence = ++searchRequest.current;
+    startPageLoad(async () => {
+      try {
+        const result = await apiRequest<BoardPageData>(`/api/boards/${board.id}/card-page`, {
+          method: "POST",
+          body: JSON.stringify({ ...criteria, query: criteria.query || undefined }),
+        });
+        if (sequence !== searchRequest.current) return;
+        pendingSearch.current = null;
+        setColumns(result.columns);
+        setArchivedCards(result.archivedCards);
+        setSearchedPage({ pagination: result.pagination, labelPagination: result.labelPagination, labels: result.labels, archivedCount: result.archivedCount });
+        pendingLabelIds.current = result.pagination.labelIds ?? [];
+        setSelectedLabelIds(pendingLabelIds.current);
+        setDueFilter(result.pagination.due ?? "");
+        setError("");
+      } catch (requestError) {
+        if (sequence === searchRequest.current) {
+          pendingSearch.current = null;
+          pendingLabelIds.current = pagination?.labelIds ?? [];
+          setSelectedLabelIds(pendingLabelIds.current);
+          setError(requestError instanceof Error ? requestError.message : "We couldn’t load those cards.");
+        }
+      }
+    });
+  }
+
+  const restoreBoardSearch = useEffectEvent(() => {
+    if (!savedSearch?.current || initialView !== "board") return;
+    const criteria = savedSearch.current;
+    savedSearch.current = null;
+    setSearchText(criteria.query ?? "");
+    loadSearchedPage(criteria);
+  });
+  useEffect(() => { restoreBoardSearch(); }, [initialView]);
+
+  function navigateBoard(mode: BoardMode, criteria: Omit<CardPageFilter, "due"> & {
+    due?: CardPageFilter["due"] | ""; labelPage?: number; page?: number;
+  } = {}) {
+    const search = new URLSearchParams();
+    if (mode !== "board") search.set("view", mode);
+    if (mode === "board") {
+      const query = criteria.query ?? pendingSearch.current?.query ?? pagination?.query;
+      const labelIds = criteria.labelIds ?? pendingLabelIds.current;
+      const due = criteria.due ?? (pendingSearch.current ? pendingSearch.current.due : pagination?.due);
+      if (query || searchedPage || pendingSearch.current) {
+        loadSearchedPage({
+          query, labelIds, due: due || undefined,
+          page: criteria.page ?? (criteria.labelPage === undefined ? 1 : pagination?.page),
+          labelPage: criteria.labelPage ?? labelPagination?.page,
+        });
+        return;
+      }
+      if (labelIds?.length) search.set("labels", labelIds.join(","));
+      if (due) search.set("due", due);
+      if (criteria.labelPage !== undefined) {
+        if (criteria.labelPage > 1) search.set("labelPage", String(criteria.labelPage));
+        if (pagination && pagination.page > 1) search.set("page", String(pagination.page));
+      }
+    }
+    if (mode === "calendar" && criteria.month) search.set("month", criteria.month);
+    searchRequest.current++;
+    startPageLoad(() => router.push(`/boards/${board.id}${search.size ? `?${search}` : ""}`));
+  }
+
+  function selectView(mode: BoardMode) {
+    if (mode === initialView) setView(mode);
+    if (mode === "archive" || pageBacked || initialView !== "board") {
+      if (savedSearch && view === "board" && mode !== "board") {
+        const criteria = pendingSearch.current ?? {
+          query: searchText.trim(), labelIds: pendingLabelIds.current, due: dueFilter || undefined,
+          page: pagination?.page, labelPage: labelPagination?.page,
+        };
+        if (criteria.query || criteria.labelIds?.length || criteria.due ||
+            (criteria.page ?? 1) > 1 || (criteria.labelPage ?? 1) > 1) savedSearch.current = criteria;
+      }
+      navigateBoard(mode);
+    } else setView(mode);
+  }
+
+  function refreshPage() {
+    if (searchedPage) loadSearchedPage({ ...searchedPage.pagination, labelPage: searchedPage.labelPagination.page });
+    else if (pageBacked) startPageLoad(() => router.refresh());
   }
 
   function finishBusy() {
@@ -251,6 +385,7 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
       await apiRequest<void>(`/api/lists/${column.id}`, { method: "DELETE" });
       setColumns((current) => current.filter((item) => item.id !== column.id).map((item, position) => ({ ...item, position })));
       setDeleteTarget(null);
+      refreshPage();
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "We couldn’t delete that list.");
     } finally {
@@ -282,6 +417,10 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
     void saveOrder(next);
   }
 
+  function toggleCardComposer(listId: string, open: boolean) {
+    setCardComposers((current) => ({ ...current, [listId]: { title: current[listId]?.title ?? "", open } }));
+  }
+
   async function addCard(event: FormEvent<HTMLFormElement>, column: BoardColumnView) {
     event.preventDefault();
     const input = event.currentTarget.querySelector("input");
@@ -289,7 +428,7 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
       setCardErrors((current) => ({ ...current, [column.id]: message }));
       input?.focus();
     }
-    const title = (cardDrafts[column.id] ?? "").trim();
+    const title = (cardComposers[column.id]?.title ?? "").trim();
     if (!title) return showError("Card title is required.");
     if (title.length > 200) return showError("Card title must be 200 characters or fewer.");
     if (!startBusy()) return;
@@ -297,9 +436,9 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
     setError("");
     try {
       const created = await apiRequest<{ id: string; title: string; description: string; dueDate: string | null }>(`/api/lists/${column.id}/cards`, { method: "POST", body: JSON.stringify({ title }) });
-      setColumns((current) => current.map((item) => item.id === column.id ? { ...item, cards: [...item.cards, { ...created, labels: [], checklistDone: 0, checklistTotal: 0, commentCount: 0 }] } : item));
-      setCardDrafts((current) => ({ ...current, [column.id]: "" }));
-      setCreatingCards((current) => ({ ...current, [column.id]: false }));
+      if (pageBacked) refreshPage();
+      else setColumns((current) => current.map((item) => item.id === column.id ? { ...item, cards: [...item.cards, { ...created, labels: [], checklistDone: 0, checklistTotal: 0, commentCount: 0 }] } : item));
+      setCardComposers((current) => ({ ...current, [column.id]: { title: "", open: false } }));
       requestAnimationFrame(() => document.getElementById(`add-card-${column.id}`)?.focus());
     } catch (requestError) {
       showError(requestError instanceof Error ? requestError.message : "We couldn’t add that card.");
@@ -319,16 +458,30 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
     return next;
   }
 
-  async function moveCard(cardId: string, destinationId: string, position: number) {
+  async function moveCard(cardId: string, destinationId: string, position: number, anchor?: CardMoveAnchor | "end") {
+    const target = columns.find((column) => column.id === destinationId);
+    const absolutePosition = absoluteMoveControls && anchor === undefined;
+    if (anchor === undefined && target?.cards.some((card,index)=>
+      card.id===cardId && (absolutePosition?card.listIndex:index)===position)) return;
     if (busyRef.current) throw new Error("Another change is still saving. Please wait and try again.");
     const previous = columns;
-    const next = applyOptimisticMove(previous, cardId, destinationId, position);
-    if (next === previous) return;
+    const next = absolutePosition ? previous : applyOptimisticMove(previous, cardId, destinationId, position);
     if (!startBusy()) throw new Error("Another change is still saving. Please wait and try again.");
     setColumns(next);
     setError("");
     try {
-      await apiRequest(`/api/cards/${cardId}/move`, { method: "POST", body: JSON.stringify({ listId: destinationId, position }) });
+      let relative = anchor;
+      if (pageBacked && !relative && !absolutePosition) {
+        const shown = target?.cards.filter((card) => card.id !== cardId) ?? [];
+        const before = shown[position];
+        const after = shown.at(-1);
+        relative = before ? { cardId: before.id, side: "before" } : after ? { cardId: after.id, side: "after" } : undefined;
+      }
+      const move = !pageBacked || !relative ? { listId: destinationId, position }
+        : relative !== "end" ? { listId: destinationId, placement: relative.side, anchorId: relative.cardId }
+        : { listId: destinationId, placement: "end" };
+      await apiRequest(`/api/cards/${cardId}/move`, { method: "POST", body: JSON.stringify(move) });
+      refreshPage();
     } catch (requestError) {
       setColumns(previous);
       const message = requestError instanceof Error ? requestError.message : "We couldn’t move that card.";
@@ -348,17 +501,25 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
     const activeRect = event.active.rect.current.translated;
     const center = activeRect ? activeRect.top + activeRect.height / 2 : event.over.rect.top;
     let after = center > event.over.rect.top + event.over.rect.height / 2;
+    const scopedInsertion = (overId: string | null, after: boolean): (CardInsertion & { anchor: CardMoveAnchor | "end" }) | null => {
+      const slot = cardInsertion(columns, filteredColumns, cardId, listId, overId, after);
+      if (!slot) return null;
+      const lastVisible = filteredColumns.find(column => column.id === listId)?.cards.filter(card => card.id !== cardId).at(-1)?.id;
+      const anchor = slot.beforeId ? { cardId: slot.beforeId, side: "before" } as const
+        : lastVisible ? { cardId: lastVisible, side: "after" } as const : "end";
+      return { ...slot, anchor };
+    };
     if (event.over.data.current?.type === "card") {
       const source = columns.find((column) => column.cards.some((card) => card.id === cardId));
       if (event.activatorEvent instanceof KeyboardEvent && source?.id === listId) after = source.cards.findIndex((card) => card.id === cardId) < source.cards.findIndex((card) => card.id === event.over?.id);
-      return cardInsertion(columns, filteredColumns, cardId, listId, String(event.over.id), after);
+      return scopedInsertion(String(event.over.id), after);
     }
     const before = filteredColumns.find((column) => column.id === listId)?.cards.find((card) => {
       if (card.id === cardId) return false;
       const rect = document.getElementById(CARD_PREFIX + card.id)?.getBoundingClientRect();
       return rect && center < rect.top + rect.height / 2;
     });
-    return cardInsertion(columns, filteredColumns, cardId, listId, before?.id ?? null, false);
+    return scopedInsertion(before?.id ?? null, false);
   }
 
   function resetDrag() {
@@ -376,13 +537,21 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
       moveColumn(event.active.data.current.listId, columns.findIndex((column) => column.id === event.over?.data.current?.listId));
     } else if (destination) {
       const cardId = String(event.active.id);
-      const source = columns.find((column) => column.cards.some((card) => card.id === cardId));
-      if (source?.id === destination.listId && source.cards.findIndex((card) => card.id === cardId) === destination.position) return;
-      void moveCard(cardId, destination.listId, destination.position).catch(() => undefined);
+      void moveCard(cardId, destination.listId, destination.position, destination.anchor).catch(() => undefined);
     }
   }
 
-  function updateCardFront(cardId: string, updates: Partial<BoardCardView> & { archived?: boolean }) {
+  function updateCardFront(cardId: string, updates: Partial<BoardCardView> & { archived?: boolean }, catalogChanged = false) {
+    const localQuery = searchText.trim();
+    const changesFilter = updates.title !== undefined || updates.description !== undefined
+      || updates.dueDate !== undefined || updates.labels !== undefined;
+    const pending = pendingSearch.current;
+    if (pending && view === "board" && (catalogChanged || updates.archived || changesFilter)) {
+      loadSearchedPage(pending);
+    } else if (catalogChanged && !pageBacked && view === "board" && (localQuery || selectedLabelIds.length || dueFilter)) {
+      loadSearchedPage({ query: localQuery, labelIds: selectedLabelIds, due: dueFilter || undefined, labelPage: labelPagination?.page });
+    } else if (catalogChanged && labelPagination && !searchedPage) startPageLoad(() => router.refresh());
+    else if (catalogChanged || updates.archived || (filteredPage && changesFilter)) refreshPage();
     if (updates.archived) {
       const source = columns.find((column) => column.cards.some((card) => card.id === cardId));
       const card = source?.cards.find((item) => item.id === cardId);
@@ -410,6 +579,7 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
         ? { ...column, cards: [...column.cards, card] }
         : column));
       setArchivedCards((current) => current.filter((item) => item.id !== card.id));
+      refreshPage();
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "We couldn’t restore that card.");
     } finally {
@@ -424,6 +594,7 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
       await apiRequest<void>(`/api/cards/${card.id}`, { method: "DELETE" });
       setArchivedCards((current) => current.filter((item) => item.id !== card.id));
       setDeleteTarget(null);
+      refreshPage();
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "We couldn’t delete that card.");
     } finally {
@@ -455,25 +626,56 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
   }
 
   const boardCards = columns.flatMap((column) => column.cards);
-  const boardLabels = Array.from(new Map(boardCards.flatMap((card) => card.labels).map((label) => [label.id, label])).values());
-  const normalizedSearch = searchText.trim().toLocaleLowerCase();
+  const boardLabels = labelPagination ? searchedPage?.labels ?? initialLabels
+    : Array.from(new Map([...initialLabels, ...boardCards.flatMap((card) => card.labels)].map((label) => [label.id, label])).values());
+  const normalizedSearch = (pageBacked ? pagination?.query ?? "" : searchText.trim()).toLocaleLowerCase();
   const filteredColumns = columns.map((column) => ({
     ...column,
     cards: column.cards.filter((card) => {
-      const matchesText = !normalizedSearch || `${card.title} ${card.description}`.toLocaleLowerCase().includes(normalizedSearch);
+      const matchesText = pageBacked || !normalizedSearch || `${card.title} ${card.description}`.toLocaleLowerCase().includes(normalizedSearch);
       const matchesLabels = selectedLabelIds.length === 0 || selectedLabelIds.some((id) => card.labels.some((label) => label.id === id));
       return matchesText && matchesLabels && matchesDueFilter(card);
     }),
   }));
   const matchingCardCount = filteredColumns.reduce((count, column) => count + column.cards.length, 0);
   const hasFilters = Boolean(normalizedSearch || selectedLabelIds.length || dueFilter);
+  const canClearFilters = hasFilters || Boolean(searchText.trim() || pendingSearch.current?.query);
+  function changeLabels(labelIds: string[]) {
+    if (labelIds.length > labelSelectionLimit) return;
+    pendingLabelIds.current = labelIds;
+    setSelectedLabelIds(labelIds);
+    if (pageBacked) navigateBoard("board", { labelIds });
+  }
+
+  function changeDue(value: string) {
+    const due = value === "overdue" || value === "week" || value === "no-date" ? value : "";
+    if (pageBacked) navigateBoard("board", { due });
+    else setDueFilter(due);
+  }
+
   function clearFilters() {
     setSearchText("");
+    pendingLabelIds.current = [];
     setSelectedLabelIds([]);
     setDueFilter("");
+    if (filteredPage || pendingSearch.current || (pageBacked && loadingPage)) {
+      if (searchedPage || pendingSearch.current) {
+        // The card page is loaded by POST, so it cannot clear persisted URL filters.
+        const address = new URL(window.location.href);
+        const previous = address.search;
+        for (const key of ["due", "labels", "page"]) address.searchParams.delete(key);
+        if (address.search !== previous) window.history.replaceState(null, "", address);
+      }
+      navigateBoard("board", { query: "", labelIds: [], due: "" });
+    }
   }
 
   function openCopiedBrief({ card, listId, position }: BriefCopyResult) {
+    if (pageBacked) {
+      refreshPage();
+      setActiveCardId(card.id);
+      return;
+    }
     setColumns((current) => current.map((column) => {
       const nextCards = column.cards.filter((entry) => entry.id !== card.id);
       if (column.id === listId) nextCards.splice(position, 0, card);
@@ -495,11 +697,10 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
     (document.getElementById(CARD_TRIGGER_PREFIX + cardId) ?? boardHeadingRef.current)?.focus();
   }
 
-  const activePosition = activeCardId ? columns.find((column) => column.cards.some((card) => card.id === activeCardId))?.cards.findIndex((card) => card.id === activeCardId) ?? 0 : 0;
   const addListForm = showAddList && <form className="new-list-column" onSubmit={(event) => void addList(event)}><Label className="visually-hidden" htmlFor="new-list-name">New list name</Label><Input id="new-list-name" autoFocus value={newListName} onChange={(event) => setNewListName(event.target.value)} placeholder="Name your list" maxLength={120} required onKeyDown={(event) => { if (event.key === "Escape") setShowAddList(false); }} /><div className="inline-actions"><Button variant="default" className="button-small" type="submit" disabled={busy}>Add list</Button><Button variant="ghost" className="button-quiet" type="button" onClick={() => setShowAddList(false)}>Cancel</Button></div></form>;
 
   return (
-    <Tabs asChild className="gap-0" value={view} onValueChange={(value) => setView(value as "board" | "calendar" | "archive")}><main className="app-main board-page" onPointerDownCapture={() => { if (!dragActive.current) suppressClickUntil.current = 0; }} onKeyDownCapture={(event) => { if (!dragActive.current && event.key === "Enter") suppressClickUntil.current = 0; }}>
+    <Tabs asChild className="gap-0" value={view} onValueChange={(value) => selectView(value as BoardMode)}><main className="app-main board-page" onPointerDownCapture={() => { if (!dragActive.current) suppressClickUntil.current = 0; }} onKeyDownCapture={(event) => { if (!dragActive.current && event.key === "Enter") suppressClickUntil.current = 0; }}>
       <header className="topbar board-topbar">
         <div className="board-breadcrumbs"><Link href="/" className="brand"><CadenceLogo /><span>Cadence</span></Link><span className="breadcrumb-divider">/</span><span className="breadcrumb-current">Boards</span></div>
         <div className="topbar-actions"><span className="private-pill"><LockKeyhole className="size-4" aria-hidden="true" /> Private workspace</span><ReviewerAccessPanel boardId={board.id} initialReviewer={initialReviewer} /><SignOutButton /></div>
@@ -514,31 +715,40 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
             <TabsTrigger value="calendar" className="h-9 border-0 group-data-[variant=default]/tabs-list:data-[state=active]:shadow-none"><CalendarDays aria-hidden="true" />Calendar</TabsTrigger>
           </TabsList>}
           {view === "board" && <Button variant="default" className="button-primary" type="button" disabled={busy} onClick={() => setShowAddList((visible) => !visible)}><Plus aria-hidden="true" />Add a list</Button>}
-          {view !== "calendar" && <Button variant="outline" className="button-small" type="button" onClick={() => setView(archiveView ? "board" : "archive")}>{archiveView ? <><ArrowLeft aria-hidden="true" />Back to board</> : `Archive (${archivedCards.length})`}</Button>}
+          {view !== "calendar" && <Button variant="outline" className="button-small" type="button" onClick={() => selectView(archiveView ? "board" : "archive")}>{archiveView ? <><ArrowLeft aria-hidden="true" />Back to board</> : paged ? "Archive" : `Archive (${(searchedPage?.archivedCount ?? initialArchivedCount) + archivedCards.length})`}</Button>}
         </div>
       </section>
 
       {error && <p className="app-error board-error" role="alert">{error}</p>}
 
       {archiveView ? <section className="archive-view" aria-label="Archived cards">
-        {archivedCards.length === 0 ? <p className="archive-empty">No archived cards yet.</p> : archivedCards.map((card) => <article className="archive-card" key={card.id}>
+        {archivedCards.length === 0 ? <p className="archive-empty">{paged ? "No archived cards on this page." : "No archived cards yet."}</p> : archivedCards.map((card) => <article className="archive-card" key={card.id}>
           <div className="archive-card-content"><h2>{card.title}</h2><p>{card.listName} <span>·</span> Archived {card.archivedAt ? new Intl.DateTimeFormat("en-US", { timeZone: "UTC" }).format(new Date(card.archivedAt)) : "date unavailable"}</p>{card.description && <p className="archive-description">{card.description}</p>}</div>
           <div className="archive-card-actions"><Button variant="default" className="button-small" type="button" disabled={busy} onClick={() => void restoreCard(card)}>{busy ? "Saving…" : "Restore"}</Button><Button variant="ghost" className="button-quiet danger-text text-destructive hover:text-destructive" type="button" disabled={busy} onClick={(event) => { deleteFocusRef.current = event.currentTarget; setError(""); setDeleteTarget({ kind: "card", value: card }); }}>Delete permanently</Button></div>
         </article>)}
-      </section> : view === "calendar" ? <TabsContent value="calendar" className="contents"><BoardCalendar columns={columns} headingRef={calendarHeadingRef} onOpen={(id, trigger) => {
+      </section> : view === "calendar" ? <TabsContent value="calendar" className="contents"><BoardCalendar columns={columns} headingRef={calendarHeadingRef} selectedMonth={pagination?.month}
+        onMonthChange={pageBacked ? (month) => navigateBoard("calendar", { month }) : undefined} onOpen={(id, trigger) => {
         calendarTriggerRef.current = trigger;
         setActiveCardId(id);
       }} /></TabsContent> : <TabsContent value="board" className="contents">
       <Button variant="outline" className="filters-toggle min-[621px]:hidden" type="button" aria-expanded={filtersOpen} aria-controls="board-filters" onClick={() => setFiltersOpen((open) => !open)}>Filters{hasFilters ? ` (${selectedLabelIds.length + (dueFilter ? 1 : 0) + (normalizedSearch ? 1 : 0)})` : ""}</Button>
       <section id="board-filters" className={`board-filters${filtersOpen ? " is-open" : " is-collapsed"}`} aria-label="Search and filters">
-        <Label className="grid gap-2 board-search"><span>Search cards</span><Input type="search" value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Search titles and descriptions…" /></Label>
+        <form className="board-search" onSubmit={(event) => { event.preventDefault(); if (pageBacked) navigateBoard("board", { query: searchText.trim() }); }}>
+          <Label className="grid gap-2"><span>Search cards</span><Input type="search" value={searchText} onChange={(event) => setSearchText(event.target.value)} maxLength={200} placeholder="Search titles and descriptions…" /></Label>
+          {pageBacked && <Button className="mt-2" variant="outline" type="submit" disabled={loadingPage}>Search</Button>}
+        </form>
         <div className="grid gap-2 labels-filter"><Label id="labels-filter-label" htmlFor="labels-filter-trigger">Labels</Label><DropdownMenu><DropdownMenuTrigger asChild><Button id="labels-filter-trigger" variant="outline" className="justify-between" aria-labelledby="labels-filter-label labels-filter-trigger">{selectedLabelIds.length ? `${selectedLabelIds.length} selected` : "All labels"}<ChevronDown aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="start">
           {boardLabels.length === 0 && <DropdownMenuItem disabled>No labels</DropdownMenuItem>}
-          {boardLabels.map((label) => <DropdownMenuCheckboxItem key={label.id} checked={selectedLabelIds.includes(label.id)} onSelect={(event) => event.preventDefault()} onCheckedChange={(checked) => setSelectedLabelIds((current) => checked ? [...current, label.id] : current.filter((id) => id !== label.id))}><span className="label-filter-dot" style={{ backgroundColor: label.color }} />{label.name}</DropdownMenuCheckboxItem>)}
-          {selectedLabelIds.length > 0 && <><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => setSelectedLabelIds([])}>Clear labels</DropdownMenuItem></>}
+          {boardLabels.map((label) => <DropdownMenuCheckboxItem key={label.id} checked={selectedLabelIds.includes(label.id)} disabled={selectedLabelIds.length >= labelSelectionLimit && !selectedLabelIds.includes(label.id)} onSelect={(event) => event.preventDefault()} onCheckedChange={(checked) => changeLabels(checked ? [...pendingLabelIds.current, label.id] : pendingLabelIds.current.filter((id) => id !== label.id))}><span className="label-filter-dot" style={{ backgroundColor: label.color }} />{label.name}</DropdownMenuCheckboxItem>)}
+          {labelPagination && (labelPagination.page > 1 || labelPagination.hasNext) && <>
+            <DropdownMenuSeparator />
+            {labelPagination.page > 1 && <DropdownMenuItem disabled={loadingPage} onSelect={(event) => { event.preventDefault(); navigateBoard("board", { labelPage: labelPagination.page - 1 }); }}>Previous labels</DropdownMenuItem>}
+            {labelPagination.hasNext && <DropdownMenuItem disabled={loadingPage} onSelect={(event) => { event.preventDefault(); navigateBoard("board", { labelPage: labelPagination.page + 1 }); }}>Next labels</DropdownMenuItem>}
+          </>}
+          {selectedLabelIds.length > 0 && <><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => changeLabels([])}>Clear labels</DropdownMenuItem></>}
         </DropdownMenuContent></DropdownMenu></div>
-        <Label className="grid gap-2 due-filter"><span>Due date</span><SelectField value={dueFilter || "any"} onValueChange={(value) => setDueFilter(value === "any" ? "" : value)}><SelectItem value="any">Any date</SelectItem><SelectItem value="overdue">Overdue</SelectItem><SelectItem value="week">Due this week</SelectItem><SelectItem value="no-date">No due date</SelectItem></SelectField></Label>
-        {hasFilters && <Button variant="ghost" className="button-quiet" type="button" onClick={clearFilters}>Clear filters</Button>}
+        <Label className="grid gap-2 due-filter"><span>Due date</span><SelectField value={dueFilter || "any"} onValueChange={changeDue}><SelectItem value="any">Any date</SelectItem><SelectItem value="overdue">Overdue</SelectItem><SelectItem value="week">Due this week</SelectItem><SelectItem value="no-date">No due date</SelectItem></SelectField></Label>
+        {canClearFilters && <Button variant="ghost" className="button-quiet" type="button" onClick={clearFilters}>Clear filters</Button>}
       </section>
       {hasFilters && matchingCardCount === 0 && <div className="filter-empty" role="status"><span>No cards match your filters.</span><Button variant="ghost" className="button-quiet" type="button" onClick={clearFilters}>Clear filters</Button></div>}
       <section className="board-scroll" aria-label={`${board.name} lists`}>
@@ -564,31 +774,31 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
 
                 <DroppableCardStack column={column}>
                   <SortableContext id={column.id} items={column.cards.map((card) => card.id)} strategy={verticalListSortingStrategy}>
-                    {column.cards.map((card) => <div className="card-position" key={card.id}>{insertion?.listId === column.id && insertion.beforeId === card.id && <div className="card-insertion-slot" role="status" aria-label={`Drop before ${card.title}`} />}<SortableCard card={card} column={column} columns={columns} busy={busy} suppressOpen={() => dragActive.current || Date.now() < suppressClickUntil.current} onOpen={() => setActiveCardId(card.id)} onMove={moveCard} formatDueDate={formatDueDate} /></div>)}
+                    {column.cards.map((card) => <div className="card-position" key={card.id}>{insertion?.listId === column.id && insertion.beforeId === card.id && <div className="card-insertion-slot" role="status" aria-label={`Drop before ${card.title}`} />}<SortableCard card={card} column={columns[index]} columns={columns} busy={busy} suppressOpen={() => dragActive.current || Date.now() < suppressClickUntil.current} onOpen={() => setActiveCardId(card.id)} onMove={moveCard} formatDueDate={formatDueDate} /></div>)}
                   </SortableContext>
                   {insertion?.listId === column.id && insertion.beforeId === null && <div className="card-position insertion-end"><div className="card-insertion-slot" role="status" aria-label={`Drop at end of ${column.name}`} /></div>}
-                  {column.cards.length === 0 && <span className="empty-drop-hint">{hasFilters && columns[index]?.cards.length ? "No matching cards" : "No cards yet"}</span>}
+                  {column.cards.length === 0 && <span className="empty-drop-hint">{hasFilters && columns[index]?.cards.length ? "No matching cards" : paged ? "No cards on this page" : "No cards yet"}</span>}
                 </DroppableCardStack>
 
-                {creatingCards[column.id] ? <form className="add-card-form" onSubmit={(event) => void addCard(event, column)}>
+                {cardComposers[column.id]?.open ? <form className="add-card-form" onSubmit={(event) => void addCard(event, column)}>
                   <Label className="visually-hidden" htmlFor={`new-card-${column.id}`}>New card title in {column.name}</Label>
                   <Input
                     id={`new-card-${column.id}`} className="bg-background"
                     autoFocus
                     onFocus={(event) => event.currentTarget.scrollIntoView({ block: "nearest" })}
                     readOnly={busy}
-                    value={cardDrafts[column.id] ?? ""}
+                    value={cardComposers[column.id]?.title ?? ""}
                     aria-invalid={cardErrors[column.id] ? true : undefined}
                     aria-describedby={cardErrors[column.id] ? `new-card-error-${column.id}` : undefined}
                     onChange={(event) => {
-                      setCardDrafts((current) => ({ ...current, [column.id]: event.target.value }));
+                      setCardComposers((current) => ({ ...current, [column.id]: { title: event.target.value, open: true } }));
                       if (cardErrors[column.id]) setCardErrors((current) => ({ ...current, [column.id]: "" }));
                     }}
                     placeholder="Add a card…"
                   />
                   {cardErrors[column.id] && <span id={`new-card-error-${column.id}`} className="field-error" role="alert">{cardErrors[column.id]}</span>}
-                  <div className="inline-actions"><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save card"}</Button><Button variant="ghost" type="button" disabled={busy} onClick={() => { setCreatingCards((current) => ({ ...current, [column.id]: false })); requestAnimationFrame(() => document.getElementById(`add-card-${column.id}`)?.focus()); }}>Cancel</Button></div>
-                </form> : <Button id={`add-card-${column.id}`} variant="ghost" className="add-card-button justify-start" disabled={busy} onClick={() => setCreatingCards((current) => ({ ...current, [column.id]: true }))}><Plus aria-hidden="true" />Add card</Button>}
+                  <div className="inline-actions"><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save card"}</Button><Button variant="ghost" type="button" disabled={busy} onClick={() => { toggleCardComposer(column.id, false); requestAnimationFrame(() => document.getElementById(`add-card-${column.id}`)?.focus()); }}>Cancel</Button></div>
+                </form> : <Button id={`add-card-${column.id}`} variant="ghost" className="add-card-button justify-start" disabled={busy} onClick={() => toggleCardComposer(column.id, true)}><Plus aria-hidden="true" />Add card</Button>}
               </SortableColumn>
             ))}
             </SortableContext>
@@ -600,10 +810,12 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
         </div>}
       </section>
       </TabsContent>}
+      {pagination && <BoardPagination {...pagination} view={view}
+        onPageChange={searchedPage ? page => navigateBoard("board", { page }) : undefined} />}
       <footer className="board-footer"><span>{view === "board" && (draggingCardId ? "Drop the card into another list or position." : "Drag a card to reorder it, or use Move to.")}</span><Button asChild variant="link"><Link href="/"><ArrowLeft aria-hidden="true" />All boards</Link></Button></footer>
 
-      {activeCardId && <CardDetail key={activeCardId} boardId={board.id} cardId={activeCardId} columns={columns} initialPosition={activePosition} onClose={() => setActiveCardId(null)} onRestoreFocus={() => restoreCardFocus(activeCardId)} onCardChange={updateCardFront} onMove={moveCard} onBriefCopied={openCopiedBrief} />}
-      <ConfirmDelete onRestoreFocus={() => { (deleteFocusRef.current?.isConnected ? deleteFocusRef.current : boardHeadingRef.current)?.focus(); }} open={Boolean(deleteTarget)} title={deleteTarget ? `Delete “${deleteTarget.kind === "list" ? deleteTarget.value.name : deleteTarget.value.title}”?` : "Delete?"} description={deleteTarget?.kind === "list" ? `This permanently deletes this list and its ${deleteTarget.value.cards.length} cards. This cannot be undone.` : "This permanently deletes this card and all of its details. This cannot be undone."} busy={busy} error={error} onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget?.kind === "list") void deleteList(deleteTarget.value); else if (deleteTarget) void permanentlyDeleteCard(deleteTarget.value); }} />
+      {activeCardId && <CardDetail key={activeCardId} boardId={board.id} cardId={activeCardId} columns={columns} absoluteOrdering={absoluteMoveControls} onClose={() => setActiveCardId(null)} onRestoreFocus={() => restoreCardFocus(activeCardId)} onCardChange={updateCardFront} onMove={moveCard} onBriefCopied={openCopiedBrief} />}
+      <ConfirmDelete onRestoreFocus={() => { (deleteFocusRef.current?.isConnected ? deleteFocusRef.current : boardHeadingRef.current)?.focus(); }} open={Boolean(deleteTarget)} title={deleteTarget ? `Delete “${deleteTarget.kind === "list" ? deleteTarget.value.name : deleteTarget.value.title}”?` : "Delete?"} description={deleteTarget?.kind === "list" ? "This permanently deletes the list and all its active cards, including cards on other pages. This cannot be undone." : "This permanently deletes this card and all of its details. This cannot be undone."} busy={busy} error={error} onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget?.kind === "list") void deleteList(deleteTarget.value); else if (deleteTarget) void permanentlyDeleteCard(deleteTarget.value); }} />
     </main></Tabs>
   );
 }

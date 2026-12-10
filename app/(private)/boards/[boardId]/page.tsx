@@ -1,78 +1,58 @@
-import { and, asc, eq, inArray, or } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import { BoardClient, type BoardView, type BoardColumnView, type ArchivedCardView } from "../../board-client";
+import { BoardClient } from "../../board-client";
+import { labelQueryLengthLimit } from "../../../../lib/board-filters";
 import { ReviewerBoard } from "../../reviewer-board";
 import { boardReviewer } from "../../../../server/reviewer-access";
+import { labelsPerPage, loadBoardPageData, type CardPageFilter } from "../../../../server/board-card-page";
 import { getAuth } from "../../../../server/auth";
 import { withReadSnapshot, type ReadDatabase } from "../../../../server/db";
-import { boardReviewers, boards, cardLabels, cards, checklistItems, comments, labels, lists } from "../../../../server/schema";
+import { boardReviewers, boards } from "../../../../server/schema";
 
-type Context = { params: Promise<{ boardId: string }> };
+type Context = {
+  params: Promise<{ boardId: string }>;
+  searchParams: Promise<{ page?: string | string[]; view?: string | string[]; month?: string | string[]; labels?: string | string[]; due?: string | string[]; labelPage?: string | string[] }>;
+};
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-export default async function BoardPage({ params }: Context) {
+export default async function BoardPage({ params, searchParams }: Context) {
   const { boardId } = await params;
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(boardId)) notFound();
+  if (!uuid.test(boardId)) notFound();
   const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session) redirect("/login");
 
-  const page = await withReadSnapshot((db) => readBoard(db, boardId, session.user.id));
+  const { page: rawPage, view, month, labels: labelQuery, due: dueQuery, labelPage: rawLabelPage } = await searchParams;
+  const parsedPage = typeof rawPage === "string" && /^\d+$/.test(rawPage) ? Number(rawPage) : 1;
+  const requestedPage = Number.isSafeInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+  const initialView = view === "archive" || view === "calendar" ? view : "board";
+  const calendarMonth = initialView === "calendar"
+    ? (typeof month === "string" && /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month) ? month : new Date().toISOString().slice(0, 7))
+    : undefined;
+  const labelIds = initialView === "board" && typeof labelQuery === "string"
+    ? labelQuery.slice(0, labelQueryLengthLimit).split(",").filter(id => uuid.test(id)) : [];
+  const candidateLabelPage = typeof rawLabelPage === "string" && /^\d+$/.test(rawLabelPage) ? Number(rawLabelPage) : 1;
+  const labelPage = candidateLabelPage > 0 && candidateLabelPage <= Math.floor(2_147_483_647 / labelsPerPage) ? candidateLabelPage : 1;
+  const due = initialView === "board" && (dueQuery === "overdue" || dueQuery === "week" || dueQuery === "no-date") ? dueQuery : undefined;
+  const criteria: CardPageFilter = { month: calendarMonth, labelIds, due };
+  const page = await withReadSnapshot((db) => readBoard(db, boardId, session.user.id, requestedPage, initialView, criteria, labelPage));
   return page ?? notFound();
 }
 
-async function readBoard(db: ReadDatabase, boardId: string, userId: string) {
+async function readBoard(db: ReadDatabase, boardId: string, userId: string, requestedPage: number,
+  initialView: "board" | "calendar" | "archive", criteria: CardPageFilter, labelPage: number) {
   const [board] = await db.select({ id: boards.id, name: boards.name, ownerId: boards.ownerId }).from(boards)
     .leftJoin(boardReviewers, and(eq(boardReviewers.boardId, boards.id), eq(boardReviewers.reviewerId, userId)))
     .where(and(eq(boards.id, boardId), or(eq(boards.ownerId, userId), eq(boardReviewers.reviewerId, userId)))).limit(1);
   if (!board) return null;
 
   const isOwner = board.ownerId === userId;
-  const boardLists = await db.select().from(lists).where(eq(lists.boardId, board.id))
-    .orderBy(asc(lists.position), asc(lists.id));
-  const listIds = boardLists.map((list) => list.id);
-  const boardCards = listIds.length
-    ? await db.select().from(cards).where(and(inArray(cards.listId, listIds), isOwner ? undefined : eq(cards.archived, false)))
-      .orderBy(asc(cards.position), asc(cards.id))
-    : [];
-  const cardIds = boardCards.map((card) => card.id);
-  let cardLabelRows: { cardId: string; id: string; name: string; color: string }[] = [];
-  let checklistRows: { cardId: string; done: boolean }[] = [];
-  let commentRows: { cardId: string }[] = [];
-  if (cardIds.length) {
-    cardLabelRows = await db.select({ cardId: cardLabels.cardId, id: labels.id, name: labels.name, color: labels.color })
-      .from(cardLabels).innerJoin(labels, eq(cardLabels.labelId, labels.id)).where(inArray(cardLabels.cardId, cardIds));
-    checklistRows = await db.select({ cardId: checklistItems.cardId, done: checklistItems.done })
-      .from(checklistItems).where(inArray(checklistItems.cardId, cardIds));
-    commentRows = await db.select({ cardId: comments.cardId }).from(comments).where(inArray(comments.cardId, cardIds));
-  }
+  const data = await loadBoardPageData(db, board.id, isOwner, requestedPage, criteria, labelPage, initialView === "archive");
+  const boardView = { id: board.id, name: board.name, columns: data.columns };
+  if (!isOwner) return <ReviewerBoard key={data.pagination.page} board={boardView} pagination={data.pagination} />;
 
-  const makeCard = (card: typeof boardCards[number]): BoardColumnView["cards"][number] => {
-    const checklist = checklistRows.filter((item) => item.cardId === card.id);
-    return {
-      id: card.id,
-      title: card.title,
-      description: card.description,
-      dueDate: card.dueDate?.toISOString() ?? null,
-      labels: cardLabelRows.filter((label) => label.cardId === card.id).map(({ id, name, color }) => ({ id, name, color })),
-      checklistDone: checklist.filter((item) => item.done).length,
-      checklistTotal: checklist.length,
-      commentCount: commentRows.filter((comment) => comment.cardId === card.id).length,
-    };
-  };
-  const columns: BoardColumnView[] = boardLists.map((list) => ({
-    id: list.id,
-    name: list.name,
-    position: list.position,
-    cards: boardCards.filter((card) => card.listId === list.id && !card.archived).map(makeCard),
-  }));
-  const boardView: BoardView = { id: board.id, name: board.name, columns };
-  if (!isOwner) return <ReviewerBoard board={boardView} />;
-
-  const archivedCards: ArchivedCardView[] = boardCards.filter((card) => card.archived).map((card) => ({
-    ...makeCard(card),
-    listId: card.listId,
-    listName: boardLists.find((list) => list.id === card.listId)?.name ?? "Deleted list",
-    archivedAt: card.archivedAt?.toISOString() ?? null,
-  }));
-  return <BoardClient initialBoard={boardView} initialArchivedCards={archivedCards} initialReviewer={await boardReviewer(board.id, db)} />;
+  const { month, labelIds, due } = data.pagination;
+  return <BoardClient key={JSON.stringify([board.id, initialView, requestedPage, month, labelIds, due])} initialBoard={boardView} initialArchivedCards={data.archivedCards}
+    initialArchivedCount={data.archivedCount} initialLabels={data.labels} labelPagination={data.labelPagination}
+    initialReviewer={await boardReviewer(board.id, db)} initialView={initialView} pagination={data.pagination} />;
 }

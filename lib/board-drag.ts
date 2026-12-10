@@ -2,6 +2,7 @@ import { closestCenter, pointerWithin, rectIntersection, type CollisionDetection
 
 type Column = { id: string; cards: { id: string }[] };
 export type CardInsertion = { listId: string; position: number; beforeId: string | null };
+export type CardMoveAnchor = { cardId: string; side: "before" | "after" };
 
 export function cardInsertion(columns: Column[], visible: Column[], cardId: string, listId: string, overId: string | null, after: boolean): CardInsertion | null {
   const destination = columns.find((column) => column.id === listId);

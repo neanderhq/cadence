@@ -95,7 +95,7 @@ test('board and card reads share an authorized snapshot and reviewer comment wri
   let commentWrite;
 
   function assertWhere(text, params, expected, values) {
-    const where = text.match(/ where (.*?)(?= order by | limit | for |$)/)?.[1];
+    const where = text.match(/ where (.*?)(?= group by | order by | limit | for |$)/)?.[1];
     assert.ok(where, 'expected a WHERE clause');
     assert.equal(where.replace(/\$\d+/g, '?'), expected);
     assert.deepEqual([...where.matchAll(/\$(\d+)/g)].map(([, index]) => params[Number(index) - 1]), values);
@@ -137,16 +137,19 @@ test('board and card reads share an authorized snapshot and reviewer comment wri
       return [[listId, boardId, 'List', 0]];
     }
     if (table === 'cards') {
-      if (userId === ownerId) {
-        assertWhere(text, params, '"cards"."list_id" in (?)', [listId]);
-        return [card];
-      }
-      assertWhere(text, params, '("cards"."list_id" in (?) and "cards"."archived" = ?)', [listId, false]);
-      return state.archived ? [] : [card];
+      const counting = text.startsWith('select count(*)');
+      const archiveCount = userId === ownerId && counting && tables.filter(name => name === 'cards').length > 1;
+      assertWhere(text, params, '("lists"."board_id" = ? and "cards"."archived" = ?)', [boardId, archiveCount]);
+      const visible = state.archived === archiveCount;
+      return counting ? [[Number(visible)]] : visible ? [[...card, '0']] : [];
     }
     if (table === 'board_reviewers' && boardRead && userId === ownerId) {
       assertWhere(text, params, '"board_reviewers"."board_id" = ?', [boardId]);
       return state.granted ? [[reviewerId, 'Reviewer']] : [];
+    }
+    if (table === 'labels' && boardRead && userId === ownerId) {
+      assertWhere(text, params, '"labels"."board_id" = ?', [boardId]);
+      return [];
     }
     if (table === 'card_labels' && !boardRead) {
       assertWhere(text, params, '("card_labels"."card_id" = ? and "labels"."board_id" = ?)', [cardId, boardId]);
@@ -155,11 +158,13 @@ test('board and card reads share an authorized snapshot and reviewer comment wri
     } else {
       assertWhere(text, params, `"${table}"."card_id" = ?`, [cardId]);
     }
+    if (boardRead && table === 'checklist_items') return [[cardId, state.records.length, state.records.length]];
+    if (boardRead && table === 'comments') return [[cardId, state.records.length]];
     return state.records.map((record, index) => {
       const id = String(index);
-      if (table === 'checklist_items') return boardRead ? [cardId, true] : [id, cardId, record, true, index];
+      if (table === 'checklist_items') return [id, cardId, record, true, index];
       if (table === 'comments') {
-        return boardRead ? [cardId] : [id, cardId, reviewerId, 'Reviewer', record, '2026-01-01T00:00:00.000Z'];
+        return [id, cardId, reviewerId, 'Reviewer', record, '2026-01-01T00:00:00.000Z'];
       }
       if (table === 'card_labels') {
         return boardRead ? [cardId, id, record, '#000000'] : [id, boardId, record, '#000000'];
@@ -259,7 +264,7 @@ test('board and card reads share an authorized snapshot and reviewer comment wri
     assert.deepEqual(transactions.splice(0), [tables]);
   }
 
-  const readBoard = () => BoardPage({ params: Promise.resolve({ boardId }) });
+  const readBoard = () => BoardPage({ params: Promise.resolve({ boardId }), searchParams: Promise.resolve({}) });
 
   const invalidCardId = 'invalid';
   for (const { name, GET } of routes) {
@@ -293,12 +298,12 @@ test('board and card reads share an authorized snapshot and reviewer comment wri
     assert.deepEqual(card.labels.map((label) => label.name), ['Existing']);
     assert.equal(card.checklistTotal, 1);
     assert.equal(card.commentCount, 1);
-    assertTransaction('boards', 'lists', 'cards', 'card_labels', 'checklist_items', 'comments');
+    assertTransaction('boards', 'lists', 'cards', 'cards', 'card_labels', 'checklist_items', 'comments');
 
     if (change.archived) {
       const { props } = await readBoard();
       assert.deepEqual(props.board.columns[0].cards, []);
-      assertTransaction('boards', 'lists', 'cards');
+      assertTransaction('boards', 'lists', 'cards', 'cards');
     } else {
       await assert.rejects(readBoard(), { digest: /^(NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND)$/ });
       assertTransaction('boards');
@@ -310,12 +315,12 @@ test('board and card reads share an authorized snapshot and reviewer comment wri
   const { props: ownerSnapshot } = await readBoard();
   assert.deepEqual(ownerSnapshot.initialReviewer, { id: reviewerId, name: 'Reviewer' });
   assert.equal(ownerSnapshot.initialBoard.columns[0].cards[0].commentCount, 1);
-  assertTransaction('boards', 'lists', 'cards', 'card_labels', 'checklist_items', 'comments', 'board_reviewers');
+  assertTransaction('boards', 'lists', 'labels', 'cards', 'cards', 'card_labels', 'checklist_items', 'comments', 'cards', 'board_reviewers');
 
   const { props: ownerAfterRevocation } = await readBoard();
   assert.equal(ownerAfterRevocation.initialReviewer, null);
   assert.equal(ownerAfterRevocation.initialBoard.columns[0].cards[0].commentCount, 2);
-  assertTransaction('boards', 'lists', 'cards', 'card_labels', 'checklist_items', 'comments', 'board_reviewers');
+  assertTransaction('boards', 'lists', 'labels', 'cards', 'cards', 'card_labels', 'checklist_items', 'comments', 'cards', 'board_reviewers');
 
   userId = reviewerId;
   const writeComment = () => postComment(new Request(`https://snapshot.invalid/api/cards/${cardId}/comments`, {

@@ -26,7 +26,7 @@ export async function handleApi(
     if (error instanceof ApiError) {
       return Response.json({ error: error.message }, { status: error.status });
     }
-    console.error(request.method, new URL(request.url).pathname, error instanceof Error ? error.message : String(error));
+    console.error("Cadence API request failed.", { method: request.method });
     return Response.json({ error: "The server couldn’t complete this request. Please try again." }, { status: 500 });
   }
 }

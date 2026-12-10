@@ -10,7 +10,7 @@ import { SelectItem } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
-import { startTransition, useEffect, useRef, useState, type FormEvent } from "react";
+import { startTransition, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { SaveStatus } from "@/components/ui/save-status";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -20,7 +20,7 @@ import { BriefCopyForm } from "./brief-copy-form";
 import { apiRequest } from "./client-api";
 import type { BoardCardView, BoardColumnView } from "./board-client";
 
-type DetailCard = BoardCardView & { description: string; listId: string; archived: boolean };
+type DetailCard = BoardCardView & { description: string; listId: string; archived: boolean; movement?: { position: number; counts: Record<string,number> } };
 type ChecklistItem = { id: string; text: string; done: boolean; position: number };
 type CardComment = { id: string; authorId: string; authorName: string; text: string; createdAt: string };
 type BoardLabel = { id: string; name: string; color: string };
@@ -54,16 +54,16 @@ type Props = {
   boardId: string;
   cardId: string;
   columns: BoardColumnView[];
-  initialPosition: number;
   onClose: () => void;
   onRestoreFocus?: () => void;
   reviewOnly?: boolean;
-  onCardChange?: (cardId: string, updates: Partial<BoardCardView> & { archived?: boolean }) => void;
+  absoluteOrdering?: boolean;
+  onCardChange?: (cardId: string, updates: Partial<BoardCardView> & { archived?: boolean }, catalogChanged?: boolean) => void;
   onBriefCopied?: (result: BriefCopyResult) => void;
   onMove?: (cardId: string, listId: string, position: number) => Promise<void>;
 };
 
-export function CardDetail({ boardId, cardId, columns, initialPosition, onClose, onRestoreFocus, onCardChange, onMove, onBriefCopied, reviewOnly = false }: Props) {
+export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, onCardChange, onMove, onBriefCopied, reviewOnly = false, absoluteOrdering = false }: Props) {
   const [card, setCard] = useState<DetailCard | null>(null);
   const [titleDraft, setTitleDraft] = useState("");
   const [descriptionDraft, setDescriptionDraft] = useState("");
@@ -78,7 +78,8 @@ export function CardDetail({ boardId, cardId, columns, initialPosition, onClose,
   const [newItem, setNewItem] = useState("");
   const [newComment, setNewComment] = useState("");
   const [selectedList, setSelectedList] = useState("");
-  const [selectedPosition, setSelectedPosition] = useState(initialPosition + 1);
+  const [selectedPosition, setSelectedPosition] = useState<number | null>(null);
+  const [movement, setMovement] = useState<DetailCard["movement"]>();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -88,6 +89,8 @@ export function CardDetail({ boardId, cardId, columns, initialPosition, onClose,
   const closingRef = useRef(false);
   const [textErrors, setTextErrors] = useState<Partial<Record<TextField, string>>>({});
   const textQueue = useRef(Promise.resolve());
+  const onSavedCardChange = useRef(onCardChange);
+  useLayoutEffect(() => { onSavedCardChange.current = onCardChange; }, [onCardChange]);
   const savedText = useRef<Record<TextField, string>>({ title: "", description: "" });
   const queuedText = useRef<Partial<Record<TextField, { value: string }>>>({});
   const failedText = useRef(new Set<TextField>());
@@ -129,8 +132,7 @@ export function CardDetail({ boardId, cardId, columns, initialPosition, onClose,
       setAssignedLabels(loadedLabels);
       setBoardLabels(allLabels);
       setSelectedList(loadedCard.listId);
-      const index = columns.find((column) => column.id === loadedCard.listId)?.cards.findIndex((item) => item.id === cardId) ?? initialPosition;
-      setSelectedPosition(Math.max(1, index + 1));
+      setSelectedPosition(null);
       setLoading(false);
     }).catch((requestError) => {
       if (!active) return;
@@ -139,6 +141,20 @@ export function CardDetail({ boardId, cardId, columns, initialPosition, onClose,
     });
     return () => { active = false; };
   }, [boardId, cardId, reviewOnly]);
+
+  useEffect(() => {
+    let active = true;
+    setMovement(undefined);
+    setSelectedPosition(null);
+    if (absoluteOrdering && !loading && !reviewOnly) {
+      apiRequest<DetailCard>(`/api/cards/${cardId}?moveOrder=1`).then((result) => {
+        if (active) setMovement(result.movement);
+      }).catch((requestError) => {
+        if (active) setError(requestError instanceof Error ? requestError.message : "We couldn’t load card positions.");
+      });
+    }
+    return () => { active = false; };
+  }, [absoluteOrdering, cardId, loading, reviewOnly]);
 
   useEffect(() => {
     closeRef.current?.focus();
@@ -197,7 +213,7 @@ export function CardDetail({ boardId, cardId, columns, initialPosition, onClose,
         savedText.current[field] = saved[field];
         failedText.current.delete(field);
         setCard((current) => current ? { ...current, [field]: saved[field] } : current);
-        onCardChange?.(cardId, { [field]: saved[field] });
+        onSavedCardChange.current?.(cardId, { [field]: saved[field] });
       } catch (requestError) {
         if (queuedText.current[field] === change) {
           failedText.current.add(field);
@@ -245,15 +261,14 @@ export function CardDetail({ boardId, cardId, columns, initialPosition, onClose,
     const previous = assignedLabels;
     const next = assigned ? previous.filter((item) => item.id !== label.id) : [...previous, label];
     setAssignedLabels(next);
-    onCardChange?.(cardId, { labels: next });
     try {
       await apiRequest(`/api/cards/${cardId}/labels`, {
         method: assigned ? "DELETE" : "POST",
         body: JSON.stringify({ labelId: label.id }),
       });
+      onCardChange?.(cardId, { labels: next });
     } catch (requestError) {
       setAssignedLabels(previous);
-      onCardChange?.(cardId, { labels: previous });
       setError(requestError instanceof Error ? requestError.message : "We couldn’t update labels.");
     } finally {
       finishSaving();
@@ -272,7 +287,7 @@ export function CardDetail({ boardId, cardId, columns, initialPosition, onClose,
       setNewLabelName("");
       const next = [...assignedLabels, label];
       setAssignedLabels(next);
-      onCardChange?.(cardId, { labels: next });
+      onCardChange?.(cardId, { labels: next }, true);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "We couldn’t create that label.");
     } finally {
@@ -371,10 +386,21 @@ export function CardDetail({ boardId, cardId, columns, initialPosition, onClose,
 
   async function moveCard(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!startSaving()) return;
+    if (!card || !selectedPosition || (absoluteOrdering && !movement) || !startSaving()) return;
     try {
-      await onMove?.(cardId, selectedList, selectedPosition - 1);
+      const nextPosition=Math.min(selectedPosition, availablePositions);
+      await onMove?.(cardId, selectedList, nextPosition - 1);
       setCard((current) => current ? { ...current, listId: selectedList } : current);
+      setMovement((current) => {
+        if (!current) return current;
+        const counts={...current.counts};
+        if (card.listId!==selectedList) {
+          counts[card.listId]=Math.max(0,(counts[card.listId]??1)-1);
+          counts[selectedList]=(counts[selectedList]??0)+1;
+        }
+        return {position:nextPosition,counts};
+      });
+      setSelectedPosition(null);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "We couldn’t move that card.");
     } finally {
@@ -383,7 +409,14 @@ export function CardDetail({ boardId, cardId, columns, initialPosition, onClose,
   }
 
   const selectedColumn = columns.find((column) => column.id === selectedList);
-  const availablePositions = (selectedColumn?.cards.length ?? 0) + (selectedColumn?.cards.some((item) => item.id === cardId) ? 0 : 1);
+  const visibleIndex = selectedColumn?.cards.findIndex((item) => item.id === cardId) ?? -1;
+  const currentMovement = absoluteOrdering ? movement : undefined;
+  const availablePositions = Math.max(1, card && currentMovement
+    ? (currentMovement.counts[selectedList]??0) + (selectedList === card.listId ? 0 : 1)
+    : (selectedColumn?.cards.length ?? 0) + (visibleIndex < 0 ? 1 : 0));
+  const keepOffPagePosition = selectedList === card?.listId && visibleIndex < 0;
+  const displayedPosition = selectedPosition === null && keepOffPagePosition ? "keep"
+    : String(Math.min(selectedPosition ?? Math.max(1, visibleIndex + 1), availablePositions));
   const checklistPercent = items.length ? Math.round(items.filter((item) => item.done).length / items.length * 100) : 0;
 
   const dirty = !reviewOnly && Boolean(card) && (titleDraft.trim() !== savedText.current.title || descriptionDraft.trim() !== savedText.current.description);
@@ -486,9 +519,28 @@ export function CardDetail({ boardId, cardId, columns, initialPosition, onClose,
               <form className="comment-form" onSubmit={(event) => void addComment(event)}><Label className="visually-hidden" htmlFor="new-card-comment">Add a comment</Label><Textarea id="new-card-comment" maxLength={5000} disabled={saving} value={newComment} onChange={(event) => setNewComment(event.target.value)} placeholder="Write a comment…" /><Button variant="default" className="button-small" type="submit" disabled={saving || !newComment.trim()}>{saving ? "Saving…" : "Add comment"}</Button></form>
             </section>
 
-            {!reviewOnly && !card.archived && <section className="detail-section" aria-labelledby="move-heading">
+            {!reviewOnly && !card.archived && onMove && (!absoluteOrdering || currentMovement) && <section className="detail-section" aria-labelledby="move-heading">
               <h3 id="move-heading">Move to</h3>
-              <form className="move-card-form" onSubmit={(event) => void moveCard(event)}><Label className="grid gap-2"><span>List</span><SelectField disabled={saving} value={selectedList} onValueChange={(value) => { setSelectedList(value); setSelectedPosition(1); }}>{columns.map((column) => <SelectItem value={column.id} key={column.id}>{column.name}</SelectItem>)}</SelectField></Label><Label className="grid gap-2"><span>Position</span><SelectField disabled={saving} value={String(Math.min(selectedPosition, Math.max(1, availablePositions)))} onValueChange={(value) => setSelectedPosition(Number(value))}>{Array.from({ length: Math.max(1, availablePositions) }, (_, index) => <SelectItem value={String(index + 1)} key={index}>{index + 1}</SelectItem>)}</SelectField></Label><Button variant="default" className="button-small" type="submit" disabled={saving || !selectedList}>{saving ? "Moving…" : "Move card"}</Button></form>
+              <form className="move-card-form" onSubmit={(event) => void moveCard(event)}>
+                <Label className="grid gap-2"><span>List</span>
+                  <SelectField disabled={saving} value={selectedList} onValueChange={(value) => {
+                    setSelectedList(value);
+                    setSelectedPosition(value === card.listId ? null : 1);
+                  }}>
+                    {columns.map((column) => <SelectItem value={column.id} key={column.id}>{column.name}</SelectItem>)}
+                  </SelectField>
+                </Label>
+                <Label className="grid gap-2"><span>Position</span>
+                  {currentMovement ? <Input type="number" min={1} max={availablePositions} step={1} required disabled={saving}
+                    value={selectedPosition===0 ? "" : selectedPosition ?? currentMovement.position}
+                    onChange={(event)=>setSelectedPosition(event.target.value==="" ? 0 : Number(event.target.value))} />
+                    : <SelectField disabled={saving} value={displayedPosition} onValueChange={(value) => setSelectedPosition(value === "keep" ? null : Number(value))}>
+                    {keepOffPagePosition && <SelectItem value="keep">Keep current position</SelectItem>}
+                    {Array.from({ length: availablePositions }, (_, index) => <SelectItem value={String(index + 1)} key={index}>{index + 1}</SelectItem>)}
+                  </SelectField>}
+                </Label>
+                <Button variant="default" className="button-small" type="submit" disabled={saving || !selectedList}>{saving ? "Moving…" : "Move card"}</Button>
+              </form>
             </section>}
 
             {!reviewOnly && <footer className="card-dialog-footer"><Button variant="ghost" className="button-quiet danger-text -ml-2 px-2 text-destructive hover:text-destructive" type="button" disabled={card.archived || saving} onClick={() => void saveCardField("archived", true)}>{card.archived ? "Archived" : "Archive card"}</Button>{failedText.current.size > 0 && !pendingTextCount && <Button variant="ghost" className="button-quiet" type="button" onClick={onClose}>Discard unsaved changes</Button>}</footer>}

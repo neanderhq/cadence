@@ -342,6 +342,19 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await request(owner, 'POST', reviewerApi, 409, { reviewerId: outsiderId });
     await request(owner, 'DELETE', reviewerApi, 409, { reviewerId: outsiderId });
     assert.equal((await request(owner, 'GET', reviewerApi, 200)).id, reviewerId);
+    const privatePage = boardApi + '/card-page';
+    const ownerPage = await request(owner, 'POST', privatePage, 200, {});
+    assert.equal(ownerPage.archivedCards.length,0);
+    assert.equal(ownerPage.archivedCount,1);
+    for (const [actor, status, error] of [
+      [signedOut, 401, 'Sign in required.'],
+      [reviewer, 404, 'Board not found.'],
+      [outsider, 404, 'Board not found.'],
+    ]) {
+      const response = await actor.request.post(origin + privatePage, { headers, data: {} });
+      assert.equal(response.status(), status);
+      assert.deepEqual(await response.json(), { error });
+    }
     await editor.reload();
     await button(editor, 'Reviewer access').click();
     await expect(editor.getByText('Current reviewer', { exact: true })).toBeVisible();
