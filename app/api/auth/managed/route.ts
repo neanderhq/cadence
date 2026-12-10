@@ -13,20 +13,18 @@ const maxActiveLeases = 5;
 const maxIssuances = 8;
 const issuancePrefix = "cadence-session:";
 const maxPendingExchanges = 8;
-const requestBurst = 20;
-const requestRefillMs = 500;
 let pendingExchanges = 0;
-let requestBudget = requestBurst;
-let lastRefill = Date.now();
 
 function admitExchange() {
-  const now = Date.now();
-  requestBudget = Math.min(requestBurst, requestBudget + Math.max(0, now - lastRefill) / requestRefillMs);
-  lastRefill = now;
-  if (requestBudget < 1 || pendingExchanges >= maxPendingExchanges) return false;
-  requestBudget--;
+  if (pendingExchanges >= maxPendingExchanges) return false;
   pendingExchanges++;
   return true;
+}
+
+function isCanonicalJwt(token: string) {
+  const segments = token.split(".");
+  return segments.length === 3 && segments.every(segment => segment.length > 0 &&
+    Buffer.from(segment, "base64url").toString("base64url") === segment);
 }
 
 function responseCookie(response: NextResponse, value: string, maxAge: number) {
@@ -48,7 +46,9 @@ export async function POST(request: Request) {
   if (!admitExchange()) return Response.json({ error: "Too many sign-in requests. Try again shortly." }, { status: 429 });
   try {
     const input = await readJson(request);
-    if (typeof input.idToken !== "string" || input.idToken.length > 20000) throw new ApiError(400, "Sign in again.");
+    if (typeof input.idToken !== "string" || input.idToken.length > 20000 || !isCanonicalJwt(input.idToken)) {
+      throw new ApiError(400, "Sign in again.");
+    }
     const native = await tenantAuth().verifyIdToken(input.idToken, true);
     const authenticatedAt = new Date(native.auth_time * 1000);
     if (!native.email || Date.now() - authenticatedAt.getTime() >= exchangeWindowMs) throw new ApiError(401, "Sign in again.");

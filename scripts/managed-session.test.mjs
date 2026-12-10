@@ -56,14 +56,18 @@ test('managed exchanges enforce admission and lease budgets while preserving sig
   const { getDb } = requireTsx('../server/db.ts', import.meta.url);
   pool = getDb().$client;
   const native = Object.getPrototypeOf(tenantAuth());
-  const verified = t.mock.method(native, 'verifyIdToken', async () => ({
-    uid: 'session-fixture', email: 'session-fixture@example.invalid', auth_time: Math.floor(now / 1000),
-  }));
+  const verified = t.mock.method(native, 'verifyIdToken', async token => {
+    const fixture = Buffer.from(token.split('.')[1], 'base64url').toString('utf8');
+    const uid = fixture === 'independent-account' ? fixture : 'session-fixture';
+    return { uid, email: uid + '@example.invalid', auth_time: Math.floor(now / 1000) };
+  });
   t.mock.method(native, 'getUser', async () => ({ disabled: false }));
   const path = origin + '/api/auth/managed';
-  const exchange = idToken => POST(new Request(path, {
+  const fixtureToken = value => ['fixture-header', value, 'fixture-signature'].map(part => Buffer.from(part).toString('base64url')).join('.');
+  const sendToken = idToken => POST(new Request(path, {
     method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ idToken }),
   }));
+  const exchange = value => sendToken(fixtureToken(value));
   const cookie = response => response.headers.get('set-cookie')?.split(';')[0];
   const signedIn = value => getAuth().api.getSession({ headers: new Headers({ cookie: value }) });
   const counts = async () => (await db.query(`SELECT
@@ -75,6 +79,9 @@ test('managed exchanges enforce admission and lease budgets while preserving sig
   const first = repeated.find(response => response.ok);
   assert.ok(await signedIn(cookie(first)));
   assert.equal((await exchange('first-fixture-token')).status, 409);
+  const nonCanonical = await sendToken(fixtureToken('first-fixture-token') + '=');
+  assert.equal(nonCanonical.status, 400);
+  assert.equal(cookie(nonCanonical), undefined);
   assert.deepEqual(await counts(), { leases: 1, issuances: 1 });
 
   now += 1;
@@ -93,8 +100,14 @@ test('managed exchanges enforce admission and lease budgets while preserving sig
   assert.equal(await signedIn(active), null);
   assert.equal((await exchange(`fresh-fixture-${activeIndex}`)).status, 409);
   for (let index = 0; index < 7; index++) assert.equal((await exchange(`later-fixture-${index}`)).status, 429);
-  assert.equal(verified.mock.callCount(), 20, 'Only the request burst can reach verification');
+  assert.equal(verified.mock.callCount(), 21, 'The saturated account cannot exceed its issuance limit');
   assert.deepEqual(await counts(), { leases: 4, issuances: 8 });
+
+  const independent = await exchange('independent-account');
+  assert.equal(independent.status, 200);
+  assert.ok(await signedIn(cookie(independent)));
+  assert.equal((await DELETE(new Request(path, { method: 'DELETE', headers: { origin, cookie: cookie(independent) } }))).status, 200);
+  await db.query("DELETE FROM verification WHERE identifier = 'cadence-session:fixture/independent-account'");
 
   now += 5 * 24 * 60 * 60 * 1000 + 1000;
   const fresh = await exchange('renewed-fixture-token');

@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { handleApi, ownedComment } from "../../../../server/api";
+import { deleteBoardComment, handleApi, ownedComment } from "../../../../server/api";
 import { getDb } from "../../../../server/db";
 import { comments } from "../../../../server/schema";
 
@@ -17,8 +17,7 @@ export function GET(request: Request, { params }: Context) {
 export function DELETE(request: Request, { params }: Context) {
   return handleApi(request, async (userId) => {
     const { commentId } = await params;
-    const owned = await ownedComment(userId, commentId);
-    await getDb().delete(comments).where(eq(comments.id, owned.id));
+    await deleteBoardComment(userId, commentId);
     return new Response(null, { status: 204 });
   });
 }
