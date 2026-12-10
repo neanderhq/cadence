@@ -308,6 +308,28 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await page.getByRole("button", { name: "Previous month" }).click();
     await expect(page.getByRole("button", { name: /Hidden deadline/ }).first()).toBeVisible();
 
+    const now = new Date();
+    const calendarDate = new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+2,15)).toISOString().slice(0,10);
+    const nextCalendarDate = new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+3,15)).toISOString().slice(0,10);
+    const { rows: calendarCards } = await db.query(`
+      INSERT INTO cards(list_id,title,position,due_date)
+      SELECT $1,CASE WHEN i=101 THEN 'Last calendar card' ELSE 'Calendar fixture '||i END,6000+i,$2
+      FROM generate_series(1,101) i RETURNING id,title
+    `,[earlier.id,calendarDate]);
+    const lastCalendarCard = calendarCards.find(card=>card.title==="Last calendar card");
+    await page.goto(boardPath+"?view=calendar&month="+calendarDate.slice(0,7)+"&page=2");
+    await expect(page.getByText("Page 2 of 2", { exact: true })).toBeVisible();
+    await page.getByRole("button",{name:/^Last calendar card/}).click();
+    const savedDate = page.waitForResponse(response =>
+      response.url().endsWith(`/api/cards/${lastCalendarCard.id}`) && response.request().method()==="PATCH");
+    await drawer.locator('input[aria-label="Due date"]').fill(nextCalendarDate);
+    assert.equal((await savedDate).status(),200);
+    await expect(page.getByRole("navigation",{name:"Card pages"})).toHaveCount(0);
+    await expect(drawer).toHaveAccessibleName("Last calendar card");
+    await expect(drawer.locator('input[aria-label="Due date"]')).toHaveValue(nextCalendarDate);
+    await drawer.getByRole("button",{name:"Close card details"}).click();
+    await db.query("DELETE FROM cards WHERE id=ANY($1::uuid[])",[calendarCards.map(card=>card.id)]);
+
     await page.goto(boardPath);
     await page.getByRole("button",{name:"Actions for Planning"}).click();
     await page.getByRole("menuitem",{name:"Delete list"}).click();
