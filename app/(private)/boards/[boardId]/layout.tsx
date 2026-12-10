@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { BoardSearchMemory } from "../../board-search-memory";
+import { BoardViewMemory } from "../../board-view-memory";
 
 export default function BoardLayout({ children }: { children: ReactNode }) {
-  return <BoardSearchMemory>{children}</BoardSearchMemory>;
+  return <BoardViewMemory>{children}</BoardViewMemory>;
 }

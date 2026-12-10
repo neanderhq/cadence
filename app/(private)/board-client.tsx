@@ -31,7 +31,7 @@ import { labelSelectionLimit } from "../../lib/board-filters";
 import type { BoardPageData, CardPageFilter } from "../../server/board-card-page";
 import { CardDetail, type BriefCopyResult } from "./card-detail";
 import { ReviewerAccessPanel } from "./reviewer-access-panel";
-import { BoardSearchMemoryContext, type BoardSearchCriteria } from "./board-search-memory";
+import { BoardViewMemoryContext, type BoardSearchCriteria, type CardComposers } from "./board-view-memory";
 
 export type BoardCardView = {
   id: string;
@@ -195,7 +195,8 @@ export function BoardClient({
   const [searchedPage, setSearchedPage] = useState<Pick<BoardPageData, "pagination" | "labelPagination" | "labels" | "archivedCount"> | null>(null);
   const searchRequest = useRef(0);
   const pendingSearch = useRef<BoardSearchCriteria | null>(null);
-  const savedSearch = useContext(BoardSearchMemoryContext);
+  const boardMemory = useContext(BoardViewMemoryContext);
+  const savedSearch = boardMemory?.savedSearch;
   const pagination = searchedPage?.pagination ?? initialPagination;
   const labelPagination = searchedPage?.labelPagination ?? initialLabelPagination;
   const paged = (pagination?.pageCount ?? 1) > 1;
@@ -212,8 +213,9 @@ export function BoardClient({
   const [showAddList, setShowAddList] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renamingValue, setRenamingValue] = useState("");
-  const [cardDrafts, setCardDrafts] = useState<Record<string, string>>({});
-  const [creatingCards, setCreatingCards] = useState<Record<string, boolean>>({});
+  const [localCardComposers, setLocalCardComposers] = useState<CardComposers>({});
+  const cardComposers = boardMemory?.cardComposers ?? localCardComposers;
+  const setCardComposers = boardMemory?.setCardComposers ?? setLocalCardComposers;
   const [cardErrors, setCardErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [saving, setBusy] = useState(false);
@@ -416,6 +418,10 @@ export function BoardClient({
     void saveOrder(next);
   }
 
+  function toggleCardComposer(listId: string, open: boolean) {
+    setCardComposers((current) => ({ ...current, [listId]: { title: current[listId]?.title ?? "", open } }));
+  }
+
   async function addCard(event: FormEvent<HTMLFormElement>, column: BoardColumnView) {
     event.preventDefault();
     const input = event.currentTarget.querySelector("input");
@@ -423,7 +429,7 @@ export function BoardClient({
       setCardErrors((current) => ({ ...current, [column.id]: message }));
       input?.focus();
     }
-    const title = (cardDrafts[column.id] ?? "").trim();
+    const title = (cardComposers[column.id]?.title ?? "").trim();
     if (!title) return showError("Card title is required.");
     if (title.length > 200) return showError("Card title must be 200 characters or fewer.");
     if (!startBusy()) return;
@@ -433,8 +439,7 @@ export function BoardClient({
       const created = await apiRequest<{ id: string; title: string; description: string; dueDate: string | null }>(`/api/lists/${column.id}/cards`, { method: "POST", body: JSON.stringify({ title }) });
       if (pageBacked) refreshPage();
       else setColumns((current) => current.map((item) => item.id === column.id ? { ...item, cards: [...item.cards, { ...created, labels: [], checklistDone: 0, checklistTotal: 0, commentCount: 0 }] } : item));
-      setCardDrafts((current) => ({ ...current, [column.id]: "" }));
-      setCreatingCards((current) => ({ ...current, [column.id]: false }));
+      setCardComposers((current) => ({ ...current, [column.id]: { title: "", open: false } }));
       requestAnimationFrame(() => document.getElementById(`add-card-${column.id}`)?.focus());
     } catch (requestError) {
       showError(requestError instanceof Error ? requestError.message : "We couldn’t add that card.");
@@ -768,25 +773,25 @@ export function BoardClient({
                   {column.cards.length === 0 && <span className="empty-drop-hint">{hasFilters && columns[index]?.cards.length ? "No matching cards" : paged ? "No cards on this page" : "No cards yet"}</span>}
                 </DroppableCardStack>
 
-                {creatingCards[column.id] ? <form className="add-card-form" onSubmit={(event) => void addCard(event, column)}>
+                {cardComposers[column.id]?.open ? <form className="add-card-form" onSubmit={(event) => void addCard(event, column)}>
                   <Label className="visually-hidden" htmlFor={`new-card-${column.id}`}>New card title in {column.name}</Label>
                   <Input
                     id={`new-card-${column.id}`} className="bg-background"
                     autoFocus
                     onFocus={(event) => event.currentTarget.scrollIntoView({ block: "nearest" })}
                     readOnly={busy}
-                    value={cardDrafts[column.id] ?? ""}
+                    value={cardComposers[column.id]?.title ?? ""}
                     aria-invalid={cardErrors[column.id] ? true : undefined}
                     aria-describedby={cardErrors[column.id] ? `new-card-error-${column.id}` : undefined}
                     onChange={(event) => {
-                      setCardDrafts((current) => ({ ...current, [column.id]: event.target.value }));
+                      setCardComposers((current) => ({ ...current, [column.id]: { title: event.target.value, open: true } }));
                       if (cardErrors[column.id]) setCardErrors((current) => ({ ...current, [column.id]: "" }));
                     }}
                     placeholder="Add a card…"
                   />
                   {cardErrors[column.id] && <span id={`new-card-error-${column.id}`} className="field-error" role="alert">{cardErrors[column.id]}</span>}
-                  <div className="inline-actions"><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save card"}</Button><Button variant="ghost" type="button" disabled={busy} onClick={() => { setCreatingCards((current) => ({ ...current, [column.id]: false })); requestAnimationFrame(() => document.getElementById(`add-card-${column.id}`)?.focus()); }}>Cancel</Button></div>
-                </form> : <Button id={`add-card-${column.id}`} variant="ghost" className="add-card-button justify-start" disabled={busy} onClick={() => setCreatingCards((current) => ({ ...current, [column.id]: true }))}><Plus aria-hidden="true" />Add card</Button>}
+                  <div className="inline-actions"><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save card"}</Button><Button variant="ghost" type="button" disabled={busy} onClick={() => { toggleCardComposer(column.id, false); requestAnimationFrame(() => document.getElementById(`add-card-${column.id}`)?.focus()); }}>Cancel</Button></div>
+                </form> : <Button id={`add-card-${column.id}`} variant="ghost" className="add-card-button justify-start" disabled={busy} onClick={() => toggleCardComposer(column.id, true)}><Plus aria-hidden="true" />Add card</Button>}
               </SortableColumn>
             ))}
             </SortableContext>

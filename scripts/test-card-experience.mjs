@@ -64,6 +64,9 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
       await page.getByRole('option',{name:'No due date',exact:true}).click();
       await expect(page.getByRole('button',{name:'Prior fixture A',exact:true})).toBeVisible();
       await expect(page.getByRole('button',{name:'Prior fixture B',exact:true})).toHaveCount(0);
+      await page.locator('#add-card-'+earlier.id).click();
+      const draft=page.locator('#new-card-'+earlier.id);
+      await draft.fill('Unsaved draft from the board');
       await page.getByRole('button',{name:'Archive (101)',exact:true}).click();
       await expect(page.getByRole('region',{name:'Archived cards'})).toBeVisible();
       await expect(page.getByText('Page 1 of 2',{exact:true})).toBeVisible();
@@ -75,6 +78,7 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
       assert.equal(restoredResponse.status(),200);
       assert.equal(restoredResponse.request().postDataJSON().due,'no-date');
       await expect(search).toHaveValue('Prior fixture');
+      await expect(draft).toHaveValue('Unsaved draft from the board');
       await expect(page.getByRole('button',{name:'Prior fixture B',exact:true})).toHaveCount(0);
       assert.equal(new URL(page.url()).searchParams.has('query'),false);
     } finally {
