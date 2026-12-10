@@ -67,6 +67,13 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
       await page.locator('#add-card-'+earlier.id).click();
       const draft=page.locator('#new-card-'+earlier.id);
       await draft.fill('Unsaved draft from the board');
+      await page.getByRole('button',{name:'Add a list',exact:true}).click();
+      const listDraft=page.getByRole('textbox',{name:'New list name',exact:true});
+      await listDraft.fill('Unsaved list from the board');
+      await page.locator('#list-menu-trigger-'+earlier.id).click();
+      await page.getByRole('menuitem',{name:'Rename list',exact:true}).click();
+      const renameDraft=page.getByRole('textbox',{name:'List name',exact:true});
+      await renameDraft.fill('Unsaved list rename');
       await page.getByRole('button',{name:'Archive (101)',exact:true}).click();
       await expect(page.getByRole('region',{name:'Archived cards'})).toBeVisible();
       await expect(page.getByText('Page 1 of 2',{exact:true})).toBeVisible();
@@ -79,6 +86,8 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
       assert.equal(restoredResponse.request().postDataJSON().due,'no-date');
       await expect(search).toHaveValue('Prior fixture');
       await expect(draft).toHaveValue('Unsaved draft from the board');
+      await expect(listDraft).toHaveValue('Unsaved list from the board');
+      await expect(renameDraft).toHaveValue('Unsaved list rename');
       await expect(page.getByRole('button',{name:'Prior fixture B',exact:true})).toHaveCount(0);
       assert.equal(new URL(page.url()).searchParams.has('query'),false);
     } finally {

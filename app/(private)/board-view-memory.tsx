@@ -9,10 +9,20 @@ export const BoardViewMemoryContext = createContext<{
   savedSearch: RefObject<BoardSearchCriteria | null>;
   cardComposers: CardComposers;
   setCardComposers: Dispatch<SetStateAction<CardComposers>>;
+  listDrafts: ReturnType<typeof useListDrafts>;
 } | null>(null);
+
+export function useListDrafts() {
+  const [newListName, setNewListName] = useState("");
+  const [showAddList, setShowAddList] = useState(false);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renamingValue, setRenamingValue] = useState("");
+  return { newListName, setNewListName, showAddList, setShowAddList, renamingId, setRenamingId, renamingValue, setRenamingValue };
+}
 
 export function BoardViewMemory({ children }: { children: ReactNode }) {
   const savedSearch = useRef<BoardSearchCriteria | null>(null);
   const [cardComposers, setCardComposers] = useState<CardComposers>({});
-  return <BoardViewMemoryContext.Provider value={{ savedSearch, cardComposers, setCardComposers }}>{children}</BoardViewMemoryContext.Provider>;
+  const listDrafts = useListDrafts();
+  return <BoardViewMemoryContext.Provider value={{ savedSearch, cardComposers, setCardComposers, listDrafts }}>{children}</BoardViewMemoryContext.Provider>;
 }

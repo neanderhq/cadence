@@ -31,7 +31,7 @@ import { labelSelectionLimit } from "../../lib/board-filters";
 import type { BoardPageData, CardPageFilter } from "../../server/board-card-page";
 import { CardDetail, type BriefCopyResult } from "./card-detail";
 import { ReviewerAccessPanel } from "./reviewer-access-panel";
-import { BoardViewMemoryContext, type BoardSearchCriteria, type CardComposers } from "./board-view-memory";
+import { BoardViewMemoryContext, type BoardSearchCriteria, type CardComposers, useListDrafts } from "./board-view-memory";
 
 export type BoardCardView = {
   id: string;
@@ -209,10 +209,9 @@ export function BoardClient({
   const pendingLabelIds = useRef(selectedLabelIds);
   const [dueFilter, setDueFilter] = useState<CardPageFilter["due"] | "">(pagination?.due ?? "");
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [newListName, setNewListName] = useState("");
-  const [showAddList, setShowAddList] = useState(false);
-  const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [renamingValue, setRenamingValue] = useState("");
+  const localListDrafts = useListDrafts();
+  const { newListName, setNewListName, showAddList, setShowAddList, renamingId, setRenamingId,
+    renamingValue, setRenamingValue } = boardMemory?.listDrafts ?? localListDrafts;
   const [localCardComposers, setLocalCardComposers] = useState<CardComposers>({});
   const cardComposers = boardMemory?.cardComposers ?? localCardComposers;
   const setCardComposers = boardMemory?.setCardComposers ?? setLocalCardComposers;
