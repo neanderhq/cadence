@@ -51,6 +51,7 @@ type Props = {
   initialBoard: BoardView;
   initialArchivedCards: ArchivedCardView[];
   initialLabels?: BoardCardView["labels"];
+  labelPagination?: { page: number; hasNext: boolean };
   initialReviewer: { id: string; name: string } | null;
   initialView?: BoardMode;
   pagination?: BoardPaginationState;
@@ -164,7 +165,7 @@ const boardKeyboardCoordinates: KeyboardCoordinateGetter = (event, args) => {
   return sortableKeyboardCoordinates(event, { ...args, context: { ...args.context, droppableContainers } });
 };
 
-export function BoardClient({ initialBoard, initialArchivedCards, initialLabels = [], initialReviewer, initialView = "board", pagination }: Props) {
+export function BoardClient({ initialBoard, initialArchivedCards, initialLabels = [], labelPagination, initialReviewer, initialView = "board", pagination }: Props) {
   const board = initialBoard;
   const router = useRouter();
   const dndContextId = useId();
@@ -180,7 +181,7 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialLabels 
   const archiveView = view === "archive";
   const paged = (pagination?.pageCount ?? 1) > 1;
   const filteredPage = Boolean(pagination?.query || pagination?.month || pagination?.labelIds?.length || pagination?.due);
-  const pageBacked = paged || filteredPage;
+  const pageBacked = paged || filteredPage || Boolean(labelPagination && (labelPagination.page > 1 || labelPagination.hasNext));
   const [searchText, setSearchText] = useState(pagination?.query ?? "");
   const [selectedLabelIds, setSelectedLabelIds] = useState(pagination?.labelIds ?? []);
   const [dueFilter, setDueFilter] = useState<CardPageFilter["due"] | "">(pagination?.due ?? "");
@@ -221,7 +222,7 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialLabels 
     return true;
   }
 
-  function navigateBoard(mode: BoardMode, criteria: Omit<CardPageFilter, "due"> & { due?: CardPageFilter["due"] | "" } = {}) {
+  function navigateBoard(mode: BoardMode, criteria: Omit<CardPageFilter, "due"> & { due?: CardPageFilter["due"] | ""; labelPage?: number } = {}) {
     const search = new URLSearchParams();
     if (mode !== "board") search.set("view", mode);
     if (mode === "board") {
@@ -231,6 +232,10 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialLabels 
       if (query) search.set("q", query);
       if (labelIds?.length) search.set("labels", labelIds.join(","));
       if (due) search.set("due", due);
+      if (criteria.labelPage !== undefined) {
+        if (criteria.labelPage > 1) search.set("labelPage", String(criteria.labelPage));
+        if (pagination && pagination.page > 1) search.set("page", String(pagination.page));
+      }
     }
     if (mode === "calendar" && criteria.month) search.set("month", criteria.month);
     startPageLoad(() => router.push(`/boards/${board.id}${search.size ? `?${search}` : ""}`));
@@ -411,8 +416,9 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialLabels 
     const scopedInsertion = (overId: string | null, after: boolean): (CardInsertion & { anchor: CardMoveAnchor | "end" }) | null => {
       const slot = cardInsertion(columns, filteredColumns, cardId, listId, overId, after);
       if (!slot) return null;
+      const lastVisible = filteredColumns.find(column => column.id === listId)?.cards.filter(card => card.id !== cardId).at(-1)?.id;
       const anchor = slot.beforeId ? { cardId: slot.beforeId, side: "before" } as const
-        : overId && after ? { cardId: overId, side: "after" } as const : "end";
+        : lastVisible ? { cardId: lastVisible, side: "after" } as const : "end";
       return { ...slot, anchor };
     };
     if (event.over.data.current?.type === "card") {
@@ -523,7 +529,8 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialLabels 
   }
 
   const boardCards = columns.flatMap((column) => column.cards);
-  const boardLabels = Array.from(new Map([...initialLabels, ...boardCards.flatMap((card) => card.labels)].map((label) => [label.id, label])).values());
+  const boardLabels = labelPagination ? initialLabels
+    : Array.from(new Map([...initialLabels, ...boardCards.flatMap((card) => card.labels)].map((label) => [label.id, label])).values());
   const normalizedSearch = (pageBacked ? pagination?.query ?? "" : searchText.trim()).toLocaleLowerCase();
   const filteredColumns = columns.map((column) => ({
     ...column,
@@ -624,6 +631,11 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialLabels 
         <div className="grid gap-2 labels-filter"><Label id="labels-filter-label" htmlFor="labels-filter-trigger">Labels</Label><DropdownMenu><DropdownMenuTrigger asChild><Button id="labels-filter-trigger" variant="outline" className="justify-between" aria-labelledby="labels-filter-label labels-filter-trigger">{selectedLabelIds.length ? `${selectedLabelIds.length} selected` : "All labels"}<ChevronDown aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="start">
           {boardLabels.length === 0 && <DropdownMenuItem disabled>No labels</DropdownMenuItem>}
           {boardLabels.map((label) => <DropdownMenuCheckboxItem key={label.id} checked={selectedLabelIds.includes(label.id)} onSelect={(event) => event.preventDefault()} onCheckedChange={(checked) => changeLabels(checked ? [...selectedLabelIds, label.id] : selectedLabelIds.filter((id) => id !== label.id))}><span className="label-filter-dot" style={{ backgroundColor: label.color }} />{label.name}</DropdownMenuCheckboxItem>)}
+          {labelPagination && (labelPagination.page > 1 || labelPagination.hasNext) && <>
+            <DropdownMenuSeparator />
+            {labelPagination.page > 1 && <DropdownMenuItem disabled={loadingPage} onSelect={(event) => { event.preventDefault(); navigateBoard("board", { labelPage: labelPagination.page - 1 }); }}>Previous labels</DropdownMenuItem>}
+            {labelPagination.hasNext && <DropdownMenuItem disabled={loadingPage} onSelect={(event) => { event.preventDefault(); navigateBoard("board", { labelPage: labelPagination.page + 1 }); }}>Next labels</DropdownMenuItem>}
+          </>}
           {selectedLabelIds.length > 0 && <><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => changeLabels([])}>Clear labels</DropdownMenuItem></>}
         </DropdownMenuContent></DropdownMenu></div>
         <Label className="grid gap-2 due-filter"><span>Due date</span><SelectField value={dueFilter || "any"} onValueChange={changeDue}><SelectItem value="any">Any date</SelectItem><SelectItem value="overdue">Overdue</SelectItem><SelectItem value="week">Due this week</SelectItem><SelectItem value="no-date">No due date</SelectItem></SelectField></Label>

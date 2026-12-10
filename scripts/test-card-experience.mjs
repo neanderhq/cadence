@@ -23,6 +23,8 @@ export async function verifyPagedBoard(context, origin, db) {
     const { rows: [deadline] } = await db.query("INSERT INTO cards (list_id,title,position,due_date) VALUES ($1,$2,105,$3) RETURNING id",
       [later.id, "Hidden deadline", due]);
     const { rows: [label] } = await db.query("INSERT INTO labels(board_id,name,color) VALUES ($1,'Later only','#2563eb') RETURNING id",[board.id]);
+    await db.query(`INSERT INTO labels(board_id,name,color)
+      SELECT $1,'Catalog label '||lpad(i::text,2,'0'),'#2563eb' FROM generate_series(1,25) i`,[board.id]);
     await db.query("INSERT INTO card_labels(card_id,label_id) VALUES($1,$2)",[deadline.id,label.id]);
     await db.query("INSERT INTO cards(list_id,title,position) VALUES ($1,'Prior fixture A',0),($1,'Prior fixture B',1)",[earlier.id]);
     const boardPath = origin + "/boards/" + board.id;
@@ -49,9 +51,16 @@ export async function verifyPagedBoard(context, origin, db) {
     assert.ok(appended.rows[0].position > beforeAppend.rows[0].position);
 
     await page.getByRole("button", { name: /All labels/ }).click();
+    await expect(page.getByRole("menuitemcheckbox")).toHaveCount(20);
+    await expect(page.getByRole("menuitemcheckbox",{name:"Later only"})).toHaveCount(0);
+    await page.getByRole("menuitem",{name:"Next labels"}).click();
+    await expect(page.getByRole("menuitemcheckbox")).toHaveCount(6);
     await page.getByRole("menuitemcheckbox", { name: "Later only" }).click();
     await expect(hiddenDeadline).toBeVisible();
     await expect(page.locator(".task-card-open")).toHaveCount(1);
+    await page.getByRole("button", { name: /1 selected/ }).click();
+    await expect(page.getByRole("menuitemcheckbox",{name:"Later only"})).toHaveAttribute("aria-checked","true");
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Clear filters", exact:true }).click();
     await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
     await page.getByRole("combobox", { name: "Due date", exact:true }).click();
@@ -102,6 +111,40 @@ export async function verifyPagedBoard(context, origin, db) {
     const {rows:relativeOrder}=await db.query("SELECT title FROM cards WHERE list_id=$1 ORDER BY position",[earlier.id]);
     assert.deepEqual(relativeOrder.slice(-3).map(item=>item.title),["Filtered move anchor","Filtered move source","Hidden trailing fixture"]);
     await expect(page.getByRole("searchbox",{name:"Search cards"})).toHaveValue("Filtered move");
+
+    const { rows: [dragSource, dragAnchor] } = await db.query(`
+      INSERT INTO cards(list_id,title,position) VALUES
+        ($1,'Drag check source',0),($2,'Drag check anchor',10),($2,'Hidden drag trailing',11)
+      RETURNING id
+    `,[primary.id,earlier.id]);
+    for (const target of ['card','stack']) {
+      await page.goto(boardPath+'?q=Drag%20check');
+      const sourceButton=page.locator('#card-'+dragSource.id).getByRole('button',{name:'Drag check source',exact:true});
+      const anchorCard=page.locator('#card-'+dragAnchor.id);
+      const stackTarget=destination.locator('.card-stack');
+      await expect(sourceButton).toBeVisible();
+      await expect(anchorCard).toBeVisible();
+      await sourceButton.scrollIntoViewIfNeeded();
+      await anchorCard.scrollIntoViewIfNeeded();
+      const anchorBox=await anchorCard.boundingBox();
+      const stack=await stackTarget.boundingBox();
+      const sourceBox=await sourceButton.boundingBox();
+      assert.ok(anchorBox&&stack&&sourceBox);
+      const y=target==='card'?anchorBox.y+anchorBox.height*.75:Math.min(stack.y+stack.height-2,anchorBox.y+anchorBox.height+12);
+      if(target==='stack')assert.ok(y>anchorBox.y+anchorBox.height,'Drop below the visible anchor in its list');
+      await page.mouse.move(sourceBox.x+sourceBox.width/2,sourceBox.y+sourceBox.height/2);
+      await page.mouse.down();
+      await page.mouse.move(sourceBox.x+sourceBox.width/2+12,sourceBox.y+sourceBox.height/2,{steps:3});
+      await page.mouse.move(anchorBox.x+anchorBox.width/2,y,{steps:20});
+      const [savedDrop]=await Promise.all([
+        page.waitForResponse(response=>response.url().endsWith(`/api/cards/${dragSource.id}/move`)&&response.request().method()==='POST'),
+        page.mouse.up(),
+      ]);
+      assert.equal(savedDrop.status(),200);
+      const { rows }=await db.query('SELECT title FROM cards WHERE list_id=$1 ORDER BY position',[earlier.id]);
+      assert.deepEqual(rows.slice(-3).map(card=>card.title),['Drag check anchor','Drag check source','Hidden drag trailing']);
+      if(target==='card')await db.query('UPDATE cards SET list_id=$1,position=0 WHERE id=$2',[primary.id,dragSource.id]);
+    }
     await page.goto(boardPath+"?page=2");
     await page.locator(".task-card-open").filter({hasText:"Appended after the first page"}).click();
     const drawer = page.getByRole("dialog");
