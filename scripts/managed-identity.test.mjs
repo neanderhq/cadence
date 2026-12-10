@@ -42,11 +42,14 @@ test('managed sign-in requires a verified address before claiming email or issui
   }));
 
   const queries = [];
+  let tokenNumber = 0;
   let queryFailure;
   const client = {
     async query(statement, parameters) {
       const text = typeof statement === 'string' ? statement : statement.text;
       try {
+        if (/^(select .* from|insert into|delete from) "verification"/i.test(text) ||
+            /^delete from "session".*(select .* from "session")/i.test(text)) return { rows: [] };
         const expected = queries.shift();
         assert.ok(expected, `Unexpected query: ${text}`);
         assert.match(text, expected[0]);
@@ -63,7 +66,9 @@ test('managed sign-in requires a verified address before claiming email or issui
   const exchange = async () => {
     const response = await POST(new Request(origin + '/api/auth/managed', {
       method: 'POST', headers: { origin, 'content-type': 'application/json' },
-      body: JSON.stringify({ idToken: 'fixture' }),
+      body: JSON.stringify({
+        idToken: ['fixture', String(++tokenNumber), 'signature'].map(part => Buffer.from(part).toString('base64url')).join('.'),
+      }),
     }));
     if (queryFailure) throw queryFailure;
     return response;
@@ -73,8 +78,8 @@ test('managed sign-in requires a verified address before claiming email or issui
   ];
   const linkedLookup = /^select .* from "user" where "user"\."native_identity"/;
   const emailLookup = /^select .* from "user" where lower/;
-  const locks = [[/^begin$/], [/pg_advisory_xact_lock/, [], (params) => assert.deepEqual(params, ['cadence-test/' + uid])],
-    [/pg_advisory_xact_lock/, [], (params) => assert.deepEqual(params, [email])]];
+  const locks = [[/^begin$/], [/pg_try_advisory_xact_lock/, [{locked: true}], (params) => assert.deepEqual(params, ['cadence-test/' + uid])],
+    [/pg_try_advisory_xact_lock/, [{locked: true}], (params) => assert.deepEqual(params, [email])]];
   const begin = [...locks, [linkedLookup]];
   const session = (ownerId) => [/^insert into "session"/, [], (params) => assert.ok(params.includes(ownerId))];
 
