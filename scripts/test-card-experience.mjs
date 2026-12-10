@@ -455,6 +455,45 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
       }
 
       const {rows:[labelOne,labelTwo]}=await db.query("SELECT id FROM labels WHERE board_id=$1 AND name IN ('Label 1','Label 2') ORDER BY name",[labelBoard.id]);
+      await page.goto(origin+'/boards/'+labelBoard.id);
+      await expect(unrelated).toBeVisible();
+      const heldFilters=Promise.withResolvers(),bothPending=Promise.withResolvers();
+      const pagePattern='**'+labelBoardApi+'/card-page';
+      let requests=0;
+      await page.route(pagePattern,async route=>{
+        if(route.request().postDataJSON().query==='Calendar label card'){
+          if(++requests===2)bothPending.resolve();
+          await heldFilters.promise;
+        }
+        await route.continue();
+      });
+      try {
+        await search.fill('Calendar label card');
+        await search.press('Enter');
+        await page.getByRole('button',{name:/All labels/}).click();
+        await page.getByRole('menuitemcheckbox',{name:'Label 1',exact:true}).click();
+        await bothPending.promise;
+        await page.keyboard.press('Escape');
+        const cleared=page.waitForResponse(response=>response.url().endsWith(labelBoardApi+'/card-page')
+          && !response.request().postDataJSON().query);
+        await page.getByRole('button',{name:'Clear filters',exact:true}).first().click();
+        assert.equal((await cleared).status(),200);
+        const late=page.waitForResponse(response=>response.url().endsWith(labelBoardApi+'/card-page')
+          && response.request().postDataJSON().labelIds?.includes(labelOne.id));
+        heldFilters.resolve();
+        await late;
+        await expect(unrelated).toBeVisible();
+        await expect(search).toHaveValue('');
+      } finally {
+        heldFilters.resolve();
+        await page.unroute(pagePattern);
+      }
+      await search.fill('Calendar label card');
+      const searched=page.waitForResponse(response=>response.url().endsWith(labelBoardApi+'/card-page')
+        && response.request().postDataJSON().query==='Calendar label card');
+      await search.press('Enter');
+      assert.equal((await searched).status(),200);
+      await expect(unrelated).toHaveCount(0);
       await db.query(`INSERT INTO card_labels(card_id,label_id)
         SELECT id,$2 FROM cards WHERE list_id=$1 AND title='Calendar label card'`,[list.id,labelOne.id]);
       const searchPattern='**'+labelBoardApi+'/card-page';

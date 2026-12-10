@@ -290,7 +290,7 @@ export function BoardClient({
       const query = criteria.query ?? pendingSearch.current?.query ?? pagination?.query;
       const labelIds = criteria.labelIds ?? pendingLabelIds.current;
       const due = criteria.due ?? (pendingSearch.current ? pendingSearch.current.due : pagination?.due);
-      if (query || searchedPage) {
+      if (query || searchedPage || pendingSearch.current) {
         loadSearchedPage({
           query, labelIds, due: due || undefined,
           page: criteria.page ?? (criteria.labelPage === undefined ? 1 : pagination?.page),
@@ -650,7 +650,9 @@ export function BoardClient({
     pendingLabelIds.current = [];
     setSelectedLabelIds([]);
     setDueFilter("");
-    if (filteredPage) navigateBoard("board", { query: "", labelIds: [], due: "" });
+    if (filteredPage || pendingSearch.current || (pageBacked && loadingPage)) {
+      navigateBoard("board", { query: "", labelIds: [], due: "" });
+    }
   }
 
   function openCopiedBrief({ card, listId, position }: BriefCopyResult) {
