@@ -81,6 +81,28 @@ export async function verifyPagedBoard(context, origin, db) {
     const { rows: order } = await db.query("SELECT title FROM cards WHERE list_id=$1 ORDER BY position",[earlier.id]);
     assert.deepEqual(order.map(item=>item.title),["Prior fixture A","Prior fixture B","Fixture card 104"]);
 
+    const {rows:[filteredMove]}=await db.query(`
+      INSERT INTO cards(list_id,title,position) VALUES
+        ($1,'Filtered move source',0),($2,'Filtered move anchor',3),($2,'Hidden trailing fixture',4)
+      RETURNING id
+    `,[primary.id,earlier.id]);
+    await page.goto(boardPath+"?q=Filtered%20move");
+    await expect(page.locator(".task-card-open")).toHaveCount(2);
+    const filteredCard=page.locator("#card-"+filteredMove.id);
+    await filteredCard.getByRole("button",{name:"Move to",exact:true}).click();
+    await filteredCard.getByRole("combobox",{name:"List",exact:true}).click();
+    await page.getByRole("option",{name:"Earlier work",exact:true}).click();
+    await filteredCard.getByRole("combobox",{name:"Position",exact:true}).click();
+    await page.getByRole("option",{name:"2",exact:true}).click();
+    const [filteredResult]=await Promise.all([
+      page.waitForResponse(response=>response.url().endsWith(`/api/cards/${filteredMove.id}/move`)),
+      filteredCard.getByRole("button",{name:"Move",exact:true}).click(),
+    ]);
+    assert.equal(filteredResult.status(),200);
+    const {rows:relativeOrder}=await db.query("SELECT title FROM cards WHERE list_id=$1 ORDER BY position",[earlier.id]);
+    assert.deepEqual(relativeOrder.slice(-3).map(item=>item.title),["Filtered move anchor","Filtered move source","Hidden trailing fixture"]);
+    await expect(page.getByRole("searchbox",{name:"Search cards"})).toHaveValue("Filtered move");
+    await page.goto(boardPath+"?page=2");
     await page.locator(".task-card-open").filter({hasText:"Appended after the first page"}).click();
     const drawer = page.getByRole("dialog");
     await drawer.getByRole("button",{name:"Duplicate as new brief",exact:true}).click();
@@ -88,6 +110,25 @@ export async function verifyPagedBoard(context, origin, db) {
     await drawer.getByRole("button",{name:"Create brief",exact:true}).click();
     await expect(drawer).toHaveAccessibleName("Copy remains open on refresh");
     await expect(page.locator(".task-card-open").filter({hasText:"Copy remains open on refresh"})).toBeVisible();
+    await drawer.getByRole("button",{name:"Close card details"}).click();
+
+    await page.locator(".task-card-open").filter({hasText:"Appended after the first page"}).click();
+    await drawer.getByRole("button",{name:"Duplicate as new brief",exact:true}).click();
+    await drawer.getByLabel("Brief title",{exact:true}).fill("Copy lives off this page");
+    await drawer.getByRole("combobox",{name:"Destination list",exact:true}).click();
+    await page.getByRole("option",{name:"Earlier work",exact:true}).click();
+    await drawer.getByRole("button",{name:"Create brief",exact:true}).click();
+    await expect(drawer).toHaveAccessibleName("Copy lives off this page");
+    await expect(page.locator(".task-card-open").filter({hasText:"Copy lives off this page"})).toHaveCount(0);
+    const destinationForm=drawer.getByRole("region",{name:"Move to",exact:true});
+    await destinationForm.getByRole("combobox",{name:"List",exact:true}).click();
+    await page.getByRole("option",{name:"Later work",exact:true}).click();
+    const [offPageMove]=await Promise.all([
+      page.waitForResponse(response=>response.url().endsWith("/move")&&response.request().method()==="POST"),
+      destinationForm.getByRole("button",{name:"Move card",exact:true}).click(),
+    ]);
+    assert.equal(offPageMove.status(),200);
+    assert.equal((await db.query("SELECT list_id FROM cards WHERE title=$1",["Copy lives off this page"])).rows[0].list_id,later.id);
     await drawer.getByRole("button",{name:"Close card details"}).click();
 
     await page.goto(boardPath);

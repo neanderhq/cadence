@@ -1,4 +1,5 @@
 import { and, asc, eq, sql } from "drizzle-orm";
+import type { CardMoveAnchor } from "@/lib/board-drag";
 import { ApiError } from "./api";
 import { getDb } from "./db";
 import { boards, briefCopies, cardLabels, cards, checklistItems, comments, labels, lists } from "./schema";
@@ -30,7 +31,7 @@ async function ownedBoardCard(transaction: Parameters<Parameters<ReturnType<type
   return card;
 }
 
-export async function moveBoardCard(userId: string, cardId: string, destinationListId: string | undefined, requestedPosition: number | undefined) {
+export async function moveBoardCard(userId: string, cardId: string, destinationListId: string | undefined, requestedPosition: number | undefined, anchor?: CardMoveAnchor) {
   return getDb().transaction(async (transaction) => {
     const currentCard = await ownedBoardCard(transaction, userId, cardId);
     await lockBoard(transaction, currentCard.boardId);
@@ -47,26 +48,25 @@ export async function moveBoardCard(userId: string, cardId: string, destinationL
     const sourceActive = sourceOrder.active.filter((id) => id !== card.id);
     const sourceArchived = sourceOrder.archived.filter((id) => id !== card.id);
 
-    if (target.id === card.listId) {
-      const nextActive = sourceActive;
-      const nextArchived = sourceArchived;
-      const destination = card.archived ? nextArchived : nextActive;
-      const index = Math.min(requestedPosition ?? destination.length, destination.length);
-      destination.splice(index, 0, card.id);
-      await persistOrder(transaction, target.id, [...nextActive, ...nextArchived]);
-    } else {
-      const targetOrder = await orderedCardIds(transaction, target.id);
-      if (targetOrder.active.length + targetOrder.archived.length >= 500) {
-        throw new ApiError(400, "You can have up to 500 cards per list.");
-      }
-      const targetActive = targetOrder.active;
-      const targetArchived = targetOrder.archived;
-      const destination = card.archived ? targetArchived : targetActive;
-      const index = Math.min(requestedPosition ?? destination.length, destination.length);
-      destination.splice(index, 0, card.id);
-      await persistOrder(transaction, card.listId, [...sourceActive, ...sourceArchived]);
-      await persistOrder(transaction, target.id, [...targetActive, ...targetArchived]);
+    const changingLists = target.id !== card.listId;
+    const targetOrder = changingLists
+      ? await orderedCardIds(transaction, target.id)
+      : { active: sourceActive, archived: sourceArchived };
+    if (changingLists && targetOrder.active.length + targetOrder.archived.length >= 500) {
+      throw new ApiError(400, "You can have up to 500 cards per list.");
     }
+    const destination = card.archived ? targetOrder.archived : targetOrder.active;
+    let position = requestedPosition ?? destination.length;
+    if (anchor) {
+      const index = destination.indexOf(anchor.cardId);
+      if (index === -1) throw new ApiError(409, "That card moved. Reload the board and try again.");
+      position = anchor.side === "before" ? index : index + 1;
+    }
+    destination.splice(Math.min(position, destination.length), 0, card.id);
+    if (changingLists) {
+      await persistOrder(transaction, card.listId, [...sourceActive, ...sourceArchived]);
+    }
+    await persistOrder(transaction, target.id, [...targetOrder.active, ...targetOrder.archived]);
     const [updated] = await transaction.select().from(cards).where(eq(cards.id, card.id)).limit(1);
     return updated;
   });

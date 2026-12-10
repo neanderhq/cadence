@@ -149,6 +149,10 @@ test('board and card reads share an authorized snapshot and reviewer comment wri
       assertWhere(text, params, '"board_reviewers"."board_id" = ?', [boardId]);
       return state.granted ? [[reviewerId, 'Reviewer']] : [];
     }
+    if (table === 'labels' && boardRead && userId === ownerId) {
+      assertWhere(text, params, '"labels"."board_id" = ?', [boardId]);
+      return [];
+    }
     if (table === 'card_labels' && !boardRead) {
       assertWhere(text, params, '("card_labels"."card_id" = ? and "labels"."board_id" = ?)', [cardId, boardId]);
     } else if (boardRead) {
@@ -313,12 +317,12 @@ test('board and card reads share an authorized snapshot and reviewer comment wri
   const { props: ownerSnapshot } = await readBoard();
   assert.deepEqual(ownerSnapshot.initialReviewer, { id: reviewerId, name: 'Reviewer' });
   assert.equal(ownerSnapshot.initialBoard.columns[0].cards[0].commentCount, 1);
-  assertTransaction('boards', 'lists', 'cards', 'cards', 'card_labels', 'checklist_items', 'comments', 'board_reviewers');
+  assertTransaction('boards', 'lists', 'labels', 'cards', 'cards', 'card_labels', 'checklist_items', 'comments', 'board_reviewers');
 
   const { props: ownerAfterRevocation } = await readBoard();
   assert.equal(ownerAfterRevocation.initialReviewer, null);
   assert.equal(ownerAfterRevocation.initialBoard.columns[0].cards[0].commentCount, 2);
-  assertTransaction('boards', 'lists', 'cards', 'cards', 'card_labels', 'checklist_items', 'comments', 'board_reviewers');
+  assertTransaction('boards', 'lists', 'labels', 'cards', 'cards', 'card_labels', 'checklist_items', 'comments', 'board_reviewers');
 
   userId = reviewerId;
   const writeComment = () => postComment(new Request(`https://snapshot.invalid/api/cards/${cardId}/comments`, {

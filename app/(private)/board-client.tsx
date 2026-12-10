@@ -22,7 +22,7 @@ import { DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useD
 import { SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useEffect, useId, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
-import { boardCollision, cardInsertion, isInteractiveTarget, type CardInsertion } from "@/lib/board-drag";
+import { boardCollision, cardInsertion, isInteractiveTarget, type CardInsertion, type CardMoveAnchor } from "@/lib/board-drag";
 import { SignOutButton } from "../sign-out-button";
 import { apiRequest } from "./client-api";
 import { BoardCalendar } from "./board-calendar";
@@ -63,14 +63,13 @@ type SortableCardProps = {
   column: BoardColumnView;
   columns: BoardColumnView[];
   busy: boolean;
-  allowMove: boolean;
   onOpen: () => void;
   onMove: (cardId: string, listId: string, position: number) => Promise<void>;
   formatDueDate: (value: string) => { label: string; overdue: boolean };
   suppressOpen: () => boolean;
 };
 
-function SortableCard({ card, column, columns, busy, allowMove, onOpen, onMove, formatDueDate, suppressOpen }: SortableCardProps) {
+function SortableCard({ card, column, columns, busy, onOpen, onMove, formatDueDate, suppressOpen }: SortableCardProps) {
   const index = columns.find((item) => item.id === column.id)?.cards.findIndex((item) => item.id === card.id) ?? 0;
   const [targetListId, setTargetListId] = useState(column.id);
   const [targetPosition, setTargetPosition] = useState(index + 1);
@@ -78,7 +77,7 @@ function SortableCard({ card, column, columns, busy, allowMove, onOpen, onMove, 
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useSortable({
     id: card.id,
     data: { type: "card", listId: column.id },
-    disabled: busy || !allowMove,
+    disabled: busy,
   });
 
   useEffect(() => {
@@ -117,7 +116,7 @@ function SortableCard({ card, column, columns, busy, allowMove, onOpen, onMove, 
           {card.commentCount > 0 && <span className="meta-count"><MessageSquare aria-hidden="true" size={14} /> <span aria-hidden="true">{card.commentCount}</span><span className="visually-hidden">{card.commentCount === 1 ? "1 comment" : `${card.commentCount} comments`}</span></span>}
         </span>}
       </button>
-      {allowMove && <Collapsible className="card-move-details">
+      <Collapsible className="card-move-details">
         <CollapsibleTrigger asChild><Button variant="ghost" className="mt-1" type="button">Move to</Button></CollapsibleTrigger>
         <CollapsibleContent>
         <form className="card-move-form" onSubmit={(event) => void submitMove(event)}>
@@ -126,7 +125,7 @@ function SortableCard({ card, column, columns, busy, allowMove, onOpen, onMove, 
           <Button variant="default" className="button-small" type="submit" disabled={busy}>Move</Button>
         </form>
         {moveError && <span className="field-error" role="alert">{moveError}</span>}
-      </CollapsibleContent></Collapsible>}
+      </CollapsibleContent></Collapsible>
     </Card>
   );
 }
@@ -182,7 +181,6 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialLabels 
   const paged = (pagination?.pageCount ?? 1) > 1;
   const filteredPage = Boolean(pagination?.query || pagination?.month || pagination?.labelIds?.length || pagination?.due);
   const pageBacked = paged || filteredPage;
-  const allowCardMove = !filteredPage;
   const [searchText, setSearchText] = useState(pagination?.query ?? "");
   const [selectedLabelIds, setSelectedLabelIds] = useState(pagination?.labelIds ?? []);
   const [dueFilter, setDueFilter] = useState<CardPageFilter["due"] | "">(pagination?.due ?? "");
@@ -370,18 +368,25 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialLabels 
     return next;
   }
 
-  async function moveCard(cardId: string, destinationId: string, position: number, atEnd = false) {
-    if (!allowCardMove) throw new Error("Clear board filters before moving cards.");
+  async function moveCard(cardId: string, destinationId: string, position: number, anchor?: CardMoveAnchor | "end") {
     if (busyRef.current) throw new Error("Another change is still saving. Please wait and try again.");
     const previous = columns;
     const next = applyOptimisticMove(previous, cardId, destinationId, position);
-    if (next === previous) return;
     if (!startBusy()) throw new Error("Another change is still saving. Please wait and try again.");
     setColumns(next);
     setError("");
     try {
-      const offset = previous.find((column) => column.id === destinationId)?.cardOffset ?? 0;
-      const move = atEnd ? { listId: destinationId, placement: "end" } : { listId: destinationId, position: offset + position };
+      const target = previous.find((column) => column.id === destinationId);
+      let relative = anchor;
+      if (pageBacked && !relative) {
+        const shown = target?.cards.filter((card) => card.id !== cardId) ?? [];
+        const before = shown[position];
+        const after = shown.at(-1);
+        relative = before ? { cardId: before.id, side: "before" } : after ? { cardId: after.id, side: "after" } : "end";
+      }
+      const move = !pageBacked ? { listId: destinationId, position }
+        : relative && relative !== "end" ? { listId: destinationId, placement: relative.side, anchorId: relative.cardId }
+        : { listId: destinationId, placement: "end" };
       await apiRequest(`/api/cards/${cardId}/move`, { method: "POST", body: JSON.stringify(move) });
       refreshPage();
     } catch (requestError) {
@@ -403,17 +408,24 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialLabels 
     const activeRect = event.active.rect.current.translated;
     const center = activeRect ? activeRect.top + activeRect.height / 2 : event.over.rect.top;
     let after = center > event.over.rect.top + event.over.rect.height / 2;
+    const scopedInsertion = (overId: string | null, after: boolean): (CardInsertion & { anchor: CardMoveAnchor | "end" }) | null => {
+      const slot = cardInsertion(columns, filteredColumns, cardId, listId, overId, after);
+      if (!slot) return null;
+      const anchor = slot.beforeId ? { cardId: slot.beforeId, side: "before" } as const
+        : overId && after ? { cardId: overId, side: "after" } as const : "end";
+      return { ...slot, anchor };
+    };
     if (event.over.data.current?.type === "card") {
       const source = columns.find((column) => column.cards.some((card) => card.id === cardId));
       if (event.activatorEvent instanceof KeyboardEvent && source?.id === listId) after = source.cards.findIndex((card) => card.id === cardId) < source.cards.findIndex((card) => card.id === event.over?.id);
-      return cardInsertion(columns, filteredColumns, cardId, listId, String(event.over.id), after);
+      return scopedInsertion(String(event.over.id), after);
     }
     const before = filteredColumns.find((column) => column.id === listId)?.cards.find((card) => {
       if (card.id === cardId) return false;
       const rect = document.getElementById(CARD_PREFIX + card.id)?.getBoundingClientRect();
       return rect && center < rect.top + rect.height / 2;
     });
-    return cardInsertion(columns, filteredColumns, cardId, listId, before?.id ?? null, false);
+    return scopedInsertion(before?.id ?? null, false);
   }
 
   function resetDrag() {
@@ -431,10 +443,7 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialLabels 
       moveColumn(event.active.data.current.listId, columns.findIndex((column) => column.id === event.over?.data.current?.listId));
     } else if (destination) {
       const cardId = String(event.active.id);
-      const source = columns.find((column) => column.cards.some((card) => card.id === cardId));
-      const atEnd = destination.beforeId === null;
-      if (!atEnd && source?.id === destination.listId && source.cards.findIndex((card) => card.id === cardId) === destination.position) return;
-      void moveCard(cardId, destination.listId, destination.position, atEnd).catch(() => undefined);
+      void moveCard(cardId, destination.listId, destination.position, destination.anchor).catch(() => undefined);
     }
   }
 
@@ -644,7 +653,7 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialLabels 
 
                 <DroppableCardStack column={column}>
                   <SortableContext id={column.id} items={column.cards.map((card) => card.id)} strategy={verticalListSortingStrategy}>
-                    {column.cards.map((card) => <div className="card-position" key={card.id}>{insertion?.listId === column.id && insertion.beforeId === card.id && <div className="card-insertion-slot" role="status" aria-label={`Drop before ${card.title}`} />}<SortableCard card={card} column={column} columns={columns} busy={busy} allowMove={allowCardMove} suppressOpen={() => dragActive.current || Date.now() < suppressClickUntil.current} onOpen={() => setActiveCardId(card.id)} onMove={moveCard} formatDueDate={formatDueDate} /></div>)}
+                    {column.cards.map((card) => <div className="card-position" key={card.id}>{insertion?.listId === column.id && insertion.beforeId === card.id && <div className="card-insertion-slot" role="status" aria-label={`Drop before ${card.title}`} />}<SortableCard card={card} column={column} columns={columns} busy={busy} suppressOpen={() => dragActive.current || Date.now() < suppressClickUntil.current} onOpen={() => setActiveCardId(card.id)} onMove={moveCard} formatDueDate={formatDueDate} /></div>)}
                   </SortableContext>
                   {insertion?.listId === column.id && insertion.beforeId === null && <div className="card-position insertion-end"><div className="card-insertion-slot" role="status" aria-label={`Drop at end of ${column.name}`} /></div>}
                   {column.cards.length === 0 && <span className="empty-drop-hint">{hasFilters && columns[index]?.cards.length ? "No matching cards" : paged ? "No cards on this page" : "No cards yet"}</span>}
@@ -681,9 +690,9 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialLabels 
       </section>
       </TabsContent>}
       {pagination && <BoardPagination {...pagination} view={view} />}
-      <footer className="board-footer"><span>{view === "board" && (allowCardMove ? draggingCardId ? "Drop the card into another list or position." : "Drag a card to reorder it, or use Move to." : "Clear filters to move cards.")}</span><Button asChild variant="link"><Link href="/"><ArrowLeft aria-hidden="true" />All boards</Link></Button></footer>
+      <footer className="board-footer"><span>{view === "board" && (draggingCardId ? "Drop the card into another list or position." : "Drag a card to reorder it, or use Move to.")}</span><Button asChild variant="link"><Link href="/"><ArrowLeft aria-hidden="true" />All boards</Link></Button></footer>
 
-      {activeCardId && <CardDetail key={activeCardId} boardId={board.id} cardId={activeCardId} columns={columns} initialPosition={activePosition} onClose={() => setActiveCardId(null)} onRestoreFocus={() => restoreCardFocus(activeCardId)} onCardChange={updateCardFront} onMove={allowCardMove ? moveCard : undefined} onBriefCopied={openCopiedBrief} />}
+      {activeCardId && <CardDetail key={activeCardId} boardId={board.id} cardId={activeCardId} columns={columns} initialPosition={activePosition} onClose={() => setActiveCardId(null)} onRestoreFocus={() => restoreCardFocus(activeCardId)} onCardChange={updateCardFront} onMove={moveCard} onBriefCopied={openCopiedBrief} />}
       <ConfirmDelete onRestoreFocus={() => { (deleteFocusRef.current?.isConnected ? deleteFocusRef.current : boardHeadingRef.current)?.focus(); }} open={Boolean(deleteTarget)} title={deleteTarget ? `Delete “${deleteTarget.kind === "list" ? deleteTarget.value.name : deleteTarget.value.title}”?` : "Delete?"} description={deleteTarget?.kind === "list" ? "This permanently deletes the list and all its active cards, including cards on other pages. This cannot be undone." : "This permanently deletes this card and all of its details. This cannot be undone."} busy={busy} error={error} onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget?.kind === "list") void deleteList(deleteTarget.value); else if (deleteTarget) void permanentlyDeleteCard(deleteTarget.value); }} />
     </main></Tabs>
   );
