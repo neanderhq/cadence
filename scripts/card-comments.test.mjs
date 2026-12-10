@@ -103,7 +103,7 @@ test('board owners can free a comment slot after revoking reviewer access', asyn
     for (const row of rows) insert.run(...keys.map(key => row[key]));
   }
 
-  seedAuthTable(user, accounts.map(id => ({ id, name: id, nativeIdentity: `${tenantId}/${id}` })));
+  seedAuthTable(user, accounts.map(id => ({ id, name: id, email: `${id}@example.invalid`, emailVerified: 'true', nativeIdentity: `${tenantId}/${id}` })));
   seedAuthTable(session, accounts.map(userId => ({
     id: sessionId(userId),
     userId,
@@ -121,7 +121,7 @@ test('board owners can free a comment slot after revoking reviewer access', asyn
   t.after(() => deleteApp(app));
   t.mock.method(tenantAuth(), 'getUser', async id => {
     assert.ok(accounts.includes(id));
-    return { disabled: false };
+    return { disabled: false, emailVerified: true, email: `${id}@example.invalid` };
   });
 
   async function query(config, params = []) {

@@ -12,6 +12,7 @@ assert.equal(new URL(process.env.DATABASE_URL).hostname, '127.0.0.1');
 
 const fixture = await startAuthEmulator();
 try {
+  console.log('Local email verification links are written to ' + fixture.logPath);
   const child = spawn(process.execPath, [
     require.resolve('next/dist/bin/next'), 'dev', '--hostname', origin.hostname, '--port', origin.port || '80',
   ], { stdio: 'inherit', env: { ...process.env, ...fixture.environment } });

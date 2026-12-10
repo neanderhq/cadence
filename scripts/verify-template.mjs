@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, expect } from '@playwright/test';
 import { Client } from 'pg';
 import { verifyEditorialExperience } from './test-editorial-experience.mjs';
-import { startAuthEmulator, nativeLogin } from './test-native-auth.mjs';
+import { startAuthEmulator, nativeIdToken, nativeLogin } from './test-native-auth.mjs';
 import { verifyFirstUse } from './test-first-use.mjs';
 import { verifyCardExperience, verifyPagedBoard } from './test-card-experience.mjs';
 import { verifyListOrder } from './test-list-order.mjs';
@@ -58,6 +58,101 @@ async function launch(database) {
   const testEnvironment = Object.entries(authFixture.runtimeEnvironment).flatMap(([key, value]) => ['--env', `${key}=${value}`]);
   await exec('docker', ['run', '--detach', '--name', name, '--mount', `type=bind,src=${bundle},dst=/run/secrets/neander_environment,readonly`, ...networking, ...testEnvironment, image], { timeout: 60000 });
   await ready();
+}
+async function verifyRetiredBinding(previousWasVerified = false) {
+  const previous = await browser.newContext();
+  const fresh = await browser.newContext();
+  try {
+    const credentials = { name: 'Fictional editor', email: randomUUID() + '@example.invalid', password };
+    const { user: editor } = await nativeLogin(previous.request, origin.origin, credentials, true);
+    editorialUsers.push(editor.id);
+    const originalBoards = await json(await previous.request.get(origin.origin + '/api/boards'));
+    assert.equal(originalBoards.length, 1);
+
+    const staleOwner = randomUUID(), staleBoard = randomUUID(), staleUid = randomUUID();
+    const staleIdentity = authFixture.environment.NEANDER_AUTH_TENANT_ID + '/' + staleUid;
+    const newEmail = randomUUID() + '@example.invalid';
+    if (previousWasVerified) {
+      await authFixture.auth.createUser({ uid: staleUid, email: newEmail, password, emailVerified: true });
+      await authFixture.auth.deleteUser(staleUid);
+    }
+    await db.query(`INSERT INTO "user" (id,name,email,email_verified,native_identity,created_at,updated_at)
+      VALUES ($1,'Fictional stale profile',$2,$3,$4,now(),now())`,
+    [staleOwner, newEmail, previousWasVerified, staleIdentity]);
+    editorialUsers.push(staleOwner);
+    await db.query("INSERT INTO boards (id,owner_id,name) VALUES ($1,$2,'Separate stale board')", [staleBoard, staleOwner]);
+    const native = await authFixture.auth.getUserByEmail(credentials.email);
+    const priorToken = await nativeIdToken(previous.request, origin.origin, credentials);
+    let pendingExchange;
+    await db.query('BEGIN');
+    try {
+      const identity = authFixture.environment.NEANDER_AUTH_TENANT_ID + '/' + native.uid;
+      await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,5))', [identity]);
+      pendingExchange = previous.request.post(origin.origin + '/api/auth/managed', {
+        headers, data: {idToken:priorToken}, timeout:15_000,
+      });
+      await expect.poll(async () => (await db.query(`
+        SELECT EXISTS (
+          SELECT 1 FROM pg_locks held JOIN pg_locks waiting
+            ON waiting.locktype=held.locktype AND waiting.database=held.database
+            AND waiting.classid=held.classid AND waiting.objid=held.objid AND waiting.objsubid=held.objsubid
+          WHERE held.pid=pg_backend_pid() AND held.locktype='advisory' AND held.granted AND NOT waiting.granted
+        ) AS waiting`
+      )).rows[0].waiting, {timeout:8000}).toBe(true);
+      await authFixture.auth.updateUser(native.uid, { email: newEmail, emailVerified: true });
+    } finally {
+      await db.query('ROLLBACK');
+    }
+    assert.equal((await pendingExchange).status(), 401);
+    assert.equal((await previous.request.get(origin.origin + '/api/boards')).status(), 401);
+
+    const reconnected = await nativeLogin(fresh.request, origin.origin, { ...credentials, email: newEmail });
+    assert.equal(reconnected.user.id, editor.id);
+    const currentBoards = await json(await fresh.request.get(origin.origin + '/api/boards'));
+    assert.deepEqual(currentBoards.map(board => board.id), originalBoards.map(board => board.id));
+    assert.equal((await fresh.request.get(origin.origin + '/api/boards/' + staleBoard)).status(), 404);
+    const { rows: [retired] } = await db.query(`SELECT u.email,u.native_identity,b.owner_id FROM "user" u
+      JOIN boards b ON b.owner_id=u.id WHERE u.id=$1 AND b.id=$2`, [staleOwner, staleBoard]);
+    assert.match(retired.email, /^retired:/);
+    assert.equal(retired.native_identity, staleIdentity);
+    assert.equal(retired.owner_id, staleOwner);
+    assert.equal((await previous.request.get(origin.origin + '/api/boards')).status(), 401);
+  } finally {
+    await Promise.all([previous.close(), fresh.close()]);
+  }
+}
+async function verifyLegacyOwnerReconnect() {
+  for (const claimantSignsIn of [false, true]) {
+    const owner = await browser.newContext(), next = await browser.newContext(), claimant = await browser.newContext();
+    try {
+      const prior = { name: 'Prior fictional owner', email: randomUUID() + '@example.invalid', password };
+      const {user: original} = await nativeLogin(owner.request,origin.origin,prior,true);
+      editorialUsers.push(original.id);
+      const [board] = await json(await owner.request.get(origin.origin + '/api/boards'));
+      assert.ok(board);
+      await db.query('UPDATE "user" SET email_verified=false WHERE id=$1',[original.id]);
+      const native = await authFixture.auth.getUserByEmail(prior.email);
+      const newEmail = randomUUID() + '@example.invalid';
+      await authFixture.auth.updateUser(native.uid,{email:newEmail,emailVerified:true});
+
+      if (claimantSignsIn) {
+        const {user: other} = await nativeLogin(claimant.request,origin.origin,prior,true);
+        editorialUsers.push(other.id);
+        assert.notEqual(other.id,original.id);
+        assert.equal((await claimant.request.get(origin.origin + '/api/boards/' + board.id)).status(),404);
+        const {rows:[legacy]} = await db.query('SELECT email,native_identity FROM "user" WHERE id=$1',[original.id]);
+        assert.match(legacy.email,/^retired:/);
+        assert.equal(legacy.native_identity, authFixture.environment.NEANDER_AUTH_TENANT_ID + '/' + native.uid);
+      }
+
+      const {user: restored} = await nativeLogin(next.request,origin.origin,{...prior,email:newEmail});
+      assert.equal(restored.id,original.id);
+      assert.equal((await next.request.get(origin.origin + '/api/boards/' + board.id)).status(),200);
+      assert.equal((await owner.request.get(origin.origin + '/api/boards')).status(),401);
+    } finally {
+      await Promise.all([owner.close(),next.close(),claimant.close()]);
+    }
+  }
 }
 try {
   authFixture = await startAuthEmulator();
@@ -114,6 +209,9 @@ try {
   await verifyPagedBoard(context, origin.origin, db);
   await verifyListOrder(context, origin.origin);
   await verifyEditorialExperience(browser, context, origin.origin, { createdUsers: editorialUsers });
+  await verifyRetiredBinding();
+  await verifyRetiredBinding(true);
+  await verifyLegacyOwnerReconnect();
   const cards = await json(await context.request.get(`${origin.origin}/api/lists/${ideas.id}/cards`));
   const card = cards[0];
   // Real pointer drag through dnd-kit, with persisted state as the postcondition.

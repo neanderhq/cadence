@@ -84,7 +84,12 @@ Open **http://127.0.0.1:3000**.
 The development command starts a disposable Auth tenant. When it stops, its
 credentials expire. Use fresh fictional identities in each development session.
 
-Create a fictional account. The account starts with a private sample board.
+Create a fictional account. The development terminal prints the path to the
+local Auth emulator log. While the launcher is running, open that log and
+follow the email verification link for the fictional address you just entered.
+Return to Cadence and sign in to open your private sample board. Keep the
+emulator log local because it contains account action links.
+
 Name the workspace to organize it and the boards you create. A reviewer signs in
 to get their reviewer ID. The board owner grants that ID access and shares the
 board link with them.
