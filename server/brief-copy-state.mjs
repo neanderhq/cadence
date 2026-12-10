@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 
 export const clearedCopyRequestId = "00000000-0000-0000-0000-000000000000";
+export const expiredCopyRequestState = "";
 export const copyMaintenanceBatchSize = 64;
 
 export function copyRequestFingerprint(boardId, requestId, sourceId, destinationId, title) {

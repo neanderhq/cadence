@@ -116,13 +116,15 @@ export async function copyBoardCard(userId: string, sourceId: string, destinatio
     const requestKey = and(eq(briefCopies.boardId, source.boardId), eq(briefCopies.requestId, requestId));
     const fingerprint = copyRequestFingerprint(source.boardId, requestId, sourceId, destinationId, title);
     const now = Date.now();
-    const [stored] = await transaction.select().from(briefCopies).where(requestKey);
+    const [previous] = await transaction.select().from(briefCopies).where(requestKey);
     // An older instance can still write legacy rows during a rolling deployment.
-    const legacy = stored && stored.sourceId !== clearedCopyRequestId;
-    const [expiresAt, storedFingerprint] = stored?.requestState.split("|", 2) ?? [];
-    const previous = stored && (legacy || expiresAt > new Date(now).toISOString()) ? stored : undefined;
+    const legacy = previous && previous.sourceId !== clearedCopyRequestId;
+    const [expiresAt, storedFingerprint] = previous?.requestState.split("|", 2) ?? [];
     let copy: typeof cards.$inferSelect | undefined;
     if (previous) {
+      if (!legacy && (!expiresAt || expiresAt <= new Date(now).toISOString())) {
+        throw new ApiError(409, "This copy request has expired. Cancel and start a new copy.");
+      }
       const previousFingerprint = legacy
         ? copyRequestFingerprint(source.boardId, requestId, previous.sourceId, previous.destinationId, previous.requestState)
         : storedFingerprint;
@@ -135,7 +137,6 @@ export async function copyBoardCard(userId: string, sourceId: string, destinatio
       }
       if (!copy) throw new ApiError(409, "The earlier copy is no longer active. Check this board before starting again.");
     } else {
-      if (stored) await transaction.delete(briefCopies).where(requestKey);
       const [destination] = await transaction.select({ id: lists.id }).from(lists)
         .where(and(eq(lists.id, destinationId), eq(lists.boardId, source.boardId))).for("key share");
       if (!destination) throw new ApiError(404, "Choose a list on this board.");

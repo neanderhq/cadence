@@ -1,5 +1,5 @@
 import { and, eq, ne, sql, type SQL } from "drizzle-orm";
-import { clearedCopyRequestId, copyMaintenanceBatchSize, copyRequestFingerprint, copyRequestState } from "./brief-copy-state.mjs";
+import { clearedCopyRequestId, copyMaintenanceBatchSize, copyRequestFingerprint, copyRequestState, expiredCopyRequestState } from "./brief-copy-state.mjs";
 import { getDb } from "./db";
 import { briefCopies } from "./schema";
 
@@ -35,11 +35,12 @@ export function maintainCopyRequests() {
     await scrubLegacyCopyRequests(transaction, now);
     const expired = transaction.select({ boardId: briefCopies.boardId, requestId: briefCopies.requestId }).from(briefCopies)
       .where(and(eq(briefCopies.sourceId, clearedCopyRequestId),
+        ne(briefCopies.requestState, expiredCopyRequestState),
         sql`split_part(${briefCopies.requestState}, '|', 1) COLLATE "C" <= ${new Date(now).toISOString()}`))
       .orderBy(briefCopies.boardId, briefCopies.requestId).limit(copyMaintenanceBatchSize)
       .for("update", { skipLocked: true });
-    await transaction.execute(sql`DELETE FROM ${briefCopies}
-      WHERE (${briefCopies.boardId}, ${briefCopies.requestId}) IN (${expired})`);
+    await transaction.update(briefCopies).set({ requestState: expiredCopyRequestState, copyId: null })
+      .where(sql`(${briefCopies.boardId}, ${briefCopies.requestId}) IN (${expired})`);
   }).then(() => { nextMaintenance = Date.now() + 60_000; })
     .finally(() => { maintenance = undefined; });
   return maintenance;

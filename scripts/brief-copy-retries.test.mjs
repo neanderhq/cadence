@@ -10,7 +10,7 @@ import { promisify } from 'node:util';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import EmbeddedPostgres from 'embedded-postgres';
 import { require as requireTsx } from 'tsx/cjs/api';
-import { clearedCopyRequestId } from '../server/brief-copy-state.mjs';
+import { clearedCopyRequestId, expiredCopyRequestState } from '../server/brief-copy-state.mjs';
 
 const exec = promisify(execFile);
 
@@ -178,15 +178,19 @@ test('copy maintenance preserves retries without delaying authenticated reads', 
     const { rows: [legacyRemaining] } = await client.query('SELECT count(*)::int AS count FROM brief_copies WHERE source_id<>$1',
       [clearedCopyRequestId]);
     assert.equal(legacyRemaining.count, 0);
-    now += 60_001;
-    const expired = randomUUID();
-    await client.query(`
-      INSERT INTO brief_copies (board_id, request_id, source_id, destination_id, title) VALUES ($1, $2, $3, $3, $4)
-    `, [board.id, expired, clearedCopyRequestId, new Date(now).toISOString() + '|' + '0'.repeat(64)]);
-    assert.equal((await replay(deletedLegacy[0])).status, 409);
-    const { rows: liveRequests } = await client.query('SELECT request_id FROM brief_copies WHERE request_id=ANY($1::uuid[])',
-      [[expired, deletedLegacy[0].requestId]]);
-    assert.deepEqual(liveRequests, [{ request_id: deletedLegacy[0].requestId }]);
+    now += 86_400_001;
+    const cardCount = async () => (await client.query('SELECT count(*)::int AS count FROM cards WHERE list_id=$1', [list.id])).rows[0].count;
+    const beforeExpiryRetry = await cardCount();
+    const expired = { requestId: current.id, title: current.title, listId: list.id };
+    assert.equal((await replay(expired)).status, 409);
+    for (let batch = 0; batch < 3; batch++) {
+      now += 60_001;
+      await maintainCopyRequests();
+    }
+    const { rows: [marker] } = await client.query('SELECT source_id, destination_id, title, copy_id FROM brief_copies WHERE board_id=$1 AND request_id=$2', [board.id, expired.requestId]);
+    assert.deepEqual(marker, { source_id: clearedCopyRequestId, destination_id: clearedCopyRequestId, title: expiredCopyRequestState, copy_id: null });
+    assert.equal((await replay(expired)).status, 409);
+    assert.equal(await cardCount(), beforeExpiryRetry);
   } finally {
     if (previousUrl === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = previousUrl;
