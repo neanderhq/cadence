@@ -178,17 +178,32 @@ test('copy maintenance preserves retries without delaying authenticated reads', 
     const { rows: [legacyRemaining] } = await client.query('SELECT count(*)::int AS count FROM brief_copies WHERE source_id<>$1',
       [clearedCopyRequestId]);
     assert.equal(legacyRemaining.count, 0);
-    now += 86_400_001;
+    const expired = { requestId: randomUUID(), title: 'Active copy across expiry', listId: list.id };
+    const createdResponse = await replay(expired);
+    assert.equal(createdResponse.status, 201);
+    const activeCopy = (await createdResponse.json()).card;
     const cardCount = async () => (await client.query('SELECT count(*)::int AS count FROM cards WHERE list_id=$1', [list.id])).rows[0].count;
+    const getMarker = async () => (await client.query('SELECT source_id, destination_id, title, copy_id FROM brief_copies WHERE board_id=$1 AND request_id=$2', [board.id, expired.requestId])).rows[0];
     const beforeExpiryRetry = await cardCount();
-    const expired = { requestId: current.id, title: current.title, listId: list.id };
-    assert.equal((await replay(expired)).status, 409);
+    const activeMarker = await getMarker();
+    assert.equal(activeMarker.copy_id, activeCopy.id);
+    assert.match(activeMarker.title, /\|[0-9a-f]{64}$/);
+    const expiry = Date.parse(activeMarker.title.split('|')[0]);
+    now = expiry - 1;
+    const beforeExpiry = await replay(expired);
+    assert.equal(beforeExpiry.status, 200);
+    assert.equal((await beforeExpiry.json()).card.id, activeCopy.id);
+    // This request is inside the preceding maintenance run's cooldown.
+    now = expiry + 1;
+    const afterExpiry = await replay(expired);
+    assert.equal(afterExpiry.status, 409);
+    assert.match((await afterExpiry.json()).error, /copy request has expired/i);
+    assert.deepEqual(await getMarker(), activeMarker);
     for (let batch = 0; batch < 3; batch++) {
       now += 60_001;
       await maintainCopyRequests();
     }
-    const { rows: [marker] } = await client.query('SELECT source_id, destination_id, title, copy_id FROM brief_copies WHERE board_id=$1 AND request_id=$2', [board.id, expired.requestId]);
-    assert.deepEqual(marker, { source_id: clearedCopyRequestId, destination_id: clearedCopyRequestId, title: expiredCopyRequestState, copy_id: null });
+    assert.deepEqual(await getMarker(), { source_id: clearedCopyRequestId, destination_id: clearedCopyRequestId, title: expiredCopyRequestState, copy_id: null });
     assert.equal((await replay(expired)).status, 409);
     assert.equal(await cardCount(), beforeExpiryRetry);
   } finally {
