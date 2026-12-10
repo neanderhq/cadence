@@ -16,10 +16,10 @@ export async function verifyPagedBoard(context, origin, db) {
     const later = await post(boardApi + "/lists", { name: "Later work" });
     await db.query(`
       INSERT INTO cards (list_id, title, position)
-      SELECT $1,'Fixture card ' || position,position FROM generate_series(1,105) position
+      SELECT $1,'Fixture card ' || position,position FROM generate_series(0,104) position
     `, [primary.id]);
     const due = new Date().toISOString().slice(0, 7) + "-15T12:00:00.000Z";
-    await db.query("INSERT INTO cards (list_id,title,position,due_date) VALUES ($1,$2,106,$3)", [later.id, "Hidden deadline", due]);
+    await db.query("INSERT INTO cards (list_id,title,position,due_date) VALUES ($1,$2,105,$3)", [later.id, "Hidden deadline", due]);
     await page.goto(origin + "/boards/" + board.id);
     await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
     await expect(page.locator(".task-card-open").filter({ hasText: "Hidden deadline" })).toHaveCount(0);
