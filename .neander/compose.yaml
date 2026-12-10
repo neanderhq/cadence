@@ -31,6 +31,10 @@ x-neander:
       source: provisioned
       provider: Neander
       binding: public_origin
+    - service: web
+      name: CADENCE_COPY_RETRY_COMPATIBILITY
+      required: false
+      source: user
   probes:
     - path: /api/health
       success_status_range: 2xx

@@ -1,5 +1,5 @@
 import { and, eq, ne, sql, type SQL } from "drizzle-orm";
-import { clearedCopyRequestId, copyMaintenanceBatchSize, copyRequestFingerprint, copyRequestState, expiredCopyRequestState } from "./brief-copy-state.mjs";
+import { clearedCopyRequestId, copyMaintenanceBatchSize, copyRequestFingerprint, copyRequestState, expiredCopyRequestState, usesLegacyCopyRetryFormat } from "./brief-copy-state.mjs";
 import { getDb } from "./db";
 import { briefCopies } from "./schema";
 
@@ -7,6 +7,7 @@ type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]
 
 // Legacy rows have no creation time, so their 24-hour window starts at conversion.
 export async function scrubLegacyCopyRequests(transaction: Transaction, now: number, scope?: SQL) {
+  if (usesLegacyCopyRetryFormat()) return;
   const query = transaction.select().from(briefCopies)
     .where(and(ne(briefCopies.sourceId, clearedCopyRequestId), scope))
     .orderBy(briefCopies.boardId, briefCopies.requestId).$dynamic();
@@ -27,6 +28,7 @@ let maintenance: Promise<void> | undefined;
 let nextMaintenance = 0;
 
 export function maintainCopyRequests() {
+  if (usesLegacyCopyRetryFormat()) return;
   if (maintenance) return maintenance;
   if (Date.now() < nextMaintenance) return;
 

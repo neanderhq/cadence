@@ -118,12 +118,16 @@ publishing tools or cloud credentials. Full template image/database verification
 and library publication are run manually by Neander maintainers in private CI.
 Merging a contribution does not automatically update the template library.
 
-After upgrading an existing database and retiring every app revision that writes
-the old brief-copy format, run `node .neander/scrub-copy-retries.mjs` with the
-same managed database connection as the app. It converts old records in
-committed batches and can resume after interruption. Older revisions cannot
-replay the converted records, so use a revision that understands the current
-format if you roll back after this step.
+For an existing installation with an older Cadence revision serving requests,
+start the upgraded revision with `CADENCE_COPY_RETRY_COMPATIBILITY=legacy`.
+Both revisions can replay a copy committed during this transition. Retire
+the older revision and confirm that any rollback target can read the current
+copy retry format. Then clear the setting to start writing compact retry records.
+
+With the current format enabled, run `node .neander/scrub-copy-retries.mjs` using
+the same managed database connection as the app. This converts old records in
+committed batches and can resume after interruption. Fresh installations write
+compact retry records from their first request.
 
 ## Repository layout
 

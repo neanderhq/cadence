@@ -1,5 +1,9 @@
 import { createHmac } from "node:crypto";
 
+export function usesLegacyCopyRetryFormat() {
+  return process.env.CADENCE_COPY_RETRY_COMPATIBILITY === "legacy";
+}
+
 export const clearedCopyRequestId = "00000000-0000-0000-0000-000000000000";
 export const expiredCopyRequestState = "";
 export const copyMaintenanceBatchSize = 64;

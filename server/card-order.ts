@@ -1,7 +1,7 @@
 import { and, asc, eq, or, sql } from "drizzle-orm";
 import { ApiError } from "./api";
 import { maintainCopyRequests, scrubLegacyCopyRequests } from "./brief-copy-retries";
-import { clearedCopyRequestId, copyRequestFingerprint, copyRequestState } from "./brief-copy-state.mjs";
+import { clearedCopyRequestId, copyRequestFingerprint, copyRequestState, usesLegacyCopyRetryFormat } from "./brief-copy-state.mjs";
 import { getDb } from "./db";
 import { boards, briefCopies, cardLabels, cards, checklistItems, comments, labels, lists } from "./schema";
 
@@ -160,9 +160,11 @@ export async function copyBoardCard(userId: string, sourceId: string, destinatio
         await transaction.insert(checklistItems).values(sourceItems.map(({ text }, position) => ({ cardId: created.id, text, position })));
       }
       await persistOrder(transaction, destinationId, [...order.active, created.id, ...order.archived]);
+      const retryState = usesLegacyCopyRetryFormat()
+        ? { sourceId, destinationId, requestState: title }
+        : { sourceId: clearedCopyRequestId, destinationId: clearedCopyRequestId, requestState: copyRequestState(fingerprint, now) };
       await transaction.insert(briefCopies).values({
-        boardId: source.boardId, requestId, sourceId: clearedCopyRequestId, destinationId: clearedCopyRequestId,
-        requestState: copyRequestState(fingerprint, now), copyId: created.id,
+        boardId: source.boardId, requestId, ...retryState, copyId: created.id,
       });
       copy = created;
     }

@@ -173,13 +173,35 @@ test('copy maintenance preserves retries without delaying authenticated reads', 
       assert.equal((await replay(entry)).status, 409);
     }
 
-    for (const expected of [130, 0]) {
+    const transition = { requestId: randomUUID(), title: 'Copy made during rolling upgrade', listId: list.id };
+    const compatibility = process.env.CADENCE_COPY_RETRY_COMPATIBILITY;
+    let transitionId;
+    try {
+      process.env.CADENCE_COPY_RETRY_COMPATIBILITY = 'legacy';
+      const response = await replay(transition);
+      assert.equal(response.status, 201);
+      transitionId = (await response.json()).card.id;
+      const { rows: [legacyRecord] } = await client.query(
+        'SELECT source_id, destination_id, title, copy_id FROM brief_copies WHERE request_id=$1', [transition.requestId]);
+      assert.deepEqual(legacyRecord, {
+        source_id: source.id, destination_id: list.id, title: transition.title, copy_id: transitionId,
+      });
+      await assert.rejects(exec(process.execPath, ['.neander/scrub-copy-retries.mjs']), /Retire legacy application revisions/);
+    } finally {
+      if (compatibility === undefined) delete process.env.CADENCE_COPY_RETRY_COMPATIBILITY;
+      else process.env.CADENCE_COPY_RETRY_COMPATIBILITY = compatibility;
+    }
+
+    for (const expected of [131, 0]) {
       const { stdout } = await exec(process.execPath, ['.neander/scrub-copy-retries.mjs']);
       assert.match(stdout, new RegExp(`Converted ${expected} legacy Cadence copy retries`));
     }
     const { rows: [legacyRemaining] } = await client.query('SELECT count(*)::int AS count FROM brief_copies WHERE source_id<>$1',
       [clearedCopyRequestId]);
     assert.equal(legacyRemaining.count, 0);
+    const transitioned = await replay(transition);
+    assert.equal(transitioned.status, 200);
+    assert.equal((await transitioned.json()).card.id, transitionId);
     const expired = { requestId: randomUUID(), title: 'Active copy across expiry', listId: list.id };
     const createdResponse = await replay(expired);
     assert.equal(createdResponse.status, 201);

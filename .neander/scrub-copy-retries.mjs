@@ -1,7 +1,8 @@
 import { Client } from "pg";
-import { clearedCopyRequestId, copyMaintenanceBatchSize, copyRequestFingerprint, copyRequestState } from "../server/brief-copy-state.mjs";
+import { clearedCopyRequestId, copyMaintenanceBatchSize, copyRequestFingerprint, copyRequestState, usesLegacyCopyRetryFormat } from "../server/brief-copy-state.mjs";
 
 if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required");
+if (usesLegacyCopyRetryFormat()) throw new Error("Retire legacy application revisions before converting copy retries.");
 const client = new Client({
   connectionString: process.env.DATABASE_URL,
   connectionTimeoutMillis: 10_000,
