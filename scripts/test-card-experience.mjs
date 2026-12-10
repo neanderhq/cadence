@@ -435,13 +435,15 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
         await page.unroute(checklistPattern);
       }
 
-      const {rows:[labelTwo]}=await db.query("SELECT id FROM labels WHERE board_id=$1 AND name='Label 2'",[labelBoard.id]);
+      const {rows:[labelOne,labelTwo]}=await db.query("SELECT id FROM labels WHERE board_id=$1 AND name IN ('Label 1','Label 2') ORDER BY name",[labelBoard.id]);
+      await db.query(`INSERT INTO card_labels(card_id,label_id)
+        SELECT id,$2 FROM cards WHERE list_id=$1 AND title='Calendar label card'`,[list.id,labelOne.id]);
       const searchPattern='**'+labelBoardApi+'/card-page';
       const heldFirst=Promise.withResolvers(),receivedFirst=Promise.withResolvers(),continuedFirst=Promise.withResolvers();
       let interceptedFirst=false;
       await page.route(searchPattern,async route=>{
-        const {labelIds}=route.request().postDataJSON();
-        if(labelIds?.length===1&&!labelIds.includes(labelTwo.id)){
+        const {labelIds,due}=route.request().postDataJSON();
+        if(!interceptedFirst&&!due&&labelIds?.length===1&&labelIds.includes(labelOne.id)){
           interceptedFirst=true;
           receivedFirst.resolve();
           await heldFirst.promise;
@@ -454,18 +456,44 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
         await page.getByRole('button',{name:/All labels/}).click();
         await page.getByRole('menuitemcheckbox',{name:'Label 1',exact:true}).click();
         await receivedFirst.promise;
+        await page.keyboard.press('Escape');
+        const dueSearch=page.waitForResponse(response=>response.url().endsWith(labelBoardApi+'/card-page')
+          &&response.request().postDataJSON().due==='week');
+        await page.getByRole('combobox',{name:'Due date'}).click();
+        await page.getByRole('option',{name:'Due this week'}).click();
+        const dueResponse=await dueSearch;
+        assert.equal(dueResponse.status(),200);
+        assert.deepEqual(dueResponse.request().postDataJSON().labelIds,[labelOne.id]);
+        await expect(searchedCard).toBeVisible();
+        await page.getByRole('button',{name:/1 selected/}).click();
         const secondSearch=page.waitForResponse(response=>response.url().endsWith(labelBoardApi+'/card-page')
           &&response.request().postDataJSON().labelIds?.includes(labelTwo.id));
         await page.getByRole('menuitemcheckbox',{name:'Label 2',exact:true}).click();
         const response=await secondSearch;
         assert.equal(response.status(),200);
         assert.equal(response.request().postDataJSON().labelIds.length,2);
+        assert.equal(response.request().postDataJSON().due,'week');
         await page.keyboard.press('Escape');
         await expect(page.getByRole('button',{name:/2 selected/})).toBeVisible();
       } finally {
         heldFirst.resolve();
         if(interceptedFirst)await continuedFirst.promise;
         await page.unroute(searchPattern);
+      }
+      for(const alternate of ['Calendar','Archive']){
+        if(alternate==='Calendar')await page.getByRole('tab',{name:'Calendar',exact:true}).click();
+        else await page.getByRole('button',{name:/^Archive(?: \(\d+\))?$/}).click();
+        await expect.poll(()=>new URL(page.url()).searchParams.get('view')).toBe(alternate.toLowerCase());
+        const restored=page.waitForResponse(response=>response.url().endsWith(labelBoardApi+'/card-page')
+          &&response.request().postDataJSON().query==='Calendar label card');
+        await page.getByRole(alternate==='Calendar'?'tab':'button',{name:alternate==='Calendar'?'Board':'Back to board',exact:true}).click();
+        const response=await restored;
+        assert.equal(response.status(),200);
+        assert.equal(response.request().postDataJSON().due,'week');
+        assert.deepEqual(response.request().postDataJSON().labelIds,[labelOne.id,labelTwo.id]);
+        await expect(searchedCard).toBeVisible();
+        await expect(search).toHaveValue('Calendar label card');
+        assert.equal(new URL(page.url()).searchParams.has('query'),false);
       }
       await db.query("DELETE FROM labels WHERE board_id=$1 AND name='Shows under current search'",[labelBoard.id]);
       await page.goto(origin+'/boards/'+labelBoard.id);

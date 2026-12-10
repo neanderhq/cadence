@@ -21,7 +21,7 @@ import { LockKeyhole, ArrowLeft, ArrowRight, CalendarDays, Check, CheckSquare, C
 import { DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useDroppable, useSensor, useSensors, type DragEndEvent, type DragOverEvent, type KeyboardCoordinateGetter, type UniqueIdentifier } from "@dnd-kit/core";
 import { SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useEffect, useId, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { useContext, useEffect, useEffectEvent, useId, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { boardCollision, cardInsertion, isInteractiveTarget, type CardInsertion, type CardMoveAnchor } from "@/lib/board-drag";
 import { SignOutButton } from "../sign-out-button";
 import { apiRequest } from "./client-api";
@@ -31,6 +31,7 @@ import { labelSelectionLimit } from "../../lib/board-filters";
 import type { BoardPageData, CardPageFilter } from "../../server/board-card-page";
 import { CardDetail, type BriefCopyResult } from "./card-detail";
 import { ReviewerAccessPanel } from "./reviewer-access-panel";
+import { BoardSearchMemoryContext, type BoardSearchCriteria } from "./board-search-memory";
 
 export type BoardCardView = {
   id: string;
@@ -192,6 +193,8 @@ export function BoardClient({
   const archiveView = view === "archive";
   const [searchedPage, setSearchedPage] = useState<Pick<BoardPageData, "pagination" | "labelPagination" | "labels"> | null>(null);
   const searchRequest = useRef(0);
+  const pendingSearch = useRef<BoardSearchCriteria | null>(null);
+  const savedSearch = useContext(BoardSearchMemoryContext);
   const pagination = searchedPage?.pagination ?? initialPagination;
   const labelPagination = searchedPage?.labelPagination ?? initialLabelPagination;
   const paged = (pagination?.pageCount ?? 1) > 1;
@@ -239,7 +242,8 @@ export function BoardClient({
     return true;
   }
 
-  function loadSearchedPage(criteria: CardPageFilter & { page?: number; labelPage?: number }) {
+  function loadSearchedPage(criteria: BoardSearchCriteria) {
+    pendingSearch.current = criteria;
     const sequence = ++searchRequest.current;
     startPageLoad(async () => {
       try {
@@ -248,6 +252,7 @@ export function BoardClient({
           body: JSON.stringify({ ...criteria, query: criteria.query || undefined }),
         });
         if (sequence !== searchRequest.current) return;
+        pendingSearch.current = null;
         setColumns(result.columns);
         setArchivedCards(result.archivedCards);
         setSearchedPage({ pagination: result.pagination, labelPagination: result.labelPagination, labels: result.labels });
@@ -257,6 +262,7 @@ export function BoardClient({
         setError("");
       } catch (requestError) {
         if (sequence === searchRequest.current) {
+          pendingSearch.current = null;
           pendingLabelIds.current = pagination?.labelIds ?? [];
           setSelectedLabelIds(pendingLabelIds.current);
           setError(requestError instanceof Error ? requestError.message : "We couldn’t load those cards.");
@@ -265,15 +271,24 @@ export function BoardClient({
     });
   }
 
+  const restoreBoardSearch = useEffectEvent(() => {
+    if (!savedSearch?.current || initialView !== "board") return;
+    const criteria = savedSearch.current;
+    savedSearch.current = null;
+    setSearchText(criteria.query ?? "");
+    loadSearchedPage(criteria);
+  });
+  useEffect(() => { restoreBoardSearch(); }, [initialView]);
+
   function navigateBoard(mode: BoardMode, criteria: Omit<CardPageFilter, "due"> & {
     due?: CardPageFilter["due"] | ""; labelPage?: number; page?: number;
   } = {}) {
     const search = new URLSearchParams();
     if (mode !== "board") search.set("view", mode);
     if (mode === "board") {
-      const query = criteria.query ?? pagination?.query;
-      const labelIds = criteria.labelIds ?? pagination?.labelIds;
-      const due = criteria.due ?? pagination?.due;
+      const query = criteria.query ?? pendingSearch.current?.query ?? pagination?.query;
+      const labelIds = criteria.labelIds ?? pendingLabelIds.current;
+      const due = criteria.due ?? (pendingSearch.current ? pendingSearch.current.due : pagination?.due);
       if (query || searchedPage) {
         loadSearchedPage({
           query, labelIds, due: due || undefined,
@@ -295,9 +310,18 @@ export function BoardClient({
   }
 
   function selectView(mode: BoardMode) {
-    if (mode===initialView) setView(mode);
-    if (pageBacked) navigateBoard(mode, mode === "board" ? { query: pagination?.query } : {});
-    else setView(mode);
+    if (mode === initialView) setView(mode);
+    if (pageBacked || initialView !== "board") {
+      if (savedSearch && view === "board" && mode !== "board") {
+        const criteria = pendingSearch.current ?? {
+          query: pagination?.query, labelIds: pendingLabelIds.current, due: pagination?.due,
+          page: pagination?.page, labelPage: labelPagination?.page,
+        };
+        if (criteria.query || criteria.labelIds?.length || criteria.due ||
+            (criteria.page ?? 1) > 1 || (criteria.labelPage ?? 1) > 1) savedSearch.current = criteria;
+      }
+      navigateBoard(mode);
+    } else setView(mode);
   }
 
   function refreshPage() {
