@@ -21,10 +21,12 @@ function admitExchange() {
   return true;
 }
 
-function isCanonicalJwt(token: string) {
-  const segments = token.split(".");
-  return segments.length === 3 && segments.every(segment => segment.length > 0 &&
-    Buffer.from(segment, "base64url").toString("base64url") === segment);
+function jwtSignedContent(token: string) {
+  const [header, payload, signature, ...extra] = token.split(".");
+  const canonical = (segment: string) => Buffer.from(segment, "base64url").toString("base64url") === segment;
+  if (!header || !payload || signature === undefined || extra.length ||
+      ![header, payload, signature].every(canonical)) return undefined;
+  return `${header}.${payload}`;
 }
 
 function responseCookie(response: NextResponse, value: string, maxAge: number) {
@@ -46,10 +48,11 @@ export async function POST(request: Request) {
   if (!admitExchange()) return Response.json({ error: "Too many sign-in requests. Try again shortly." }, { status: 429 });
   try {
     const input = await readJson(request);
-    if (typeof input.idToken !== "string" || input.idToken.length > 20000 || !isCanonicalJwt(input.idToken)) {
-      throw new ApiError(400, "Sign in again.");
-    }
-    const native = await tenantAuth().verifyIdToken(input.idToken, true);
+    const idToken = input.idToken;
+    if (typeof idToken !== "string" || idToken.length > 20000) throw new ApiError(400, "Sign in again.");
+    const signedContent = jwtSignedContent(idToken);
+    if (!signedContent) throw new ApiError(400, "Sign in again.");
+    const native = await tenantAuth().verifyIdToken(idToken, true);
     const authenticatedAt = new Date(native.auth_time * 1000);
     if (!native.email || Date.now() - authenticatedAt.getTime() >= exchangeWindowMs) throw new ApiError(401, "Sign in again.");
     const email = native.email.trim().toLowerCase();
@@ -57,7 +60,7 @@ export async function POST(request: Request) {
     if (name.length > 120) throw new ApiError(400, "Name must be 120 characters or fewer.");
     const nativeIdentity = authConfiguration().tenantId + "/" + native.uid;
     const issuanceKey = issuancePrefix + nativeIdentity;
-    const exchangeId = issuancePrefix + sessionId(input.idToken);
+    const exchangeId = issuancePrefix + sessionId(signedContent);
     const cookie = randomBytes(32).toString("base64url");
     const token = sessionId(cookie);
     const profile = await getDb().transaction(async (transaction) => {
