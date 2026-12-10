@@ -327,8 +327,21 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await expect(page.getByRole("navigation",{name:"Card pages"})).toHaveCount(0);
     await expect(drawer).toHaveAccessibleName("Last calendar card");
     await expect(drawer.locator('input[aria-label="Due date"]')).toHaveValue(nextCalendarDate);
+    const undated = await post(`/api/lists/${later.id}/cards`, { title:"Undated calendar destination" });
+    const moveFromCalendar = drawer.getByRole("region",{name:"Move to",exact:true});
+    await moveFromCalendar.getByRole("combobox",{name:"List",exact:true}).click();
+    await page.getByRole("option",{name:"Later work",exact:true}).click();
+    await expect(moveFromCalendar.getByRole("combobox",{name:"Position",exact:true})).toHaveText("1");
+    const [calendarMove] = await Promise.all([
+      page.waitForResponse(response=>response.url().endsWith(`/api/cards/${lastCalendarCard.id}/move`)),
+      moveFromCalendar.getByRole("button",{name:"Move card",exact:true}).click(),
+    ]);
+    assert.equal(calendarMove.status(),200);
+    const {rows:calendarOrder}=await db.query("SELECT id FROM cards WHERE list_id=$1 AND NOT archived ORDER BY position,id",[later.id]);
+    assert.equal(calendarOrder[0].id,lastCalendarCard.id);
+    assert.ok(calendarOrder.some(card=>card.id===undated.id));
     await drawer.getByRole("button",{name:"Close card details"}).click();
-    await db.query("DELETE FROM cards WHERE id=ANY($1::uuid[])",[calendarCards.map(card=>card.id)]);
+    await db.query("DELETE FROM cards WHERE id=ANY($1::uuid[])",[[undated.id,...calendarCards.map(card=>card.id)]]);
 
     await page.goto(boardPath);
     await page.getByRole("button",{name:"Actions for Planning"}).click();

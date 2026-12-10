@@ -427,10 +427,10 @@ export function BoardClient({
         const shown = target?.cards.filter((card) => card.id !== cardId) ?? [];
         const before = shown[position];
         const after = shown.at(-1);
-        relative = before ? { cardId: before.id, side: "before" } : after ? { cardId: after.id, side: "after" } : "end";
+        relative = before ? { cardId: before.id, side: "before" } : after ? { cardId: after.id, side: "after" } : undefined;
       }
-      const move = !pageBacked ? { listId: destinationId, position }
-        : relative && relative !== "end" ? { listId: destinationId, placement: relative.side, anchorId: relative.cardId }
+      const move = !pageBacked || !relative ? { listId: destinationId, position }
+        : relative !== "end" ? { listId: destinationId, placement: relative.side, anchorId: relative.cardId }
         : { listId: destinationId, placement: "end" };
       await apiRequest(`/api/cards/${cardId}/move`, { method: "POST", body: JSON.stringify(move) });
       refreshPage();
