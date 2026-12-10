@@ -23,6 +23,18 @@ export function GET() {
   }
 }
 
+async function providerReleasedEmail(auth: ReturnType<typeof tenantAuth>, tenantId: string, binding: string, email: string) {
+  const prefix = tenantId + "/";
+  if (!binding.startsWith(prefix)) return false;
+  try {
+    const previous = await auth.getUser(binding.slice(prefix.length));
+    return Boolean(previous.email && previous.email.trim().toLowerCase() !== email);
+  } catch (error) {
+    if ((error as { code?: string }).code === "auth/user-not-found") return false;
+    throw error;
+  }
+}
+
 export async function POST(request: Request) {
   if (!isAllowedOrigin(request)) return Response.json({ error: "Request origin rejected." }, { status: 403 });
   try {
@@ -42,7 +54,8 @@ export async function POST(request: Request) {
     const name = (typeof input.name === "string" ? input.name.trim() : "")
       || (displayName && displayName.length <= 120 ? displayName : email.split("@")[0]);
     if (name.length > 120) throw new ApiError(400, "Name must be 120 characters or fewer.");
-    const nativeIdentity = authConfiguration().tenantId + "/" + native.uid;
+    const { tenantId } = authConfiguration();
+    const nativeIdentity = tenantId + "/" + native.uid;
     const cookie = randomBytes(32).toString("base64url");
     const token = sessionId(cookie);
     const profile = await getDb().transaction(async (transaction) => {
@@ -54,17 +67,19 @@ export async function POST(request: Request) {
       if (!actor) {
         const [existing, duplicate] = await transaction.select().from(user).where(sql`lower(btrim(${user.email})) = ${email}`).limit(2);
         const claimedByAnother = existing && existing.id !== linked?.id;
-        const staleBinding = existing && !existing.emailVerified ? existing.nativeIdentity : undefined;
-        if (duplicate || (claimedByAnother && !staleBinding && (linked || existing.nativeIdentity))) {
+        const priorBinding = claimedByAnother ? existing.nativeIdentity : null;
+        const canRetire = priorBinding && (!existing.emailVerified || await providerReleasedEmail(auth, tenantId, priorBinding, email));
+        if (duplicate || (claimedByAnother && !canRetire && (linked || priorBinding))) {
           throw new ApiError(409, "This email is already associated with another Cadence identity.");
         }
-        if (claimedByAnother && staleBinding) {
+        if (canRetire) {
           // Release the address while preserving the original native identity and workspace.
-          const [released] = await transaction.update(user).set({ email: `retired:${randomUUID()}` })
-            .where(and(eq(user.id, existing.id), eq(user.nativeIdentity, staleBinding),
-              eq(user.emailVerified, false), sql`lower(btrim(${user.email})) = ${email}`))
+          const [released] = await transaction.update(user).set({ email: `retired:${randomUUID()}`, emailVerified: false })
+            .where(and(eq(user.id, existing.id), eq(user.nativeIdentity, priorBinding),
+              eq(user.emailVerified, existing.emailVerified), sql`lower(btrim(${user.email})) = ${email}`))
             .returning({ id: user.id });
-          if (released) await transaction.delete(session).where(eq(session.userId, released.id));
+          if (!released) throw new ApiError(409, "This email is already associated with another Cadence identity.");
+          await transaction.delete(session).where(eq(session.userId, released.id));
         }
         if (linked) {
           [actor] = await transaction.update(user).set({ ...(emailChanged ? { email } : {}), emailVerified: true })

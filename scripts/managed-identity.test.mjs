@@ -31,11 +31,15 @@ test('managed sign-in requires a verified address before claiming email or issui
   let tokenVerified = false;
   let verified = false;
   let liveEmail;
+  let previousOwnerEmail;
   let displayName;
   t.mock.method(auth, 'verifyIdToken', async () => ({
     uid, email, email_verified: tokenVerified, auth_time: Math.floor(Date.now() / 1000),
   }));
-  t.mock.method(auth, 'getUser', async () => ({ email: liveEmail ?? email, emailVerified: verified, displayName }));
+  t.mock.method(auth, 'getUser', async subject => ({
+    email: subject === 'other-uid' && previousOwnerEmail ? previousOwnerEmail : liveEmail ?? email,
+    emailVerified: verified, displayName,
+  }));
 
   const queries = [];
   let queryFailure;
@@ -158,6 +162,23 @@ test('managed sign-in requires a verified address before claiming email or issui
   assert.equal(blockedChange.status, 409);
   assert.equal(blockedChange.headers.get('set-cookie'), null);
   assert.equal(queries.length, 0);
+
+  previousOwnerEmail = 'previous-owner-new@example.invalid';
+  queries.push(...locks, [linkedLookup, [row('linked-owner', identity, true, 'Editor', changedEmail)]],
+    [emailLookup, [verifiedOwner]],
+    [/^update "user" set "email" = \$1/, [['verified-owner']], (params) => {
+      assert.match(params[0], /^retired:/);
+      assert.deepEqual(params.slice(-4), ['verified-owner', 'cadence-test/other-uid', true, email]);
+    }],
+    [/^delete from "session"/, [], (params) => assert.deepEqual(params, ['verified-owner'])],
+    [/^update "user" set "email" = \$1, "email_verified" = \$2/, [row('linked-owner', identity, true)]],
+    [/^delete from "session"/, [], (params) => assert.deepEqual(params, ['linked-owner'])],
+    session('linked-owner'), [/^commit$/]);
+  const movedToVacatedAddress = await exchange();
+  assert.equal(movedToVacatedAddress.status, 200);
+  assert.equal((await movedToVacatedAddress.json()).user.id, 'linked-owner');
+  assert.equal(queries.length, 0);
+  previousOwnerEmail = undefined;
 
   email = 'stale-binding@example.invalid';
   const staleProfile = row('stale-owner', 'cadence-test/stale-uid', false);
