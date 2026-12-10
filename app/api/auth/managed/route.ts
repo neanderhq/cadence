@@ -57,8 +57,15 @@ export async function POST(request: Request) {
       if (!actor) {
         const [existing, duplicate] = await transaction.select().from(user).where(sql`lower(btrim(${user.email})) = ${email}`).limit(2);
         const claimedByAnother = existing && existing.id !== linked?.id;
-        if (duplicate || (claimedByAnother && (linked || (existing.nativeIdentity && existing.emailVerified)))) {
+        const staleBinding = existing?.nativeIdentity && !existing.emailVerified;
+        if (duplicate || (claimedByAnother && !staleBinding && (linked || existing.nativeIdentity))) {
           throw new ApiError(409, "This email is already associated with another Cadence identity.");
+        }
+        if (claimedByAnother && staleBinding) {
+          // Retire only the binding. Workspace ownership and grants keep the original owner ID.
+          await transaction.update(user).set({ email: `retired:${randomUUID()}`, nativeIdentity: null })
+            .where(eq(user.id, existing.id));
+          await transaction.delete(session).where(eq(session.userId, existing.id));
         }
         if (linked) {
           [actor] = await transaction.update(user).set({ ...(emailChanged ? { email } : {}), emailVerified: true })
@@ -68,12 +75,6 @@ export async function POST(request: Request) {
           [actor] = await transaction.update(user).set({ nativeIdentity, emailVerified: true })
             .where(and(eq(user.id, existing.id), isNull(user.nativeIdentity))).returning();
         } else {
-          if (existing) {
-            // Retire the binding while keeping its workspace and grants under the old owner ID.
-            await transaction.update(user).set({ email: `retired:${randomUUID()}`, nativeIdentity: null })
-              .where(eq(user.id, existing.id));
-            await transaction.delete(session).where(eq(session.userId, existing.id));
-          }
           [actor] = await transaction.insert(user).values({
             id: randomUUID(), email, name, nativeIdentity, emailVerified: true,
           }).returning();

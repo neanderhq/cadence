@@ -59,6 +59,42 @@ async function launch(database) {
   await exec('docker', ['run', '--detach', '--name', name, '--mount', `type=bind,src=${bundle},dst=/run/secrets/neander_environment,readonly`, ...networking, ...testEnvironment, image], { timeout: 60000 });
   await ready();
 }
+async function verifyRetiredBinding() {
+  const previous = await browser.newContext();
+  const fresh = await browser.newContext();
+  try {
+    const credentials = { name: 'Fictional editor', email: randomUUID() + '@example.invalid', password };
+    const { user: editor } = await nativeLogin(previous.request, origin.origin, credentials, true);
+    editorialUsers.push(editor.id);
+    const originalBoards = await json(await previous.request.get(origin.origin + '/api/boards'));
+    assert.equal(originalBoards.length, 1);
+
+    const staleOwner = randomUUID(), staleBoard = randomUUID();
+    const newEmail = randomUUID() + '@example.invalid';
+    await db.query(`INSERT INTO "user" (id,name,email,email_verified,native_identity,created_at,updated_at)
+      VALUES ($1,'Fictional stale profile',$2,false,$3,now(),now())`,
+    [staleOwner, newEmail, authFixture.environment.NEANDER_AUTH_TENANT_ID + '/' + randomUUID()]);
+    editorialUsers.push(staleOwner);
+    await db.query("INSERT INTO boards (id,owner_id,name) VALUES ($1,$2,'Separate stale board')", [staleBoard, staleOwner]);
+    const native = await authFixture.auth.getUserByEmail(credentials.email);
+    await authFixture.auth.updateUser(native.uid, { email: newEmail, emailVerified: true });
+    assert.equal((await previous.request.get(origin.origin + '/api/boards')).status(), 401);
+
+    const reconnected = await nativeLogin(fresh.request, origin.origin, { ...credentials, email: newEmail });
+    assert.equal(reconnected.user.id, editor.id);
+    const currentBoards = await json(await fresh.request.get(origin.origin + '/api/boards'));
+    assert.deepEqual(currentBoards.map(board => board.id), originalBoards.map(board => board.id));
+    assert.equal((await fresh.request.get(origin.origin + '/api/boards/' + staleBoard)).status(), 404);
+    const { rows: [retired] } = await db.query(`SELECT u.email,u.native_identity,b.owner_id FROM "user" u
+      JOIN boards b ON b.owner_id=u.id WHERE u.id=$1 AND b.id=$2`, [staleOwner, staleBoard]);
+    assert.match(retired.email, /^retired:/);
+    assert.equal(retired.native_identity, null);
+    assert.equal(retired.owner_id, staleOwner);
+    assert.equal((await previous.request.get(origin.origin + '/api/boards')).status(), 401);
+  } finally {
+    await Promise.all([previous.close(), fresh.close()]);
+  }
+}
 try {
   authFixture = await startAuthEmulator();
   await authFixture.auth.createUser({ uid: 'cadence-demo-fixture', email: DEMO_EMAIL, password, emailVerified: true });
@@ -113,6 +149,7 @@ try {
   await verifyCardExperience(browser, context, origin.origin, board, ideas);
   await verifyListOrder(context, origin.origin);
   await verifyEditorialExperience(browser, context, origin.origin, { createdUsers: editorialUsers });
+  await verifyRetiredBinding();
   const cards = await json(await context.request.get(`${origin.origin}/api/lists/${ideas.id}/cards`));
   const card = cards[0];
   // Real pointer drag through dnd-kit, with persisted state as the postcondition.

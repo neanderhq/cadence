@@ -155,6 +155,28 @@ test('managed sign-in requires a verified address before claiming email or issui
   assert.equal(blockedChange.headers.get('set-cookie'), null);
   assert.equal(queries.length, 0);
 
+  email = 'stale-binding@example.invalid';
+  const staleProfile = row('stale-owner', 'cadence-test/stale-uid', false);
+  queries.push(...locks, [linkedLookup, [row('linked-owner', identity, true, 'Editor', changedEmail)]],
+    [emailLookup, [staleProfile]],
+    [/^update "user" set "email" = \$1, "native_identity" = \$2/, [], (params) => {
+      assert.match(params[0], /^retired:/);
+      assert.equal(params[1], null);
+      assert.equal(params.at(-1), 'stale-owner');
+    }],
+    [/^delete from "session"/, [], (params) => assert.deepEqual(params, ['stale-owner'])],
+    [/^update "user" set "email" = \$1, "email_verified" = \$2/, [row('linked-owner', identity, true)], (params) => {
+      assert.deepEqual(params.slice(0, 2), [email, true]);
+      assert.equal(params.at(-1), 'linked-owner');
+    }],
+    [/^delete from "session"/, [], (params) => assert.deepEqual(params, ['linked-owner'])],
+    session('linked-owner'), [/^commit$/]);
+  const movedProfile = await exchange();
+  assert.equal(movedProfile.status, 200);
+  assert.deepEqual((await movedProfile.json()).user, { id: 'linked-owner', name: 'Editor' });
+  assert.equal(queries.length, 0);
+
+  email = 'claimed@example.invalid';
   uid = 'unlinked-uid';
   queries.push(...begin, [emailLookup, [verifiedOwner]], [/^rollback$/]);
   const blockedClaim = await exchange();
