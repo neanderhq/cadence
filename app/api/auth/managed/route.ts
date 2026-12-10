@@ -12,13 +12,23 @@ const exchangeWindowMs = 5 * 60 * 1000;
 const maxActiveLeases = 5;
 const maxIssuances = 8;
 const issuancePrefix = "cadence-session:";
-const maxPendingExchanges = 8;
-let pendingExchanges = 0;
+const maxPendingVerifications = 8;
+const maxPendingIssuances = 4;
+let pendingVerifications = 0;
+const pendingIssuances = new Map<string, string>();
 
-function admitExchange() {
-  if (pendingExchanges >= maxPendingExchanges) return false;
-  pendingExchanges++;
-  return true;
+function signInBusy() {
+  return new ApiError(429, "Too many sign-in requests. Try again shortly.");
+}
+
+async function verifyExchange(idToken: string) {
+  if (pendingVerifications >= maxPendingVerifications) throw signInBusy();
+  pendingVerifications++;
+  try {
+    return await tenantAuth().verifyIdToken(idToken, true);
+  } finally {
+    pendingVerifications--;
+  }
 }
 
 function jwtSignedContent(token: string) {
@@ -45,16 +55,14 @@ export function GET() {
 
 export async function POST(request: Request) {
   if (!isAllowedOrigin(request)) return Response.json({ error: "Request origin rejected." }, { status: 403 });
-  let admitted = false;
+  let issuingIdentity: string | undefined;
   try {
     const input = await readJson(request);
     const idToken = input.idToken;
     if (typeof idToken !== "string" || idToken.length > 20000) throw new ApiError(400, "Sign in again.");
     const signedContent = jwtSignedContent(idToken);
     if (!signedContent) throw new ApiError(400, "Sign in again.");
-    admitted = admitExchange();
-    if (!admitted) return Response.json({ error: "Too many sign-in requests. Try again shortly." }, { status: 429 });
-    const native = await tenantAuth().verifyIdToken(idToken, true);
+    const native = await verifyExchange(idToken);
     const authenticatedAt = new Date(native.auth_time * 1000);
     if (!native.email || Date.now() - authenticatedAt.getTime() >= exchangeWindowMs) throw new ApiError(401, "Sign in again.");
     const email = native.email.trim().toLowerCase();
@@ -63,11 +71,21 @@ export async function POST(request: Request) {
     const nativeIdentity = authConfiguration().tenantId + "/" + native.uid;
     const issuanceKey = issuancePrefix + nativeIdentity;
     const exchangeId = issuancePrefix + sessionId(signedContent);
+    if (pendingIssuances.get(nativeIdentity) === exchangeId) throw new ApiError(409, "Sign in again.");
+    if (pendingIssuances.has(nativeIdentity) || pendingIssuances.size >= maxPendingIssuances) throw signInBusy();
+    pendingIssuances.set(nativeIdentity, exchangeId);
+    issuingIdentity = nativeIdentity;
     const cookie = randomBytes(32).toString("base64url");
     const token = sessionId(cookie);
     const profile = await getDb().transaction(async (transaction) => {
-      await transaction.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${nativeIdentity}, 5))`);
-      await transaction.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${email}, 4))`);
+      const identityLock = await transaction.execute<{ locked: boolean }>(sql`
+        SELECT pg_try_advisory_xact_lock(hashtextextended(${nativeIdentity}, 5)) AS locked
+      `);
+      if (!identityLock.rows[0]?.locked) throw signInBusy();
+      const emailLock = await transaction.execute<{ locked: boolean }>(sql`
+        SELECT pg_try_advisory_xact_lock(hashtextextended(${email}, 4)) AS locked
+      `);
+      if (!emailLock.rows[0]?.locked) throw signInBusy();
       const now = new Date(Date.now());
       if (now.getTime() - authenticatedAt.getTime() >= exchangeWindowMs) throw new ApiError(401, "Sign in again.");
       // Issuance records outlive sign-out, so revoking a lease cannot restore its exchange budget.
@@ -121,7 +139,7 @@ export async function POST(request: Request) {
     console.error("Managed sign-in failed", { code });
     return Response.json({ error: invalid ? "Sign in again." : "Managed sign-in is temporarily unavailable. Try again shortly." }, { status: invalid ? 401 : 503 });
   } finally {
-    if (admitted) pendingExchanges--;
+    if (issuingIdentity !== undefined) pendingIssuances.delete(issuingIdentity);
   }
 }
 

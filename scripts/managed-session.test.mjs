@@ -6,6 +6,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import EmbeddedPostgres from 'embedded-postgres';
@@ -56,9 +57,16 @@ test('managed exchanges enforce admission and lease budgets while preserving sig
   const { getDb } = requireTsx('../server/db.ts', import.meta.url);
   pool = getDb().$client;
   const native = Object.getPrototypeOf(tenantAuth());
+  const releaseVerification = Promise.withResolvers();
+  const verificationStarted = Array.from({ length: 8 }, () => Promise.withResolvers());
   const verified = t.mock.method(native, 'verifyIdToken', async token => {
     const fixture = Buffer.from(token.split('.')[1], 'base64url').toString('utf8');
-    const uid = fixture === 'independent-account' ? fixture : 'session-fixture';
+    if (fixture.startsWith('pending-verification-')) {
+      verificationStarted[Number(fixture.at(-1))]?.resolve();
+      await releaseVerification.promise;
+      return { auth_time: Math.floor(now / 1000) };
+    }
+    const uid = fixture.startsWith('independent-account') ? fixture : 'session-fixture';
     return { uid, email: uid + '@example.invalid', auth_time: Math.floor(now / 1000) };
   });
   t.mock.method(native, 'getUser', async () => ({ disabled: false }));
@@ -84,23 +92,68 @@ test('managed exchanges enforce admission and lease budgets while preserving sig
   assert.equal(cookie(nonCanonical), undefined);
   assert.deepEqual(await counts(), { leases: 1, issuances: 1 });
 
+  const waitingVerification = verificationStarted.map((_, index) => exchange(`pending-verification-${index}`));
+  try {
+    await Promise.race([Promise.all(verificationStarted.map(started => started.promise)), Promise.all(waitingVerification)]);
+    const callsBeforeOverflow = verified.mock.callCount();
+    assert.equal((await exchange('verification-overflow')).status, 429);
+    assert.equal(verified.mock.callCount(), callsBeforeOverflow);
+  } finally {
+    releaseVerification.resolve();
+  }
+  assert.deepEqual((await Promise.all(waitingVerification)).map(response => response.status), Array(8).fill(401));
+
   now += 1;
-  const concurrent = await Promise.all(Array.from({ length: 9 }, (_, index) => exchange(`fresh-fixture-${index}`)));
-  assert.deepEqual(concurrent.map(response => response.status).sort(), [200, 200, 200, 200, 200, 200, 200, 429, 429]);
-  assert.equal(verified.mock.callCount(), 13, 'The ninth concurrent request cannot enter verification');
+  await db.query(`
+    CREATE FUNCTION hold_fixture_issuance() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF EXISTS (SELECT 1 FROM "user" WHERE id = NEW.user_id AND native_identity = 'fixture/session-fixture') THEN
+        PERFORM pg_advisory_xact_lock(3110230);
+      END IF;
+      RETURN NEW;
+    END;
+    $$;
+    CREATE TRIGGER hold_fixture_issuance BEFORE INSERT ON session
+      FOR EACH ROW EXECUTE FUNCTION hold_fixture_issuance();
+  `);
+  await db.query('BEGIN');
+  await db.query('SELECT pg_advisory_xact_lock(3110230)');
+  const pausedIssuance = exchange('fresh-fixture-0');
+  try {
+    let insertWaiting = false;
+    for (let attempt = 0; attempt < 100 && !insertWaiting; attempt++) {
+      const result = await db.query("SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = 3110230 AND NOT granted");
+      insertWaiting = result.rowCount > 0;
+      if (!insertWaiting) await delay(25);
+    }
+    assert.ok(insertWaiting, 'The first issuance is paused in PostgreSQL');
+    assert.equal((await exchange('fresh-fixture-0')).status, 409);
+    assert.deepEqual((await Promise.all(Array.from({ length: 8 }, (_, index) => exchange(`parallel-issuance-${index}`))))
+      .map(response => response.status), Array(8).fill(429));
+    assert.equal(pool.waitingCount, 0);
+    const independent = await exchange('independent-account-during-issuance');
+    assert.equal(independent.status, 200, 'An independent identity signs in while issuance is paused');
+    assert.ok(await signedIn(cookie(independent)));
+    assert.equal((await DELETE(new Request(path, { method: 'DELETE', headers: { origin, cookie: cookie(independent) } }))).status, 200);
+  } finally {
+    await db.query('ROLLBACK');
+  }
+  await db.query("DELETE FROM verification WHERE identifier = 'cadence-session:fixture/independent-account-during-issuance'");
+  const issued = [await pausedIssuance];
+  for (let index = 1; index < 7; index++) issued.push(await exchange(`fresh-fixture-${index}`));
+  assert.deepEqual(issued.map(response => response.status), Array(7).fill(200));
   assert.deepEqual(await counts(), { leases: 5, issuances: 8 });
   assert.equal(await signedIn(cookie(first)), null);
 
-  const activeIndex = (await Promise.all(concurrent.map(response => response.ok && signedIn(cookie(response))))).findIndex(Boolean);
+  const activeIndex = (await Promise.all(issued.map(response => response.ok && signedIn(cookie(response))))).findIndex(Boolean);
   assert.ok(activeIndex >= 0);
-  const active = cookie(concurrent[activeIndex]);
+  const active = cookie(issued[activeIndex]);
   const signedOut = await DELETE(new Request(path, { method: 'DELETE', headers: { origin, cookie: active } }));
   assert.equal(signedOut.status, 200);
   assert.match(signedOut.headers.get('set-cookie'), /Max-Age=0/i);
   assert.equal(await signedIn(active), null);
   assert.equal((await exchange(`fresh-fixture-${activeIndex}`)).status, 409);
   for (let index = 0; index < 7; index++) assert.equal((await exchange(`later-fixture-${index}`)).status, 429);
-  assert.equal(verified.mock.callCount(), 21, 'The saturated account cannot exceed its issuance limit');
   assert.deepEqual(await counts(), { leases: 4, issuances: 8 });
 
   const completeBodies = Promise.withResolvers();
