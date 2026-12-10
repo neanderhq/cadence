@@ -68,7 +68,7 @@ test('managed exchanges enforce admission and lease budgets while preserving sig
     const separate = /^(independent-account|pending-verification-|disabled-account|revoked-account)/.test(fixture);
     const uid = separate ? fixture : 'session-fixture';
     const authTime = fixture === 'stale-token' ? now - 5 * 60_000 : now;
-    return { uid, email: uid + '@example.invalid', auth_time: Math.floor(authTime / 1000) };
+    return { uid, email: uid + '@example.invalid', email_verified: true, auth_time: Math.floor(authTime / 1000) };
   });
   const verified = t.mock.method(native, 'getUser', async uid => {
     if (uid.startsWith('pending-verification-')) {
@@ -82,7 +82,7 @@ test('managed exchanges enforce admission and lease budgets while preserving sig
       return { disabled: true };
     }
     if (uid === 'revoked-account') return { disabled: false, tokensValidAfterTime: new Date(now + 1000).toISOString() };
-    return { disabled: uid === 'disabled-account' };
+    return { disabled: uid === 'disabled-account', email: uid + '@example.invalid', emailVerified: true };
   });
   const path = origin + '/api/auth/managed';
   const fixtureToken = value => ['fixture-header', value, 'fixture-signature'].map(part => Buffer.from(part).toString('base64url')).join('.');
