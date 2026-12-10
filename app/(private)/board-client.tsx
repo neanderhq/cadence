@@ -756,7 +756,7 @@ export function BoardClient({
 
                 <DroppableCardStack column={column}>
                   <SortableContext id={column.id} items={column.cards.map((card) => card.id)} strategy={verticalListSortingStrategy}>
-                    {column.cards.map((card) => <div className="card-position" key={card.id}>{insertion?.listId === column.id && insertion.beforeId === card.id && <div className="card-insertion-slot" role="status" aria-label={`Drop before ${card.title}`} />}<SortableCard card={card} column={column} columns={columns} busy={busy} suppressOpen={() => dragActive.current || Date.now() < suppressClickUntil.current} onOpen={() => setActiveCardId(card.id)} onMove={moveCard} formatDueDate={formatDueDate} /></div>)}
+                    {column.cards.map((card) => <div className="card-position" key={card.id}>{insertion?.listId === column.id && insertion.beforeId === card.id && <div className="card-insertion-slot" role="status" aria-label={`Drop before ${card.title}`} />}<SortableCard card={card} column={columns[index]} columns={columns} busy={busy} suppressOpen={() => dragActive.current || Date.now() < suppressClickUntil.current} onOpen={() => setActiveCardId(card.id)} onMove={moveCard} formatDueDate={formatDueDate} /></div>)}
                   </SortableContext>
                   {insertion?.listId === column.id && insertion.beforeId === null && <div className="card-position insertion-end"><div className="card-insertion-slot" role="status" aria-label={`Drop at end of ${column.name}`} /></div>}
                   {column.cards.length === 0 && <span className="empty-drop-hint">{hasFilters && columns[index]?.cards.length ? "No matching cards" : paged ? "No cards on this page" : "No cards yet"}</span>}

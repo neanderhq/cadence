@@ -381,7 +381,17 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     const labelBoardApi='/api/boards/'+labelBoard.id;
     try {
       const list=await post(labelBoardApi+'/lists',{name:'Planning'});
-      await post(`/api/lists/${list.id}/cards`,{title:'Calendar label card',dueDate:new Date().toISOString().slice(0,10)});
+      const hidden=await post(`/api/lists/${list.id}/cards`,{title:'Earlier card outside the filter'});
+      const visible=await post(`/api/lists/${list.id}/cards`,{title:'Calendar label card',dueDate:new Date().toISOString().slice(0,10)});
+      await page.goto(origin+'/boards/'+labelBoard.id);
+      await page.getByRole('searchbox',{name:'Search cards'}).fill('Calendar label card');
+      await expect(page.locator('.task-card-open')).toHaveCount(1);
+      const inline=page.locator('.task-card').filter({hasText:'Calendar label card'});
+      await inline.getByRole('button',{name:'Move to',exact:true}).click();
+      await expect(inline.getByRole('combobox',{name:'Position'})).toHaveText('2');
+      await inline.getByRole('button',{name:'Move',exact:true}).click();
+      const {rows:order}=await db.query('SELECT id FROM cards WHERE list_id=$1 ORDER BY position,id',[list.id]);
+      assert.deepEqual(order.map(({id})=>id),[hidden.id,visible.id]);
       await post(`/api/lists/${list.id}/cards`,{title:'Unrelated card'});
       await db.query(`INSERT INTO labels(board_id,name,color) SELECT $1,'Label '||i,'#2563eb' FROM generate_series(1,20) i`,[labelBoard.id]);
       await page.goto(origin+'/boards/'+labelBoard.id);
