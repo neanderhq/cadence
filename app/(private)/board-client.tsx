@@ -659,6 +659,13 @@ export function BoardClient({
     setSelectedLabelIds([]);
     setDueFilter("");
     if (filteredPage || pendingSearch.current || (pageBacked && loadingPage)) {
+      if (searchedPage || pendingSearch.current) {
+        // The card page is loaded by POST, so it cannot clear persisted URL filters.
+        const address = new URL(window.location.href);
+        const previous = address.search;
+        for (const key of ["due", "labels", "page"]) address.searchParams.delete(key);
+        if (address.search !== previous) window.history.replaceState(null, "", address);
+      }
       navigateBoard("board", { query: "", labelIds: [], due: "" });
     }
   }

@@ -670,6 +670,22 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
         await expect(search).toHaveValue('Calendar label card');
         assert.equal(new URL(page.url()).searchParams.has('query'),false);
       }
+      await page.goto(origin+'/boards/'+labelBoard.id+'?due=week');
+      await expect(unrelated).toHaveCount(0);
+      await search.fill('Calendar label card');
+      const searchedFromUrl=page.waitForResponse(response=>response.url().endsWith(labelBoardApi+'/card-page')
+        && response.request().postDataJSON().query==='Calendar label card');
+      await search.press('Enter');
+      assert.equal((await searchedFromUrl).status(),200);
+      const clearedFromUrl=page.waitForResponse(response=>response.url().endsWith(labelBoardApi+'/card-page')
+        && !response.request().postDataJSON().query && !response.request().postDataJSON().due);
+      await page.getByRole('button',{name:'Clear filters',exact:true}).first().click();
+      assert.equal((await clearedFromUrl).status(),200);
+      await expect(unrelated).toBeVisible();
+      assert.equal(new URL(page.url()).searchParams.has('due'),false);
+      await page.reload();
+      await expect(unrelated).toBeVisible();
+
       await db.query("DELETE FROM labels WHERE board_id=$1 AND name='Shows under current search'",[labelBoard.id]);
       await page.goto(origin+'/boards/'+labelBoard.id);
       await page.getByRole('tab',{name:'Calendar',exact:true}).click();
