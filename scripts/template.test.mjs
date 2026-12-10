@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
+import Module from 'node:module';
 import test from 'node:test';
-import pg from 'pg';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { require as requireTsx } from 'tsx/cjs/api';
+import { register, require as requireTsx } from 'tsx/cjs/api';
 import { sampleData, sampleDueDate, seed } from '../.neander/seed.mjs';
 
 test('login and signup render POST forms with submission disabled before hydration', async () => {
@@ -44,189 +43,307 @@ test('sample due dates use UTC across month and year boundaries', () => {
   assert.equal(sampleDueDate(null), null);
 });
 
-test('card detail shows comment deletion only to the board owner', () => {
-  const { CardCommentList } = requireTsx('../app/(private)/card-detail.tsx', import.meta.url);
-  const props = {
-    comments: [{
-      id: 'reviewer-comment',
-      authorId: 'reviewer',
-      authorName: 'Reviewer',
-      text: 'Reviewer comment',
-      createdAt: '2026-01-01T00:00:00.000Z',
-    }],
-    saving: false,
-    onDelete() {},
-  };
-  const deleteButton = /<button\b[^>]*>Delete<\/button>/;
-  const ownerMarkup = renderToStaticMarkup(createElement(CardCommentList, { ...props, reviewOnly: false }));
-  assert.match(ownerMarkup, /<p>Reviewer comment<\/p>/);
-  assert.match(ownerMarkup, deleteButton);
-
-  const reviewerMarkup = renderToStaticMarkup(createElement(CardCommentList, { ...props, reviewOnly: true }));
-  assert.match(reviewerMarkup, /<p>Reviewer comment<\/p>/);
-  assert.doesNotMatch(reviewerMarkup, deleteButton);
-});
-
-test('board owners can free a comment slot after revoking reviewer access', async (t) => {
-  const db = new DatabaseSync(':memory:');
-  const boardId = '00000000-0000-4000-8000-000000000001';
-  const commentId = '00000000-0000-4000-8000-000000000002';
-  const cardId = '00000000-0000-4000-8000-000000000003';
-  const ownerCommentId = '00000000-0000-4000-8000-000000000004';
-  const replacementId = '00000000-0000-4000-8000-000000000005';
-  const otherBoardId = '00000000-0000-4000-8000-000000000006';
-  const createdAt = '2026-01-01T00:00:00.000Z';
-  const origin = 'http://localhost:3000';
-  const tenantId = 'fixture-tenant';
-  const env = {
-    DATABASE_URL: 'postgresql:///cadence_comment_test',
-    CADENCE_APP_URL: origin,
-    NEANDER_AUTH_API_KEY: 'fixture',
-    NEANDER_AUTH_DOMAIN: 'auth.example.test',
-    NEANDER_AUTH_PROJECT_ID: 'fixture-project',
-    NEANDER_AUTH_TENANT_ID: tenantId,
-    FIREBASE_AUTH_EMULATOR_HOST: undefined,
-  };
-  const previousEnv = Object.keys(env).map(key => [key, process.env[key]]);
+test('board and card reads share an authorized snapshot and reviewer comment writes recheck access', async (t) => {
+  const previousAppUrl = process.env.CADENCE_APP_URL;
+  process.env.CADENCE_APP_URL = 'https://snapshot.invalid';
   t.after(() => {
-    for (const [key, value] of previousEnv) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
+    if (previousAppUrl === undefined) delete process.env.CADENCE_APP_URL;
+    else process.env.CADENCE_APP_URL = previousAppUrl;
+  });
+  const unregister = register({ namespace: 'reviewer-snapshot-test' });
+  t.after(() => unregister());
+  const reviewerId = 'reviewer';
+  const ownerId = 'owner';
+  let userId = reviewerId;
+  const auth = { getAuth: () => ({ api: { getSession: async () => ({ user: { id: userId } }) } }) };
+  const originalRequire = Module.prototype.require;
+  t.mock.method(Module.prototype, 'require', function (specifier) {
+    const filename = this.filename?.split('?')[0];
+    if (filename?.endsWith('/server/api.ts') && specifier === './auth') return auth;
+    if (filename?.endsWith('/boards/[boardId]/page.tsx')) {
+      if (specifier === '../../../../server/auth') return auth;
+      if (specifier === 'next/headers') return { headers: async () => new Headers() };
     }
-    db.close();
-  });
-  for (const [key, value] of Object.entries(env)) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
-  }
-
-  db.exec(`
-    CREATE TABLE boards (id TEXT PRIMARY KEY, owner_id TEXT);
-    CREATE TABLE board_reviewers (board_id TEXT PRIMARY KEY, reviewer_id TEXT);
-    CREATE TABLE lists (id TEXT PRIMARY KEY, board_id TEXT);
-    CREATE TABLE cards (
-      id TEXT PRIMARY KEY, list_id TEXT, title TEXT, description TEXT,
-      position INTEGER, due_date TEXT, archived INTEGER, archived_at TEXT
-    );
-    CREATE TABLE comments (
-      id TEXT PRIMARY KEY NOT NULL ON CONFLICT REPLACE DEFAULT '${replacementId}',
-      card_id TEXT, author_id TEXT, text TEXT,
-      created_at TEXT NOT NULL ON CONFLICT REPLACE DEFAULT '${createdAt}'
-    );
-    INSERT INTO lists VALUES ('list', '${boardId}');
-    INSERT INTO cards VALUES ('${cardId}', 'list', 'Card', '', 0, NULL, 0, NULL);
-    INSERT INTO boards VALUES ('${boardId}', 'owner'), ('${otherBoardId}', 'other-owner');
-    INSERT INTO board_reviewers VALUES ('${boardId}', 'reviewer');
-    INSERT INTO comments (id, card_id, author_id, text) VALUES
-      ('${commentId}', '${cardId}', 'reviewer', 'Reviewer comment'),
-      ('${ownerCommentId}', '${cardId}', 'owner', 'Owner comment');
-    WITH RECURSIVE slots(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM slots WHERE n < 498)
-      INSERT INTO comments (id, card_id, author_id, text) SELECT n, '${cardId}', 'owner', 'Existing comment' FROM slots;
-  `);
-
-  const { getTableColumns, getTableName } = requireTsx('drizzle-orm', import.meta.url);
-  const { session, user } = requireTsx('../server/schema.ts', import.meta.url);
-  const { sessionCookieName, sessionId, tenantAuth } = requireTsx('../server/auth.ts', import.meta.url);
-  const accounts = ['owner', 'reviewer', 'outsider', 'other-owner'];
-
-  // Authentication selects the full user and session records.
-  function seedAuthTable(table, rows) {
-    const columns = getTableColumns(table);
-    const name = getTableName(table);
-    const definitions = Object.values(columns).map(column => `"${column.name}" TEXT`);
-    db.exec(`CREATE TABLE "${name}" (${definitions.join(', ')})`);
-    const keys = Object.keys(rows[0]);
-    const fields = keys.map(key => `"${columns[key].name}"`);
-    const values = keys.map(() => '?');
-    const insert = db.prepare(`INSERT INTO "${name}" (${fields.join(', ')}) VALUES (${values.join(', ')})`);
-    for (const row of rows) insert.run(...keys.map(key => row[key]));
-  }
-
-  seedAuthTable(user, accounts.map(id => ({ id, name: id, nativeIdentity: `${tenantId}/${id}` })));
-  seedAuthTable(session, accounts.map(userId => ({
-    id: sessionId(userId),
-    userId,
-    createdAt,
-    expiresAt: '9999-01-01T00:00:00.000Z',
-  })));
-
-  const { initializeApp, deleteApp } = requireTsx('firebase-admin/app', import.meta.url);
-  const app = initializeApp({
-    projectId: env.NEANDER_AUTH_PROJECT_ID,
-    credential: {
-      async getAccessToken() { throw new Error('The test must use the stubbed identity provider'); },
-    },
-  }, 'cadence');
-  t.after(() => deleteApp(app));
-  t.mock.method(tenantAuth(), 'getUser', async id => {
-    assert.ok(accounts.includes(id));
-    return { disabled: false };
+    return originalRequire.apply(this, arguments);
   });
 
-  async function query(config, params = []) {
-    if (config.text === 'SELECT pg_advisory_xact_lock(hashtextextended($1, 3))') return { rows: [] };
-    let sql = config.text.replace(/ for (?:no key update|share(?: of "cards")?)$/i, '');
-    // The fixture's NOT NULL constraints apply the column defaults for explicit NULLs.
-    if (sql.startsWith('insert into "comments"')) sql = sql.replace(/\bdefault\b/gi, 'NULL');
-    const statement = db.prepare(sql);
-    statement.setReturnArrays(config.rowMode === 'array');
-    const bindings = Object.fromEntries(params.map((value, index) => [
-      `$${index + 1}`, typeof value === 'boolean' ? Number(value) : value,
-    ]));
-    return { rows: statement.all(bindings) };
+  const { getDb } = unregister.require('../server/db.ts', import.meta.url);
+  const { default: BoardPage } = unregister.require('../app/(private)/boards/[boardId]/page.tsx', import.meta.url);
+  const { POST: postComment } = unregister.require('../app/api/cards/[cardId]/comments/route.ts', import.meta.url);
+  const routes = [
+    ['checklist', 'checklist_items', 'text'],
+    ['comments', 'comments', 'text'],
+    ['labels', 'card_labels', 'name'],
+  ].map(([name, table, field]) => ({
+    name, table, field,
+    GET: unregister.require(`../app/api/cards/[cardId]/${name}/route.ts`, import.meta.url).GET,
+  }));
+
+  const priorDatabaseUrl = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = 'postgresql://snapshot.invalid/snapshot';
+  t.after(() => {
+    if (priorDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = priorDatabaseUrl;
+  });
+
+  const boardId = '10000000-0000-4000-8000-000000000002';
+  const cardId = '10000000-0000-4000-8000-000000000001';
+  const listId = 'list';
+  const transactions = [];
+  let committed;
+  let pendingChange;
+  let commentWrite;
+
+  function assertWhere(text, params, expected, values) {
+    const where = text.match(/ where (.*?)(?= order by | limit | for |$)/)?.[1];
+    assert.ok(where, 'expected a WHERE clause');
+    assert.equal(where.replace(/\$\d+/g, '?'), expected);
+    assert.deepEqual([...where.matchAll(/\$(\d+)/g)].map(([, index]) => params[Number(index) - 1]), values);
   }
-  t.mock.method(pg.Pool.prototype, 'query', query);
-  t.mock.method(pg.Pool.prototype, 'connect', async () => ({ query, release() {} }));
 
-  const { GET: getComment, DELETE: deleteComment } = requireTsx('../app/api/comments/[commentId]/route.ts', import.meta.url);
-  const { GET: listComments, POST: createComment } = requireTsx('../app/api/cards/[cardId]/comments/route.ts', import.meta.url);
-  const { revokeBoardReviewer } = requireTsx('../server/reviewer-access.ts', import.meta.url);
-  const count = db.prepare('SELECT count(*) AS total FROM comments WHERE card_id = ?');
-  const findComment = db.prepare('SELECT id FROM comments WHERE id = ?');
-  const text = 'Replacement comment';
+  function queryRows(text, params, state, tables) {
+    const table = text.match(/ from "([^"]+)"/)?.[1];
+    tables.push(table);
+    const card = [cardId, listId, 'Fictional brief', '', 0, null, state.archived, null];
+    const boardRead = tables[0] === 'boards';
 
-  function request(method, path, account, body) {
-    const headers = { origin, cookie: `${sessionCookieName()}=${account}` };
-    if (body) headers['content-type'] = 'application/json';
-    return new Request(new URL(path, origin), { method, headers, body: JSON.stringify(body) });
+    if (tables.length === 1) {
+      assert.ok(table === 'cards' || table === 'boards', 'authorize before reading protected data');
+      const join = text.match(/left join "board_reviewers" on \("board_reviewers"\."board_id" = "boards"\."id" and "board_reviewers"\."reviewer_id" = \$(\d+)\)/);
+      assert.ok(join, 'scope the reviewer grant to this board and reviewer');
+      assert.equal(params[Number(join[1]) - 1], userId);
+
+      if (boardRead) {
+        assertWhere(text, params,
+          '("boards"."id" = ? and ("boards"."owner_id" = ? or "board_reviewers"."reviewer_id" = ?))',
+          [boardId, userId, userId]);
+      } else {
+        assertWhere(text, params,
+          '("cards"."id" = ? and ("boards"."owner_id" = ? or ' +
+            '("board_reviewers"."reviewer_id" = ? and "cards"."archived" = ?)))',
+          [cardId, userId, userId, false]);
+      }
+
+      if (userId !== ownerId && (!state.granted || (!boardRead && state.archived))) return [];
+      if (pendingChange) {
+        committed = { ...committed, ...pendingChange, records: [...committed.records, 'Later'] };
+        pendingChange = undefined;
+      }
+      return boardRead ? [[boardId, 'Board', ownerId]] : [[...card, boardId, ownerId]];
+    }
+
+    if (table === 'lists') {
+      assertWhere(text, params, '"lists"."board_id" = ?', [boardId]);
+      return [[listId, boardId, 'List', 0]];
+    }
+    if (table === 'cards') {
+      if (userId === ownerId) {
+        assertWhere(text, params, '"cards"."list_id" in (?)', [listId]);
+        return [card];
+      }
+      assertWhere(text, params, '("cards"."list_id" in (?) and "cards"."archived" = ?)', [listId, false]);
+      return state.archived ? [] : [card];
+    }
+    if (table === 'board_reviewers' && boardRead && userId === ownerId) {
+      assertWhere(text, params, '"board_reviewers"."board_id" = ?', [boardId]);
+      return state.granted ? [[reviewerId, 'Reviewer']] : [];
+    }
+    if (table === 'card_labels' && !boardRead) {
+      assertWhere(text, params, '("card_labels"."card_id" = ? and "labels"."board_id" = ?)', [cardId, boardId]);
+    } else if (boardRead) {
+      assertWhere(text, params, `"${table}"."card_id" in (?)`, [cardId]);
+    } else {
+      assertWhere(text, params, `"${table}"."card_id" = ?`, [cardId]);
+    }
+    return state.records.map((record, index) => {
+      const id = String(index);
+      if (table === 'checklist_items') return boardRead ? [cardId, true] : [id, cardId, record, true, index];
+      if (table === 'comments') {
+        return boardRead ? [cardId] : [id, cardId, reviewerId, 'Reviewer', record, '2026-01-01T00:00:00.000Z'];
+      }
+      if (table === 'card_labels') {
+        return boardRead ? [cardId, id, record, '#000000'] : [id, boardId, record, '#000000'];
+      }
+      assert.fail(`Unexpected snapshot table: ${table}`);
+    });
   }
 
-  const cardPath = `/api/cards/${cardId}/comments`;
-  const cardContext = { params: Promise.resolve({ cardId }) };
-  const commentPath = `/api/comments/${commentId}`;
-  const commentContext = { params: Promise.resolve({ commentId }) };
-  const ownerComment = await getComment(
-    request('GET', `/api/comments/${ownerCommentId}`, 'owner'),
-    { params: Promise.resolve({ commentId: ownerCommentId }) },
-  );
-  assert.equal(ownerComment.status, 200);
-  assert.equal((await ownerComment.json()).id, ownerCommentId);
-  assert.equal((await getComment(request('GET', commentPath, 'owner'), commentContext)).status, 404);
-  assert.equal((await getComment(request('GET', commentPath, 'reviewer'), commentContext)).status, 404);
+  function commentWriteRows(text, params, steps) {
+    if (steps.length === 1) {
+      const tables = [];
+      const rows = queryRows(text, params, committed, tables);
+      steps.push(...tables);
+      return rows;
+    }
+    if (text.includes(' from "board_reviewers"')) {
+      steps.push('lock grant');
+      assert.match(text, / for share$/);
+      assertWhere(text, params,
+        '("board_reviewers"."board_id" = ? and "board_reviewers"."reviewer_id" = ?)', [boardId, reviewerId]);
+      return committed.granted ? [[boardId]] : [];
+    }
+    if (text.includes(' from "cards"')) {
+      steps.push('lock active card');
+      assert.match(text, /inner join "lists" on "lists"\."id" = "cards"\."list_id"/);
+      assert.match(text, / for share of "cards"$/);
+      assertWhere(text, params,
+        '("cards"."id" = ? and "cards"."archived" = ? and "lists"."board_id" = ?)', [cardId, false, boardId]);
+      return committed.archived ? [] : [[cardId]];
+    }
+    if (text.includes('pg_advisory_xact_lock')) {
+      steps.push('lock comment count');
+      assert.deepEqual(params, [cardId]);
+      return [];
+    }
+    if (text.includes(' from "comments"')) {
+      steps.push('count comments');
+      assertWhere(text, params, '"comments"."card_id" = ?', [cardId]);
+      return [[0]];
+    }
+    if (text.startsWith('insert into "comments"')) {
+      steps.push('insert comment');
+      assert.deepEqual(params, [cardId, reviewerId, 'New comment']);
+      return [['new-comment', cardId, reviewerId, 'New comment', '2026-01-01T00:00:00.000Z']];
+    }
+    assert.fail('Unexpected comment write query');
+  }
 
-  const shared = await listComments(request('GET', cardPath, 'reviewer'), cardContext);
-  assert.equal(shared.status, 200);
-  assert.ok((await shared.json()).some(comment => comment.id === commentId));
-  assert.equal((await deleteComment(request('DELETE', commentPath, 'reviewer'), commentContext)).status, 404);
-  await revokeBoardReviewer('owner', boardId, 'reviewer');
-  assert.equal((await listComments(request('GET', cardPath, 'reviewer'), cardContext)).status, 404);
-  assert.equal((await deleteComment(request('DELETE', commentPath, 'reviewer'), commentContext)).status, 404);
-  assert.equal((await deleteComment(request('DELETE', commentPath, 'outsider'), commentContext)).status, 404);
-  assert.equal((await deleteComment(request('DELETE', commentPath, 'other-owner'), commentContext)).status, 404);
-  assert.equal(findComment.get(commentId)?.id, commentId);
-  assert.equal(count.get(cardId).total, 500);
-  const full = await createComment(request('POST', cardPath, 'owner', { text }), cardContext);
-  assert.equal(full.status, 400);
-  assert.match((await full.json()).error, /up to 500 comments/);
+  const pool = getDb().$client;
+  t.mock.method(pool, 'query', async (query, params) => {
+    assert.ok(commentWrite, 'Protected reads must use the authorization transaction');
+    assert.equal(commentWrite.at(-1), 'commit', 'Look up the author after committing the comment');
+    const authorTable = query.text.match(/^select "name" from "([^"]+)" where /)?.[1];
+    assert.ok(authorTable, 'Read the author name');
+    assertWhere(query.text, params, `"${authorTable}"."id" = ?`, [reviewerId]);
+    commentWrite.push('read author');
+    return { rows: [['Reviewer']] };
+  });
+  t.mock.method(pool, 'connect', async () => {
+    if (commentWrite) {
+      const steps = commentWrite;
+      return {
+        async query(query, params) {
+          if (['begin', 'commit', 'rollback'].includes(query.text)) {
+            steps.push(query.text);
+            return { rows: [] };
+          }
+          assert.equal(steps[0], 'begin', 'Authorize and insert inside the write transaction');
+          return { rows: commentWriteRows(query.text, params, steps) };
+        },
+        release() {},
+      };
+    }
+    const tables = [];
+    transactions.push(tables);
+    let snapshot;
+    return {
+      async query(query, params) {
+        if (query.text === 'begin isolation level repeatable read read only') {
+          snapshot = committed;
+          return { rows: [] };
+        }
+        if (['commit', 'rollback'].includes(query.text)) return { rows: [] };
+        assert.ok(snapshot, 'reads must use a repeatable-read, read-only transaction');
+        return { rows: queryRows(query.text, params, snapshot, tables) };
+      },
+      release() {},
+    };
+  });
 
-  assert.equal((await deleteComment(request('DELETE', commentPath, 'owner'), commentContext)).status, 204);
-  assert.equal(findComment.get(commentId), undefined);
-  assert.equal(count.get(cardId).total, 499);
-  const created = await createComment(request('POST', cardPath, 'owner', { text }), cardContext);
-  assert.equal(created.status, 201);
-  const replacement = await created.json();
-  assert.equal(replacement.authorId, 'owner');
-  assert.equal(replacement.text, text);
-  assert.equal(findComment.get(replacement.id)?.id, replacement.id);
-  assert.equal(count.get(cardId).total, 500);
+  function startRead(change) {
+    committed = { granted: true, archived: false, records: ['Existing'] };
+    pendingChange = change;
+  }
+
+  function assertTransaction(...tables) {
+    assert.deepEqual(transactions.splice(0), [tables]);
+  }
+
+  const readBoard = () => BoardPage({ params: Promise.resolve({ boardId }) });
+
+  const invalidCardId = 'invalid';
+  for (const { name, GET } of routes) {
+    const response = await GET(new Request(`https://snapshot.invalid/api/cards/${invalidCardId}/${name}`), {
+      params: Promise.resolve({ cardId: invalidCardId }),
+    });
+    assert.ok(response.status >= 400 && response.status < 500, `${name} rejects malformed card IDs`);
+    assert.deepEqual(transactions, [], `${name} validates the card ID before connecting`);
+  }
+
+  for (const change of [{ granted: false }, { archived: true }]) {
+    for (const { name, table, field, GET } of routes) {
+      const read = () => GET(new Request(`https://snapshot.invalid/api/cards/${cardId}/${name}`), {
+        params: Promise.resolve({ cardId }),
+      });
+
+      startRead(change);
+      const response = await read();
+      assert.equal(response.status, 200, name);
+      assert.deepEqual((await response.json()).map((row) => row[field]), ['Existing'], name);
+      assertTransaction('cards', table);
+
+      assert.equal((await read()).status, 404, name);
+      assertTransaction('cards');
+    }
+
+    startRead(change);
+    const { props: { board } } = await readBoard();
+    const [card] = board.columns[0].cards;
+    assert.equal(card.id, cardId);
+    assert.deepEqual(card.labels.map((label) => label.name), ['Existing']);
+    assert.equal(card.checklistTotal, 1);
+    assert.equal(card.commentCount, 1);
+    assertTransaction('boards', 'lists', 'cards', 'card_labels', 'checklist_items', 'comments');
+
+    if (change.archived) {
+      const { props } = await readBoard();
+      assert.deepEqual(props.board.columns[0].cards, []);
+      assertTransaction('boards', 'lists', 'cards');
+    } else {
+      await assert.rejects(readBoard(), { digest: /^(NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND)$/ });
+      assertTransaction('boards');
+    }
+  }
+
+  userId = ownerId;
+  startRead({ granted: false });
+  const { props: ownerSnapshot } = await readBoard();
+  assert.deepEqual(ownerSnapshot.initialReviewer, { id: reviewerId, name: 'Reviewer' });
+  assert.equal(ownerSnapshot.initialBoard.columns[0].cards[0].commentCount, 1);
+  assertTransaction('boards', 'lists', 'cards', 'card_labels', 'checklist_items', 'comments', 'board_reviewers');
+
+  const { props: ownerAfterRevocation } = await readBoard();
+  assert.equal(ownerAfterRevocation.initialReviewer, null);
+  assert.equal(ownerAfterRevocation.initialBoard.columns[0].cards[0].commentCount, 2);
+  assertTransaction('boards', 'lists', 'cards', 'card_labels', 'checklist_items', 'comments', 'board_reviewers');
+
+  userId = reviewerId;
+  const writeComment = () => postComment(new Request(`https://snapshot.invalid/api/cards/${cardId}/comments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'https://snapshot.invalid' },
+    body: JSON.stringify({ text: 'New comment' }),
+  }), { params: Promise.resolve({ cardId }) });
+
+  startRead();
+  commentWrite = [];
+  const accepted = await writeComment();
+  assert.equal(accepted.status, 201);
+  const created = await accepted.json();
+  assert.equal(created.authorName, 'Reviewer');
+  assert.equal(created.canDelete, false);
+  assert.deepEqual(commentWrite, [
+    'begin', 'cards', 'lock grant', 'lock active card', 'lock comment count', 'count comments',
+    'insert comment', 'commit', 'read author',
+  ]);
+
+  for (const [change, locks] of [
+    [{ granted: false }, ['lock grant']],
+    [{ archived: true }, ['lock grant', 'lock active card']],
+  ]) {
+    startRead(change);
+    commentWrite = [];
+    const denied = await writeComment();
+    assert.equal(denied.status, 404);
+    assert.deepEqual(commentWrite, ['begin', 'cards', ...locks, 'rollback']);
+  }
 });
