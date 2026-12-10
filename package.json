@@ -12,7 +12,7 @@
     "build": "next build && node .neander/prepare-standalone.mjs",
     "start": "node .next/standalone/server.js",
     "check": "tsc --noEmit",
-    "test": "node --test scripts/template.test.mjs scripts/card-comments.test.mjs && tsx --test scripts/ui.test.tsx",
+    "test": "node --test scripts/template.test.mjs scripts/managed-identity.test.mjs scripts/card-comments.test.mjs && tsx --test scripts/ui.test.tsx",
     "db:seed": "node .neander/seed.mjs",
     "test:template": "node scripts/verify-template.mjs",
     "test:policy": "python3 scripts/check_repository.py",
