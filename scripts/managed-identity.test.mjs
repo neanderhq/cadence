@@ -121,15 +121,19 @@ test('managed sign-in requires a verified address before claiming email or issui
   assert.match(upgraded.headers.get('set-cookie'), /^cadence\.cadence-test\.session=/);
   assert.equal(queries.length, 0);
 
-  const previousEmail = email;
+  let previousEmail = email;
   email = 'changed@example.invalid';
   queries.push(...locks, [linkedLookup, [row('linked-owner', identity, false, 'Editor', previousEmail)]],
-    [/^rollback$/]);
-  const unverifiedBindingChange = await exchange();
-  assert.equal(unverifiedBindingChange.status, 409);
-  assert.equal(unverifiedBindingChange.headers.get('set-cookie'), null);
+    [emailLookup, []],
+    [/^update "user" set "email" = \$1, "email_verified" = \$2/, [row('linked-owner', identity, true)]],
+    [/^delete from "session"/], session('linked-owner'), [/^commit$/]);
+  const legacyBindingChange = await exchange();
+  assert.equal(legacyBindingChange.status, 200);
+  assert.equal((await legacyBindingChange.json()).user.id, 'linked-owner');
   assert.equal(queries.length, 0);
 
+  previousEmail = email;
+  email = 'confirmed-change@example.invalid';
   queries.push(...locks, [linkedLookup, [row('linked-owner', identity, true, 'Editor', previousEmail)]],
     [emailLookup, [], (params) => assert.deepEqual(params, [email, 2])],
     [/^update "user" set "email" = \$1, "email_verified" = \$2/, [row('linked-owner', identity, true)],
@@ -159,10 +163,9 @@ test('managed sign-in requires a verified address before claiming email or issui
   const staleProfile = row('stale-owner', 'cadence-test/stale-uid', false);
   queries.push(...locks, [linkedLookup, [row('linked-owner', identity, true, 'Editor', changedEmail)]],
     [emailLookup, [staleProfile]],
-    [/^update "user" set "email" = \$1, "native_identity" = \$2/, [], (params) => {
+    [/^update "user" set "email" = \$1/, [['stale-owner']], (params) => {
       assert.match(params[0], /^retired:/);
-      assert.equal(params[1], null);
-      assert.equal(params.at(-1), 'stale-owner');
+      assert.deepEqual(params.slice(-4), ['stale-owner', 'cadence-test/stale-uid', false, email]);
     }],
     [/^delete from "session"/, [], (params) => assert.deepEqual(params, ['stale-owner'])],
     [/^update "user" set "email" = \$1, "email_verified" = \$2/, [row('linked-owner', identity, true)], (params) => {
@@ -194,7 +197,9 @@ test('managed sign-in requires a verified address before claiming email or issui
   email = 'recovery@example.invalid';
   uid = 'verified-recovery';
   queries.push(...begin, [/^select .* from "user" where lower/, [row('retired-owner', 'cadence-test/pending-editor', false)]],
-    [/^update "user" set "email" = \$1, "native_identity" = \$2/, [], (params) => assert.equal(params[1], null)],
+    [/^update "user" set "email" = \$1/, [['retired-owner']], (params) => {
+      assert.deepEqual(params.slice(-4), ['retired-owner', 'cadence-test/pending-editor', false, email]);
+    }],
     [/^delete from "session"/, [], (params) => assert.deepEqual(params, ['retired-owner'])],
     [/^insert into "user"/, [row('new-owner', 'cadence-test/' + uid, true)]],
     [/pg_advisory_xact_lock/], [/^select .* from "boards"/, [['starter-board']]], session('new-owner'), [/^commit$/]);

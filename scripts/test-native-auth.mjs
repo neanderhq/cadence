@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { once } from 'node:events';
-import { mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -30,7 +30,7 @@ export async function startAuthEmulator() {
     logging: { host: '127.0.0.1', port: ports[2] }, ui: { enabled: false }, singleProjectMode: true,
   } }));
   const logPath = join(directory, 'emulator.log');
-  const log = await open(logPath, 'w', 0o600);
+  const log = await open(logPath, 'wx+', 0o600);
   const child = spawn(process.execPath, [require.resolve('firebase-tools/lib/bin/firebase.js'), 'emulators:start', '--only', 'auth', '--project', projectId, '--config', configFile], {
     cwd: directory, env: { ...process.env, CI: 'true', FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true' }, stdio: ['ignore', log.fd, log.fd],
   });
@@ -42,7 +42,12 @@ export async function startAuthEmulator() {
   try {
     let ready = false;
     for (let index = 0; index < 120; index++) {
-      if (child.exitCode !== null) throw new Error('Firebase Auth emulator exited: ' + (await readFile(logPath, 'utf8')).slice(-2500));
+      if (child.exitCode !== null) {
+        const { size } = await log.stat();
+        const tail = Buffer.alloc(Math.min(size, 2500));
+        const { bytesRead } = await log.read(tail, 0, tail.length, size - tail.length);
+        throw new Error('Firebase Auth emulator exited: ' + tail.toString('utf8', 0, bytesRead));
+      }
       try { if ((await fetch(origin + '/emulator/v1/projects/' + projectId + '/config')).ok) { ready = true; break; } } catch {}
       await delay(250);
     }
