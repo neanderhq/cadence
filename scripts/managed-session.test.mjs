@@ -59,17 +59,31 @@ test('managed exchanges enforce admission and lease budgets while preserving sig
   const native = Object.getPrototypeOf(tenantAuth());
   const releaseVerification = Promise.withResolvers();
   const verificationStarted = Array.from({ length: 8 }, () => Promise.withResolvers());
-  const verified = t.mock.method(native, 'verifyIdToken', async token => {
+  const pauseAccount = Promise.withResolvers();
+  const accountLookupStarted = Promise.withResolvers();
+  let holdSessionAccount = false;
+  t.mock.method(native, 'verifyIdToken', async (token, checkRevoked) => {
+    assert.equal(checkRevoked, undefined);
     const fixture = Buffer.from(token.split('.')[1], 'base64url').toString('utf8');
-    if (fixture.startsWith('pending-verification-')) {
-      verificationStarted[Number(fixture.at(-1))]?.resolve();
-      await releaseVerification.promise;
-      return { auth_time: Math.floor(now / 1000) };
-    }
-    const uid = fixture.startsWith('independent-account') ? fixture : 'session-fixture';
-    return { uid, email: uid + '@example.invalid', auth_time: Math.floor(now / 1000) };
+    const separate = /^(independent-account|pending-verification-|disabled-account|revoked-account)/.test(fixture);
+    const uid = separate ? fixture : 'session-fixture';
+    const authTime = fixture === 'stale-token' ? now - 5 * 60_000 : now;
+    return { uid, email: uid + '@example.invalid', auth_time: Math.floor(authTime / 1000) };
   });
-  t.mock.method(native, 'getUser', async () => ({ disabled: false }));
+  const verified = t.mock.method(native, 'getUser', async uid => {
+    if (uid.startsWith('pending-verification-')) {
+      verificationStarted[Number(uid.at(-1))]?.resolve();
+      await releaseVerification.promise;
+      return { disabled: true };
+    }
+    if (uid === 'session-fixture' && holdSessionAccount) {
+      accountLookupStarted.resolve();
+      await pauseAccount.promise;
+      return { disabled: true };
+    }
+    if (uid === 'revoked-account') return { disabled: false, tokensValidAfterTime: new Date(now + 1000).toISOString() };
+    return { disabled: uid === 'disabled-account' };
+  });
   const path = origin + '/api/auth/managed';
   const fixtureToken = value => ['fixture-header', value, 'fixture-signature'].map(part => Buffer.from(part).toString('base64url')).join('.');
   const sendToken = idToken => POST(new Request(path, {
@@ -91,6 +105,29 @@ test('managed exchanges enforce admission and lease budgets while preserving sig
   assert.equal(nonCanonical.status, 400);
   assert.equal(cookie(nonCanonical), undefined);
   assert.deepEqual(await counts(), { leases: 1, issuances: 1 });
+  const verifiedBeforeStale = verified.mock.callCount();
+  assert.equal((await exchange('stale-token')).status, 401);
+  assert.equal(verified.mock.callCount(), verifiedBeforeStale);
+  assert.equal((await exchange('disabled-account')).status, 401);
+  assert.equal((await exchange('revoked-account')).status, 401);
+
+  holdSessionAccount = true;
+  const heldAccount = exchange('pending-same-account');
+  try {
+    await Promise.race([accountLookupStarted.promise, heldAccount]);
+    assert.equal((await exchange('pending-same-account')).status, 409);
+    assert.deepEqual((await Promise.all(Array.from({length:8}, (_, index) => exchange(`same-account-${index}`))))
+      .map(response => response.status), Array(8).fill(429));
+    const independent = await exchange('independent-account-during-verification');
+    assert.equal(independent.status, 200);
+    assert.ok(await signedIn(cookie(independent)));
+    assert.equal((await DELETE(new Request(path, {method: 'DELETE', headers: {origin, cookie: cookie(independent)}}))).status, 200);
+    await db.query("DELETE FROM verification WHERE identifier = 'cadence-session:fixture/independent-account-during-verification'");
+  } finally {
+    holdSessionAccount = false;
+    pauseAccount.resolve();
+  }
+  assert.equal((await heldAccount).status, 401);
 
   const waitingVerification = verificationStarted.map((_, index) => exchange(`pending-verification-${index}`));
   try {

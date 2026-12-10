@@ -14,21 +14,33 @@ const maxIssuances = 8;
 const issuancePrefix = "cadence-session:";
 const maxPendingVerifications = 8;
 const maxPendingIssuances = 4;
-let pendingVerifications = 0;
+const pendingVerifications = new Map<string, string>();
 const pendingIssuances = new Map<string, string>();
 
 function signInBusy() {
   return new ApiError(429, "Too many sign-in requests. Try again shortly.");
 }
 
-async function verifyExchange(idToken: string) {
-  if (pendingVerifications >= maxPendingVerifications) throw signInBusy();
-  pendingVerifications++;
+async function requireActiveIdentity(
+  auth: ReturnType<typeof tenantAuth>, nativeIdentity: string, uid: string, exchangeId: string, authenticatedAt: Date,
+) {
+  if (pendingVerifications.get(nativeIdentity) === exchangeId) throw new ApiError(409, "Sign in again.");
+  if (pendingVerifications.has(nativeIdentity) || pendingVerifications.size >= maxPendingVerifications) throw signInBusy();
+  pendingVerifications.set(nativeIdentity, exchangeId);
   try {
-    return await tenantAuth().verifyIdToken(idToken, true);
+    // Firebase's revocation check compares auth_time with the tenant user's current validity boundary.
+    const current = await auth.getUser(uid);
+    if (current.disabled || (current.tokensValidAfterTime && Date.parse(current.tokensValidAfterTime) > authenticatedAt.getTime())) {
+      throw new ApiError(401, "Sign in again.");
+    }
   } finally {
-    pendingVerifications--;
+    pendingVerifications.delete(nativeIdentity);
   }
+}
+
+function ensureIssuanceAvailable(nativeIdentity: string, exchangeId: string) {
+  if (pendingIssuances.get(nativeIdentity) === exchangeId) throw new ApiError(409, "Sign in again.");
+  if (pendingIssuances.has(nativeIdentity) || pendingIssuances.size >= maxPendingIssuances) throw signInBusy();
 }
 
 function jwtSignedContent(token: string) {
@@ -62,17 +74,20 @@ export async function POST(request: Request) {
     if (typeof idToken !== "string" || idToken.length > 20000) throw new ApiError(400, "Sign in again.");
     const signedContent = jwtSignedContent(idToken);
     if (!signedContent) throw new ApiError(400, "Sign in again.");
-    const native = await verifyExchange(idToken);
+    const auth = tenantAuth();
+    const native = await auth.verifyIdToken(idToken);
     const authenticatedAt = new Date(native.auth_time * 1000);
-    if (!native.email || Date.now() - authenticatedAt.getTime() >= exchangeWindowMs) throw new ApiError(401, "Sign in again.");
+    const age = Date.now() - authenticatedAt.getTime();
+    if (!native.email || !Number.isFinite(age) || age >= exchangeWindowMs) throw new ApiError(401, "Sign in again.");
     const email = native.email.trim().toLowerCase();
     const name = (typeof input.name === "string" ? input.name.trim() : "") || email.split("@")[0];
     if (name.length > 120) throw new ApiError(400, "Name must be 120 characters or fewer.");
     const nativeIdentity = authConfiguration().tenantId + "/" + native.uid;
     const issuanceKey = issuancePrefix + nativeIdentity;
     const exchangeId = issuancePrefix + sessionId(signedContent);
-    if (pendingIssuances.get(nativeIdentity) === exchangeId) throw new ApiError(409, "Sign in again.");
-    if (pendingIssuances.has(nativeIdentity) || pendingIssuances.size >= maxPendingIssuances) throw signInBusy();
+    ensureIssuanceAvailable(nativeIdentity, exchangeId);
+    await requireActiveIdentity(auth, nativeIdentity, native.uid, exchangeId, authenticatedAt);
+    ensureIssuanceAvailable(nativeIdentity, exchangeId);
     pendingIssuances.set(nativeIdentity, exchangeId);
     issuingIdentity = nativeIdentity;
     const cookie = randomBytes(32).toString("base64url");
