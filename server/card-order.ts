@@ -1,5 +1,7 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, or, sql } from "drizzle-orm";
 import { ApiError } from "./api";
+import { maintainCopyRequests, scrubLegacyCopyRequests } from "./brief-copy-retries";
+import { clearedCopyRequestId, copyRequestFingerprint, copyRequestState, usesLegacyCopyRetryFormat } from "./brief-copy-state.mjs";
 import { getDb } from "./db";
 import { boards, briefCopies, cardLabels, cards, checklistItems, comments, labels, lists } from "./schema";
 
@@ -102,6 +104,7 @@ export async function createBoardCard(userId: string, listId: string, values: { 
 }
 
 export async function copyBoardCard(userId: string, sourceId: string, destinationId: string, title: string, requestId: string) {
+  await maintainCopyRequests();
   return getDb().transaction(async (transaction) => {
     const sourceBoard = await ownedBoardCard(transaction, userId, sourceId);
     await lockBoard(transaction, sourceBoard.boardId);
@@ -110,11 +113,22 @@ export async function copyBoardCard(userId: string, sourceId: string, destinatio
       .where(and(eq(cards.id, sourceId), eq(boards.ownerId, userId))).for("update", { of: cards });
     if (!source || source.archived || source.boardId !== sourceBoard.boardId) throw new ApiError(404, "Resource not found.");
 
-    const [previous] = await transaction.select().from(briefCopies)
-      .where(and(eq(briefCopies.boardId, source.boardId), eq(briefCopies.requestId, requestId)));
+    const requestKey = and(eq(briefCopies.boardId, source.boardId), eq(briefCopies.requestId, requestId));
+    const fingerprint = copyRequestFingerprint(source.boardId, requestId, sourceId, destinationId, title);
+    const now = Date.now();
+    const [previous] = await transaction.select().from(briefCopies).where(requestKey);
+    // An older instance can still write legacy rows during a rolling deployment.
+    const legacy = previous && previous.sourceId !== clearedCopyRequestId;
+    const [expiresAt, storedFingerprint] = previous?.requestState.split("|", 2) ?? [];
     let copy: typeof cards.$inferSelect | undefined;
     if (previous) {
-      if (previous.sourceId !== sourceId || previous.destinationId !== destinationId || previous.title !== title) {
+      if (!legacy && (!expiresAt || expiresAt <= new Date(now).toISOString())) {
+        throw new ApiError(409, "This copy request has expired. Cancel and start a new copy.");
+      }
+      const previousFingerprint = legacy
+        ? copyRequestFingerprint(source.boardId, requestId, previous.sourceId, previous.destinationId, previous.requestState)
+        : storedFingerprint;
+      if (previousFingerprint !== fingerprint) {
         throw new ApiError(409, "This copy request was already used. Cancel and start a new copy.");
       }
       if (previous.copyId) {
@@ -146,7 +160,12 @@ export async function copyBoardCard(userId: string, sourceId: string, destinatio
         await transaction.insert(checklistItems).values(sourceItems.map(({ text }, position) => ({ cardId: created.id, text, position })));
       }
       await persistOrder(transaction, destinationId, [...order.active, created.id, ...order.archived]);
-      await transaction.insert(briefCopies).values({ boardId: source.boardId, requestId, sourceId, destinationId, title, copyId: created.id });
+      const retryState = usesLegacyCopyRetryFormat()
+        ? { sourceId, destinationId, requestState: title }
+        : { sourceId: clearedCopyRequestId, destinationId: clearedCopyRequestId, requestState: copyRequestState(fingerprint, now) };
+      await transaction.insert(briefCopies).values({
+        boardId: source.boardId, requestId, ...retryState, copyId: created.id,
+      });
       copy = created;
     }
 
@@ -177,6 +196,8 @@ export async function deleteBoardCard(userId: string, cardId: string) {
     const currentCard = await ownedBoardCard(transaction, userId, cardId);
     await lockBoard(transaction, currentCard.boardId);
     const card = await ownedBoardCard(transaction, userId, cardId);
+    await scrubLegacyCopyRequests(transaction, Date.now(), and(eq(briefCopies.boardId, card.boardId),
+      or(eq(briefCopies.copyId, card.id), eq(briefCopies.sourceId, card.id)))!);
     await transaction.delete(cards).where(eq(cards.id, card.id));
     const order = await orderedCardIds(transaction, card.listId);
     await persistOrder(transaction, card.listId, [...order.active, ...order.archived]);
