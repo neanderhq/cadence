@@ -13,3 +13,9 @@ export function getDb() {
     statement_timeout: 5000,
   }), { schema });
 }
+
+export type ReadDatabase = Pick<ReturnType<typeof getDb>, "select">;
+
+export function withReadSnapshot<T>(read: (db: ReadDatabase) => Promise<T>) {
+  return getDb().transaction(read, { isolationLevel: "repeatable read", accessMode: "read only" });
+}
