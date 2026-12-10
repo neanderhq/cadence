@@ -14,13 +14,20 @@ export async function verifyPagedBoard(context, origin, db) {
   try {
     const primary = await post(boardApi + "/lists", { name: "Planning" });
     const later = await post(boardApi + "/lists", { name: "Later work" });
+    const earlier = await post(boardApi + "/lists", { name: "Earlier work" });
     await db.query(`
       INSERT INTO cards (list_id, title, position)
       SELECT $1,'Fixture card ' || position,position FROM generate_series(0,104) position
     `, [primary.id]);
-    const due = new Date().toISOString().slice(0, 7) + "-15T12:00:00.000Z";
-    await db.query("INSERT INTO cards (list_id,title,position,due_date) VALUES ($1,$2,105,$3)", [later.id, "Hidden deadline", due]);
-    await page.goto(origin + "/boards/" + board.id);
+    const due = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString();
+    const { rows: [deadline] } = await db.query("INSERT INTO cards (list_id,title,position,due_date) VALUES ($1,$2,105,$3) RETURNING id",
+      [later.id, "Hidden deadline", due]);
+    const { rows: [label] } = await db.query("INSERT INTO labels(board_id,name,color) VALUES ($1,'Later only','#2563eb') RETURNING id",[board.id]);
+    await db.query("INSERT INTO card_labels(card_id,label_id) VALUES($1,$2)",[deadline.id,label.id]);
+    await db.query("INSERT INTO cards(list_id,title,position) VALUES ($1,'Prior fixture A',0),($1,'Prior fixture B',1)",[earlier.id]);
+    const boardPath = origin + "/boards/" + board.id;
+    const hiddenDeadline = page.locator(".task-card-open").filter({ hasText: "Hidden deadline" });
+    await page.goto(boardPath);
     await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
     await expect(page.locator(".task-card-open").filter({ hasText: "Hidden deadline" })).toHaveCount(0);
     await page.getByRole("button", { name: "Actions for Later work" }).click();
@@ -41,16 +48,66 @@ export async function verifyPagedBoard(context, origin, db) {
     const appended = await db.query("SELECT position FROM cards WHERE list_id=$1 AND title=$2", [primary.id, "Appended after the first page"]);
     assert.ok(appended.rows[0].position > beforeAppend.rows[0].position);
 
+    await page.getByRole("button", { name: /All labels/ }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Later only" }).click();
+    await expect(hiddenDeadline).toBeVisible();
+    await expect(page.locator(".task-card-open")).toHaveCount(1);
+    await page.getByRole("button", { name: "Clear filters", exact:true }).click();
+    await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
+    await page.getByRole("combobox", { name: "Due date", exact:true }).click();
+    await page.getByRole("option", { name: "Due this week", exact:true }).click();
+    await expect(hiddenDeadline).toBeVisible();
+    await expect(page.locator(".task-card-open")).toHaveCount(1);
+
+    await page.goto(boardPath+"?page=2");
+    const { rows: [moving] } = await db.query("SELECT id FROM cards WHERE list_id=$1 AND title='Fixture card 104'",[primary.id]);
+    const movable = page.locator("#card-"+moving.id).getByRole("button",{name:"Fixture card 104",exact:true});
+    const destination = page.locator(".list-column").filter({ has: page.getByRole("heading", { name:"Earlier work", exact:true }) });
+    await expect(destination.getByText("No cards on this page")).toBeVisible();
+    await movable.scrollIntoViewIfNeeded();
+    const from = await movable.boundingBox();
+    const to = await destination.locator(".card-stack").boundingBox();
+    assert.ok(from && to);
+    await page.mouse.move(from.x+from.width/2,from.y+from.height/2);
+    await page.mouse.down();
+    await page.mouse.move(from.x+from.width/2+12,from.y+from.height/2,{steps:3});
+    await page.mouse.move(to.x+to.width/2,to.y+to.height/2,{steps:20});
+    await expect(page.getByRole("status", {name:"Drop at end of Earlier work"})).toBeVisible();
+    const [moved] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith(`/api/cards/${moving.id}/move`) && response.request().method()==="POST"),
+      page.mouse.up(),
+    ]);
+    assert.equal(moved.status(),200);
+    const { rows: order } = await db.query("SELECT title FROM cards WHERE list_id=$1 ORDER BY position",[earlier.id]);
+    assert.deepEqual(order.map(item=>item.title),["Prior fixture A","Prior fixture B","Fixture card 104"]);
+
+    await page.locator(".task-card-open").filter({hasText:"Appended after the first page"}).click();
+    const drawer = page.getByRole("dialog");
+    await drawer.getByRole("button",{name:"Duplicate as new brief",exact:true}).click();
+    await drawer.getByLabel("Brief title",{exact:true}).fill("Copy remains open on refresh");
+    await drawer.getByRole("button",{name:"Create brief",exact:true}).click();
+    await expect(drawer).toHaveAccessibleName("Copy remains open on refresh");
+    await expect(page.locator(".task-card-open").filter({hasText:"Copy remains open on refresh"})).toBeVisible();
+    await drawer.getByRole("button",{name:"Close card details"}).click();
+
+    await page.goto(boardPath);
     const search = page.getByRole("searchbox", { name: "Search cards" });
     await search.fill("Hidden deadline");
     await search.press("Enter");
     await expect(page.locator(".task-card-open").filter({ hasText: "Hidden deadline" })).toBeVisible();
-    await page.getByRole("tab", { name: "Calendar" }).click();
+    await page.goto(boardPath+"?view=calendar&month="+due.slice(0,7));
     await expect(page.getByRole("button", { name: /Hidden deadline/ }).first()).toBeVisible();
     await page.getByRole("button", { name: "Next month" }).click();
     await expect(page.getByText("No cards are due this month.")).toBeVisible();
     await page.getByRole("button", { name: "Previous month" }).click();
     await expect(page.getByRole("button", { name: /Hidden deadline/ }).first()).toBeVisible();
+
+    await page.goto(boardPath);
+    await page.getByRole("button",{name:"Actions for Planning"}).click();
+    await page.getByRole("menuitem",{name:"Delete list"}).click();
+    await page.getByRole("alertdialog").getByRole("button",{name:"Delete",exact:true}).click();
+    await expect(page.getByRole("navigation",{name:"Card pages"})).toHaveCount(0);
+    await expect(hiddenDeadline).toBeVisible();
   } finally {
     await page.close();
     const response = await context.request.delete(origin + boardApi, { headers });

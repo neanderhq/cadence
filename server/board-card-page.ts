@@ -1,22 +1,31 @@
-import { and, asc, count, eq, getTableColumns, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, count, eq, exists, getTableColumns, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 import type { ReadDatabase } from "./db";
 import { cardLabels, cards, checklistItems, comments, labels, lists } from "./schema";
 
 const PAGE_SIZE = 100;
 
-type CardPageFilter = { query?: string; month?: string };
+export type CardPageFilter = { query?: string; month?: string; labelIds?: string[]; due?: "overdue" | "week" | "no-date" };
 
 export async function loadBoardCardPage(db: ReadDatabase, boardId: string, includeArchived: boolean, requestedPage: number, filter: CardPageFilter = {}) {
-  const { query, month } = filter;
+  const { query, month, labelIds, due } = filter;
   const firstDay = month ? new Date(month + "-01T00:00:00.000Z") : undefined;
   const nextMonth = firstDay ? new Date(firstDay) : undefined;
   if (nextMonth) nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const endOfWeek = new Date(today);
+  endOfWeek.setUTCDate(endOfWeek.getUTCDate() + 7);
   const onBoard = and(
     eq(lists.boardId, boardId),
-    includeArchived && !query && !firstDay ? undefined : eq(cards.archived, false),
+    includeArchived && !query && !firstDay && !labelIds?.length && !due ? undefined : eq(cards.archived, false),
     query ? sql`strpos(lower(concat_ws(' ', ${cards.title}, ${cards.description})), lower(${query})) > 0` : undefined,
     firstDay ? gte(cards.dueDate, firstDay) : undefined,
     nextMonth ? lt(cards.dueDate, nextMonth) : undefined,
+    labelIds?.length ? exists(db.select({ id: cardLabels.cardId }).from(cardLabels)
+      .where(and(eq(cardLabels.cardId, cards.id), inArray(cardLabels.labelId, labelIds)))) : undefined,
+    due === "overdue" ? lt(cards.dueDate, today) : undefined,
+    due === "week" ? and(gte(cards.dueDate, today), lt(cards.dueDate, endOfWeek)) : undefined,
+    due === "no-date" ? isNull(cards.dueDate) : undefined,
   );
   const [{ total }] = await db.select({ total: count() }).from(cards)
     .innerJoin(lists, eq(cards.listId, lists.id)).where(onBoard);

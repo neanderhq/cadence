@@ -27,6 +27,7 @@ import { SignOutButton } from "../sign-out-button";
 import { apiRequest } from "./client-api";
 import { BoardCalendar } from "./board-calendar";
 import { BoardPagination, type BoardPaginationState } from "./board-pagination";
+import type { CardPageFilter } from "../../server/board-card-page";
 import { CardDetail, type BriefCopyResult } from "./card-detail";
 import { ReviewerAccessPanel } from "./reviewer-access-panel";
 
@@ -49,6 +50,7 @@ type BoardMode = "board" | "calendar" | "archive";
 type Props = {
   initialBoard: BoardView;
   initialArchivedCards: ArchivedCardView[];
+  initialLabels?: BoardCardView["labels"];
   initialReviewer: { id: string; name: string } | null;
   initialView?: BoardMode;
   pagination?: BoardPaginationState;
@@ -163,20 +165,27 @@ const boardKeyboardCoordinates: KeyboardCoordinateGetter = (event, args) => {
   return sortableKeyboardCoordinates(event, { ...args, context: { ...args.context, droppableContainers } });
 };
 
-export function BoardClient({ initialBoard, initialArchivedCards, initialReviewer, initialView = "board", pagination }: Props) {
+export function BoardClient({ initialBoard, initialArchivedCards, initialLabels = [], initialReviewer, initialView = "board", pagination }: Props) {
   const board = initialBoard;
   const router = useRouter();
   const dndContextId = useId();
   const [columns, setColumns] = useState(initialBoard.columns);
   const [archivedCards, setArchivedCards] = useState(initialArchivedCards);
+  const [loadedBoard, setLoadedBoard] = useState(initialBoard);
+  if (loadedBoard !== initialBoard) {
+    setLoadedBoard(initialBoard);
+    setColumns(initialBoard.columns);
+    setArchivedCards(initialArchivedCards);
+  }
   const [view, setView] = useState<BoardMode>(initialView);
   const archiveView = view === "archive";
   const paged = (pagination?.pageCount ?? 1) > 1;
-  const pageBacked = paged || Boolean(pagination?.query || pagination?.month);
-  const allowCardMove = !pagination?.query && !pagination?.month;
+  const filteredPage = Boolean(pagination?.query || pagination?.month || pagination?.labelIds?.length || pagination?.due);
+  const pageBacked = paged || filteredPage;
+  const allowCardMove = !filteredPage;
   const [searchText, setSearchText] = useState(pagination?.query ?? "");
-  const [selectedLabelIds, setSelectedLabelIds] = useState<string[]>([]);
-  const [dueFilter, setDueFilter] = useState("");
+  const [selectedLabelIds, setSelectedLabelIds] = useState(pagination?.labelIds ?? []);
+  const [dueFilter, setDueFilter] = useState<CardPageFilter["due"] | "">(pagination?.due ?? "");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [newListName, setNewListName] = useState("");
   const [showAddList, setShowAddList] = useState(false);
@@ -214,10 +223,17 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
     return true;
   }
 
-  function navigateBoard(mode: BoardMode, criteria: { query?: string; month?: string } = {}) {
+  function navigateBoard(mode: BoardMode, criteria: Omit<CardPageFilter, "due"> & { due?: CardPageFilter["due"] | "" } = {}) {
     const search = new URLSearchParams();
     if (mode !== "board") search.set("view", mode);
-    if (mode === "board" && criteria.query) search.set("q", criteria.query);
+    if (mode === "board") {
+      const query = criteria.query ?? pagination?.query;
+      const labelIds = criteria.labelIds ?? pagination?.labelIds;
+      const due = criteria.due ?? pagination?.due;
+      if (query) search.set("q", query);
+      if (labelIds?.length) search.set("labels", labelIds.join(","));
+      if (due) search.set("due", due);
+    }
     if (mode === "calendar" && criteria.month) search.set("month", criteria.month);
     startPageLoad(() => router.push(`/boards/${board.id}${search.size ? `?${search}` : ""}`));
   }
@@ -284,6 +300,7 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
       await apiRequest<void>(`/api/lists/${column.id}`, { method: "DELETE" });
       setColumns((current) => current.filter((item) => item.id !== column.id).map((item, position) => ({ ...item, position })));
       setDeleteTarget(null);
+      refreshPage();
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "We couldn’t delete that list.");
     } finally {
@@ -353,8 +370,8 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
     return next;
   }
 
-  async function moveCard(cardId: string, destinationId: string, position: number) {
-    if (!allowCardMove) throw new Error("Clear the board search before moving cards.");
+  async function moveCard(cardId: string, destinationId: string, position: number, atEnd = false) {
+    if (!allowCardMove) throw new Error("Clear board filters before moving cards.");
     if (busyRef.current) throw new Error("Another change is still saving. Please wait and try again.");
     const previous = columns;
     const next = applyOptimisticMove(previous, cardId, destinationId, position);
@@ -364,7 +381,8 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
     setError("");
     try {
       const offset = previous.find((column) => column.id === destinationId)?.cardOffset ?? 0;
-      await apiRequest(`/api/cards/${cardId}/move`, { method: "POST", body: JSON.stringify({ listId: destinationId, position: offset + position }) });
+      const move = atEnd ? { listId: destinationId, placement: "end" } : { listId: destinationId, position: offset + position };
+      await apiRequest(`/api/cards/${cardId}/move`, { method: "POST", body: JSON.stringify(move) });
       refreshPage();
     } catch (requestError) {
       setColumns(previous);
@@ -414,13 +432,14 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
     } else if (destination) {
       const cardId = String(event.active.id);
       const source = columns.find((column) => column.cards.some((card) => card.id === cardId));
-      if (source?.id === destination.listId && source.cards.findIndex((card) => card.id === cardId) === destination.position) return;
-      void moveCard(cardId, destination.listId, destination.position).catch(() => undefined);
+      const atEnd = destination.beforeId === null;
+      if (!atEnd && source?.id === destination.listId && source.cards.findIndex((card) => card.id === cardId) === destination.position) return;
+      void moveCard(cardId, destination.listId, destination.position, atEnd).catch(() => undefined);
     }
   }
 
   function updateCardFront(cardId: string, updates: Partial<BoardCardView> & { archived?: boolean }) {
-    if (updates.archived || pagination?.query || pagination?.month) refreshPage();
+    if (updates.archived || filteredPage) refreshPage();
     if (updates.archived) {
       const source = columns.find((column) => column.cards.some((card) => card.id === cardId));
       const card = source?.cards.find((item) => item.id === cardId);
@@ -495,7 +514,7 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
   }
 
   const boardCards = columns.flatMap((column) => column.cards);
-  const boardLabels = Array.from(new Map(boardCards.flatMap((card) => card.labels).map((label) => [label.id, label])).values());
+  const boardLabels = Array.from(new Map([...initialLabels, ...boardCards.flatMap((card) => card.labels)].map((label) => [label.id, label])).values());
   const normalizedSearch = (pageBacked ? pagination?.query ?? "" : searchText.trim()).toLocaleLowerCase();
   const filteredColumns = columns.map((column) => ({
     ...column,
@@ -507,11 +526,22 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
   }));
   const matchingCardCount = filteredColumns.reduce((count, column) => count + column.cards.length, 0);
   const hasFilters = Boolean(normalizedSearch || selectedLabelIds.length || dueFilter);
+  function changeLabels(labelIds: string[]) {
+    if (pageBacked) navigateBoard("board", { labelIds });
+    else setSelectedLabelIds(labelIds);
+  }
+
+  function changeDue(value: string) {
+    const due = value === "overdue" || value === "week" || value === "no-date" ? value : "";
+    if (pageBacked) navigateBoard("board", { due });
+    else setDueFilter(due);
+  }
+
   function clearFilters() {
     setSearchText("");
     setSelectedLabelIds([]);
     setDueFilter("");
-    if (pagination?.query) navigateBoard("board");
+    if (filteredPage) navigateBoard("board", { query: "", labelIds: [], due: "" });
   }
 
   function openCopiedBrief({ card, listId, position }: BriefCopyResult) {
@@ -584,10 +614,10 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
         </form>
         <div className="grid gap-2 labels-filter"><Label id="labels-filter-label" htmlFor="labels-filter-trigger">Labels</Label><DropdownMenu><DropdownMenuTrigger asChild><Button id="labels-filter-trigger" variant="outline" className="justify-between" aria-labelledby="labels-filter-label labels-filter-trigger">{selectedLabelIds.length ? `${selectedLabelIds.length} selected` : "All labels"}<ChevronDown aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="start">
           {boardLabels.length === 0 && <DropdownMenuItem disabled>No labels</DropdownMenuItem>}
-          {boardLabels.map((label) => <DropdownMenuCheckboxItem key={label.id} checked={selectedLabelIds.includes(label.id)} onSelect={(event) => event.preventDefault()} onCheckedChange={(checked) => setSelectedLabelIds((current) => checked ? [...current, label.id] : current.filter((id) => id !== label.id))}><span className="label-filter-dot" style={{ backgroundColor: label.color }} />{label.name}</DropdownMenuCheckboxItem>)}
-          {selectedLabelIds.length > 0 && <><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => setSelectedLabelIds([])}>Clear labels</DropdownMenuItem></>}
+          {boardLabels.map((label) => <DropdownMenuCheckboxItem key={label.id} checked={selectedLabelIds.includes(label.id)} onSelect={(event) => event.preventDefault()} onCheckedChange={(checked) => changeLabels(checked ? [...selectedLabelIds, label.id] : selectedLabelIds.filter((id) => id !== label.id))}><span className="label-filter-dot" style={{ backgroundColor: label.color }} />{label.name}</DropdownMenuCheckboxItem>)}
+          {selectedLabelIds.length > 0 && <><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => changeLabels([])}>Clear labels</DropdownMenuItem></>}
         </DropdownMenuContent></DropdownMenu></div>
-        <Label className="grid gap-2 due-filter"><span>Due date</span><SelectField value={dueFilter || "any"} onValueChange={(value) => setDueFilter(value === "any" ? "" : value)}><SelectItem value="any">Any date</SelectItem><SelectItem value="overdue">Overdue</SelectItem><SelectItem value="week">Due this week</SelectItem><SelectItem value="no-date">No due date</SelectItem></SelectField></Label>
+        <Label className="grid gap-2 due-filter"><span>Due date</span><SelectField value={dueFilter || "any"} onValueChange={changeDue}><SelectItem value="any">Any date</SelectItem><SelectItem value="overdue">Overdue</SelectItem><SelectItem value="week">Due this week</SelectItem><SelectItem value="no-date">No due date</SelectItem></SelectField></Label>
         {hasFilters && <Button variant="ghost" className="button-quiet" type="button" onClick={clearFilters}>Clear filters</Button>}
       </section>
       {hasFilters && matchingCardCount === 0 && <div className="filter-empty" role="status"><span>No cards match your filters.</span><Button variant="ghost" className="button-quiet" type="button" onClick={clearFilters}>Clear filters</Button></div>}
@@ -651,7 +681,7 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialReviewe
       </section>
       </TabsContent>}
       {pagination && <BoardPagination {...pagination} view={view} />}
-      <footer className="board-footer"><span>{view === "board" && (allowCardMove ? draggingCardId ? "Drop the card into another list or position." : "Drag a card to reorder it, or use Move to." : "Clear the search to move cards.")}</span><Button asChild variant="link"><Link href="/"><ArrowLeft aria-hidden="true" />All boards</Link></Button></footer>
+      <footer className="board-footer"><span>{view === "board" && (allowCardMove ? draggingCardId ? "Drop the card into another list or position." : "Drag a card to reorder it, or use Move to." : "Clear filters to move cards.")}</span><Button asChild variant="link"><Link href="/"><ArrowLeft aria-hidden="true" />All boards</Link></Button></footer>
 
       {activeCardId && <CardDetail key={activeCardId} boardId={board.id} cardId={activeCardId} columns={columns} initialPosition={activePosition} onClose={() => setActiveCardId(null)} onRestoreFocus={() => restoreCardFocus(activeCardId)} onCardChange={updateCardFront} onMove={allowCardMove ? moveCard : undefined} onBriefCopied={openCopiedBrief} />}
       <ConfirmDelete onRestoreFocus={() => { (deleteFocusRef.current?.isConnected ? deleteFocusRef.current : boardHeadingRef.current)?.focus(); }} open={Boolean(deleteTarget)} title={deleteTarget ? `Delete “${deleteTarget.kind === "list" ? deleteTarget.value.name : deleteTarget.value.title}”?` : "Delete?"} description={deleteTarget?.kind === "list" ? "This permanently deletes the list and all its active cards, including cards on other pages. This cannot be undone." : "This permanently deletes this card and all of its details. This cannot be undone."} busy={busy} error={error} onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget?.kind === "list") void deleteList(deleteTarget.value); else if (deleteTarget) void permanentlyDeleteCard(deleteTarget.value); }} />
