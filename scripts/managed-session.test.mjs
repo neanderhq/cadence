@@ -65,11 +65,12 @@ test('managed exchanges enforce admission and lease budgets while preserving sig
   t.mock.method(native, 'verifyIdToken', async (token, checkRevoked) => {
     assert.equal(checkRevoked, undefined);
     const fixture = Buffer.from(token.split('.')[1], 'base64url').toString('utf8');
-    const separate = /^(independent-account|pending-verification-|disabled-account|revoked-account)/.test(fixture);
+    const separate = /^(independent-account|pending-verification-|disabled-account|revoked-account|changed-account)/.test(fixture);
     const uid = separate ? fixture : 'session-fixture';
     const authTime = fixture === 'stale-token' ? now - 5 * 60_000 : now;
     return { uid, email: uid + '@example.invalid', email_verified: true, auth_time: Math.floor(authTime / 1000) };
   });
+  let changingAccountReads = 0;
   const verified = t.mock.method(native, 'getUser', async uid => {
     if (uid.startsWith('pending-verification-')) {
       verificationStarted[Number(uid.at(-1))]?.resolve();
@@ -81,7 +82,10 @@ test('managed exchanges enforce admission and lease budgets while preserving sig
       await pauseAccount.promise;
       return { disabled: true };
     }
-    if (uid === 'revoked-account') return { disabled: false, tokensValidAfterTime: new Date(now + 1000).toISOString() };
+    if (uid === 'revoked-account') return { disabled: false, email: uid + '@example.invalid', emailVerified: true, tokensValidAfterTime: new Date(now + 1000).toISOString() };
+    if (uid === 'changed-account' && ++changingAccountReads === 2) return {
+      disabled: false, email: 'new-account@example.invalid', emailVerified: true,
+    };
     return { disabled: uid === 'disabled-account', email: uid + '@example.invalid', emailVerified: true };
   });
   const path = origin + '/api/auth/managed';
@@ -109,7 +113,13 @@ test('managed exchanges enforce admission and lease budgets while preserving sig
   assert.equal((await exchange('stale-token')).status, 401);
   assert.equal(verified.mock.callCount(), verifiedBeforeStale);
   assert.equal((await exchange('disabled-account')).status, 401);
-  assert.equal((await exchange('revoked-account')).status, 401);
+  for (const subject of ['revoked-account', 'changed-account']) {
+    const reduced = await exchange(subject);
+    assert.equal(reduced.status, 401);
+    assert.equal(cookie(reduced), undefined);
+    assert.deepEqual(await counts(), { leases: 1, issuances: 1 });
+  }
+  assert.equal(changingAccountReads, 2);
 
   holdSessionAccount = true;
   const heldAccount = exchange('pending-same-account');
