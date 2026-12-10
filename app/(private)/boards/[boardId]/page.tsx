@@ -11,7 +11,7 @@ import { boardReviewers, boards, lists } from "../../../../server/schema";
 
 type Context = {
   params: Promise<{ boardId: string }>;
-  searchParams: Promise<{ page?: string | string[]; view?: string | string[] }>;
+  searchParams: Promise<{ page?: string | string[]; view?: string | string[]; q?: string | string[]; month?: string | string[] }>;
 };
 
 export default async function BoardPage({ params, searchParams }: Context) {
@@ -20,14 +20,20 @@ export default async function BoardPage({ params, searchParams }: Context) {
   const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session) redirect("/login");
 
-  const { page: rawPage, view } = await searchParams;
+  const { page: rawPage, view, q, month } = await searchParams;
   const parsedPage = typeof rawPage === "string" && /^\d+$/.test(rawPage) ? Number(rawPage) : 1;
   const requestedPage = Number.isSafeInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1;
-  const page = await withReadSnapshot((db) => readBoard(db, boardId, session.user.id, requestedPage, view));
+  const initialView = view === "archive" || view === "calendar" ? view : "board";
+  const query = initialView === "board" && typeof q === "string" ? q.trim().slice(0, 200) : undefined;
+  const calendarMonth = initialView === "calendar"
+    ? (typeof month === "string" && /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month) ? month : new Date().toISOString().slice(0, 7))
+    : undefined;
+  const page = await withReadSnapshot((db) => readBoard(db, boardId, session.user.id, requestedPage, initialView, query, calendarMonth));
   return page ?? notFound();
 }
 
-async function readBoard(db: ReadDatabase, boardId: string, userId: string, requestedPage: number, view?: string | string[]) {
+async function readBoard(db: ReadDatabase, boardId: string, userId: string, requestedPage: number,
+  initialView: "board" | "calendar" | "archive", query?: string, month?: string) {
   const [board] = await db.select({ id: boards.id, name: boards.name, ownerId: boards.ownerId }).from(boards)
     .leftJoin(boardReviewers, and(eq(boardReviewers.boardId, boards.id), eq(boardReviewers.reviewerId, userId)))
     .where(and(eq(boards.id, boardId), or(eq(boards.ownerId, userId), eq(boardReviewers.reviewerId, userId)))).limit(1);
@@ -36,7 +42,8 @@ async function readBoard(db: ReadDatabase, boardId: string, userId: string, requ
   const isOwner = board.ownerId === userId;
   const boardLists = await db.select().from(lists).where(eq(lists.boardId, board.id))
     .orderBy(asc(lists.position), asc(lists.id));
-  const { page, pageCount, cards } = await loadBoardCardPage(db, board.id, isOwner, requestedPage);
+  const display = isOwner ? { query, month } : {};
+  const { page, pageCount, cards } = await loadBoardCardPage(db, board.id, isOwner, requestedPage, display);
   const columns: BoardColumnView[] = boardLists.map((list) => ({
     id: list.id,
     name: list.name,
@@ -61,10 +68,10 @@ async function readBoard(db: ReadDatabase, boardId: string, userId: string, requ
   }
 
   const boardView: BoardView = { id: board.id, name: board.name, columns };
-  const pagination = { page, pageCount };
+  const pagination = { page, pageCount, ...display };
   if (!isOwner) return <ReviewerBoard key={page} board={boardView} pagination={pagination} />;
 
-  const initialView = view === "archive" || view === "calendar" ? view : "board";
-  return <BoardClient key={`${page}:${initialView}`} initialBoard={boardView} initialArchivedCards={archivedCards}
+  const revision = pageCount > 1 || query || month ? cards.map((card) => [card.view.id, card.listId, card.listIndex, card.archived]) : [];
+  return <BoardClient key={JSON.stringify([page, initialView, query, month, revision])} initialBoard={boardView} initialArchivedCards={archivedCards}
     initialReviewer={await boardReviewer(board.id, db)} initialView={initialView} pagination={pagination} />;
 }

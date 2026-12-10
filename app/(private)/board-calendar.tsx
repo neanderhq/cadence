@@ -21,10 +21,12 @@ type Props = {
   columns: BoardColumnView[];
   headingRef: RefObject<HTMLHeadingElement | null>;
   onOpen: (id: string, trigger: HTMLButtonElement) => void;
+  selectedMonth?: string;
+  onMonthChange?: (month: string) => void;
 };
 
-export function BoardCalendar({ columns, headingRef, onOpen }: Props) {
-  const [month, setMonth] = useState(firstDay);
+export function BoardCalendar({ columns, headingRef, onOpen, selectedMonth, onMonthChange }: Props) {
+  const [month, setMonth] = useState(() => selectedMonth ? new Date(selectedMonth + "-01T00:00:00.000Z") : firstDay());
   const monthKey = dateKey(month).slice(0, 7);
   const today = dateKey(new Date());
   const days = new Map<string, { id: string; title: string; list: string }[]>();
@@ -39,7 +41,12 @@ export function BoardCalendar({ columns, headingRef, onOpen }: Props) {
   function changeMonth(offset: number) {
     const next = new Date(month);
     next.setUTCMonth(month.getUTCMonth() + offset);
-    setMonth(next);
+    chooseMonth(next);
+  }
+
+  function chooseMonth(next: Date) {
+    if (onMonthChange) onMonthChange(dateKey(next).slice(0, 7));
+    else setMonth(next);
   }
 
   function renderDay(date: Date, agenda: boolean) {
@@ -62,7 +69,7 @@ export function BoardCalendar({ columns, headingRef, onOpen }: Props) {
       <h2 id="calendar-month" ref={headingRef} tabIndex={-1} aria-live="polite">{monthFormat.format(month)}</h2>
       <div className="calendar-navigation" aria-label="Month navigation" role="group">
         <Button variant="ghost" size="icon" className="button-quiet" type="button" onClick={() => changeMonth(-1)} aria-label="Previous month"><ChevronLeft aria-hidden="true" /></Button>
-        <Button variant="ghost" className="button-quiet" type="button" onClick={() => setMonth(firstDay())}>Today</Button>
+        <Button variant="ghost" className="button-quiet" type="button" onClick={() => chooseMonth(firstDay())}>Today</Button>
         <Button variant="ghost" size="icon" className="button-quiet" type="button" onClick={() => changeMonth(1)} aria-label="Next month"><ChevronRight aria-hidden="true" /></Button>
       </div>
     </div>

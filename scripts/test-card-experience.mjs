@@ -1,6 +1,63 @@
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
 
+export async function verifyPagedBoard(context, origin, db) {
+  const headers = { origin };
+  const post = async (path, data) => {
+    const response = await context.request.post(origin + path, { headers, data });
+    assert.equal(response.status(), 201, await response.text());
+    return response.json();
+  };
+  const board = await post("/api/boards", { name: "Fictional paged planning" });
+  const boardApi = `/api/boards/${board.id}`;
+  const page = await context.newPage();
+  try {
+    const primary = await post(boardApi + "/lists", { name: "Planning" });
+    const later = await post(boardApi + "/lists", { name: "Later work" });
+    await db.query(`
+      INSERT INTO cards (list_id, title, position)
+      SELECT $1,'Fixture card ' || position,position FROM generate_series(1,105) position
+    `, [primary.id]);
+    const due = new Date().toISOString().slice(0, 7) + "-15T12:00:00.000Z";
+    await db.query("INSERT INTO cards (list_id,title,position,due_date) VALUES ($1,$2,106,$3)", [later.id, "Hidden deadline", due]);
+    await page.goto(origin + "/boards/" + board.id);
+    await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
+    await expect(page.locator(".task-card-open").filter({ hasText: "Hidden deadline" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Actions for Later work" }).click();
+    await page.getByRole("menuitem", { name: "Delete list" }).click();
+    const confirmation = page.getByRole("alertdialog");
+    await expect(confirmation).toContainText("all its active cards, including cards on other pages");
+    await confirmation.getByRole("button", { name: "Cancel" }).click();
+
+    const beforeAppend = await db.query("SELECT max(position) AS position FROM cards WHERE list_id=$1", [primary.id]);
+    const column = page.locator(".list-column").filter({ has: page.getByRole("heading", { name: "Planning", exact: true }) });
+    await column.getByRole("button", { name: "Add card", exact: true }).click();
+    await column.getByRole("textbox", { name: "New card title in Planning" }).fill("Appended after the first page");
+    const saved = page.waitForResponse(response => response.url().endsWith(`/api/lists/${primary.id}/cards`) && response.request().method() === "POST");
+    await column.getByRole("button", { name: "Save card", exact: true }).click();
+    assert.equal((await saved).status(), 201);
+    await expect(column.getByRole("button", { name: "Add card", exact: true })).toBeEnabled();
+    await expect(page.locator(".task-card-open").filter({ hasText: "Appended after the first page" })).toHaveCount(0);
+    const appended = await db.query("SELECT position FROM cards WHERE list_id=$1 AND title=$2", [primary.id, "Appended after the first page"]);
+    assert.ok(appended.rows[0].position > beforeAppend.rows[0].position);
+
+    const search = page.getByRole("searchbox", { name: "Search cards" });
+    await search.fill("Hidden deadline");
+    await search.press("Enter");
+    await expect(page.locator(".task-card-open").filter({ hasText: "Hidden deadline" })).toBeVisible();
+    await page.getByRole("tab", { name: "Calendar" }).click();
+    await expect(page.getByRole("button", { name: /Hidden deadline/ }).first()).toBeVisible();
+    await page.getByRole("button", { name: "Next month" }).click();
+    await expect(page.getByText("No cards are due this month.")).toBeVisible();
+    await page.getByRole("button", { name: "Previous month" }).click();
+    await expect(page.getByRole("button", { name: /Hidden deadline/ }).first()).toBeVisible();
+  } finally {
+    await page.close();
+    const response = await context.request.delete(origin + boardApi, { headers });
+    assert.equal(response.status(), 204, await response.text());
+  }
+}
+
 export async function verifyCardExperience(browser, context, origin, board, firstList) {
   const page = await context.newPage();
   const boardPath = origin + "/boards/" + board.id;
@@ -43,6 +100,8 @@ export async function verifyCardExperience(browser, context, origin, board, firs
     assert.equal(response.status(), 201);
     createdCardId = (await response.json()).id;
     const card = page.locator(".task-card-open").filter({ hasText: originalTitle });
+    await expect(page.locator(`#add-card-${firstList.id}`)).toBeFocused();
+    await expect(card).toBeEnabled();
     await card.press("Enter");
 
     const editor = page.getByRole("dialog");

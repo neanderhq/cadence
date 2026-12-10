@@ -1,11 +1,23 @@
-import { and, asc, count, eq, getTableColumns, inArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, getTableColumns, gte, inArray, lt, sql } from "drizzle-orm";
 import type { ReadDatabase } from "./db";
 import { cardLabels, cards, checklistItems, comments, labels, lists } from "./schema";
 
 const PAGE_SIZE = 100;
 
-export async function loadBoardCardPage(db: ReadDatabase, boardId: string, includeArchived: boolean, requestedPage: number) {
-  const onBoard = and(eq(lists.boardId, boardId), includeArchived ? undefined : eq(cards.archived, false));
+type CardPageFilter = { query?: string; month?: string };
+
+export async function loadBoardCardPage(db: ReadDatabase, boardId: string, includeArchived: boolean, requestedPage: number, filter: CardPageFilter = {}) {
+  const { query, month } = filter;
+  const firstDay = month ? new Date(month + "-01T00:00:00.000Z") : undefined;
+  const nextMonth = firstDay ? new Date(firstDay) : undefined;
+  if (nextMonth) nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
+  const onBoard = and(
+    eq(lists.boardId, boardId),
+    includeArchived && !query && !firstDay ? undefined : eq(cards.archived, false),
+    query ? sql`strpos(lower(concat_ws(' ', ${cards.title}, ${cards.description})), lower(${query})) > 0` : undefined,
+    firstDay ? gte(cards.dueDate, firstDay) : undefined,
+    nextMonth ? lt(cards.dueDate, nextMonth) : undefined,
+  );
   const [{ total }] = await db.select({ total: count() }).from(cards)
     .innerJoin(lists, eq(cards.listId, lists.id)).where(onBoard);
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
