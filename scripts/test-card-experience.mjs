@@ -328,6 +328,13 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await expect(drawer).toHaveAccessibleName("Last calendar card");
     await expect(drawer.locator('input[aria-label="Due date"]')).toHaveValue(nextCalendarDate);
     const undated = await post(`/api/lists/${later.id}/cards`, { title:"Undated calendar destination" });
+    const {rows:[datedDestination]}=await db.query(
+      "INSERT INTO cards(list_id,title,position,due_date) VALUES ($1,'Dated calendar destination',9000,$2) RETURNING id",
+      [later.id,nextCalendarDate],
+    );
+    await page.goto(boardPath+"?view=calendar&month="+nextCalendarDate.slice(0,7));
+    await expect(page.getByRole("button",{name:/^Dated calendar destination/})).toBeVisible();
+    await page.getByRole("button",{name:/^Last calendar card/}).click();
     const moveFromCalendar = drawer.getByRole("region",{name:"Move to",exact:true});
     await moveFromCalendar.getByRole("combobox",{name:"List",exact:true}).click();
     await page.getByRole("option",{name:"Later work",exact:true}).click();
@@ -341,7 +348,7 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     assert.equal(calendarOrder[0].id,lastCalendarCard.id);
     assert.ok(calendarOrder.some(card=>card.id===undated.id));
     await drawer.getByRole("button",{name:"Close card details"}).click();
-    await db.query("DELETE FROM cards WHERE id=ANY($1::uuid[])",[[undated.id,...calendarCards.map(card=>card.id)]]);
+    await db.query("DELETE FROM cards WHERE id=ANY($1::uuid[])",[[undated.id,datedDestination.id,...calendarCards.map(card=>card.id)]]);
 
     await page.goto(boardPath);
     await page.getByRole("button",{name:"Actions for Planning"}).click();

@@ -414,7 +414,8 @@ export function BoardClient({
 
   async function moveCard(cardId: string, destinationId: string, position: number, anchor?: CardMoveAnchor | "end") {
     const target = columns.find((column) => column.id === destinationId);
-    if (anchor === undefined && target?.cards[position]?.id === cardId) return;
+    const firstListPosition = pageBacked && view === "calendar" && position === 0 && anchor === undefined;
+    if (!firstListPosition && anchor === undefined && target?.cards[position]?.id === cardId) return;
     if (busyRef.current) throw new Error("Another change is still saving. Please wait and try again.");
     const previous = columns;
     const next = applyOptimisticMove(previous, cardId, destinationId, position);
@@ -423,7 +424,7 @@ export function BoardClient({
     setError("");
     try {
       let relative = anchor;
-      if (pageBacked && !relative) {
+      if (pageBacked && !relative && !firstListPosition) {
         const shown = target?.cards.filter((card) => card.id !== cardId) ?? [];
         const before = shown[position];
         const after = shown.at(-1);
