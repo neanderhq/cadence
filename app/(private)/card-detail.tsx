@@ -58,7 +58,7 @@ type Props = {
   onClose: () => void;
   onRestoreFocus?: () => void;
   reviewOnly?: boolean;
-  onCardChange?: (cardId: string, updates: Partial<BoardCardView> & { archived?: boolean }) => void;
+  onCardChange?: (cardId: string, updates: Partial<BoardCardView> & { archived?: boolean }, catalogChanged?: boolean) => void;
   onBriefCopied?: (result: BriefCopyResult) => void;
   onMove?: (cardId: string, listId: string, position: number) => Promise<void>;
 };
@@ -272,7 +272,7 @@ export function CardDetail({ boardId, cardId, columns, initialPosition, onClose,
       setNewLabelName("");
       const next = [...assignedLabels, label];
       setAssignedLabels(next);
-      onCardChange?.(cardId, { labels: next });
+      onCardChange?.(cardId, { labels: next }, true);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "We couldn’t create that label.");
     } finally {

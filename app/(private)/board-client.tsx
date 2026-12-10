@@ -374,6 +374,8 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialLabels 
   }
 
   async function moveCard(cardId: string, destinationId: string, position: number, anchor?: CardMoveAnchor | "end") {
+    const target = columns.find((column) => column.id === destinationId);
+    if (anchor === undefined && target?.cards[position]?.id === cardId) return;
     if (busyRef.current) throw new Error("Another change is still saving. Please wait and try again.");
     const previous = columns;
     const next = applyOptimisticMove(previous, cardId, destinationId, position);
@@ -381,7 +383,6 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialLabels 
     setColumns(next);
     setError("");
     try {
-      const target = previous.find((column) => column.id === destinationId);
       let relative = anchor;
       if (pageBacked && !relative) {
         const shown = target?.cards.filter((card) => card.id !== cardId) ?? [];
@@ -453,8 +454,9 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialLabels 
     }
   }
 
-  function updateCardFront(cardId: string, updates: Partial<BoardCardView> & { archived?: boolean }) {
-    if (updates.archived || filteredPage) refreshPage();
+  function updateCardFront(cardId: string, updates: Partial<BoardCardView> & { archived?: boolean }, catalogChanged = false) {
+    if (catalogChanged && labelPagination) startPageLoad(() => router.refresh());
+    else if (updates.archived || filteredPage) refreshPage();
     if (updates.archived) {
       const source = columns.find((column) => column.cards.some((card) => card.id === cardId));
       const card = source?.cards.find((item) => item.id === cardId);

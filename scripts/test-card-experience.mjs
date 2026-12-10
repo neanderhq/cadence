@@ -15,6 +15,22 @@ export async function verifyPagedBoard(context, origin, db) {
     const primary = await post(boardApi + "/lists", { name: "Planning" });
     const later = await post(boardApi + "/lists", { name: "Later work" });
     const earlier = await post(boardApi + "/lists", { name: "Earlier work" });
+    const boardPath = origin + "/boards/" + board.id;
+    await db.query("INSERT INTO cards(list_id,title,position) VALUES ($1,'Prior fixture A',0),($1,'Prior fixture B',1)",[earlier.id]);
+    await page.goto(boardPath);
+    await page.getByRole("button", { name: "Prior fixture A", exact: true }).click();
+    const detail = page.getByRole("dialog");
+    await detail.getByRole("textbox", { name: "New label name" }).fill("Fresh label");
+    await detail.getByRole("button", { name: "Create label", exact: true }).click();
+    await expect(detail.getByRole("button", { name: "Fresh label", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
+    await expect(detail).toHaveCount(0);
+    await page.getByRole("button", { name: /All labels/ }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Fresh label", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".task-card-open")).toHaveCount(1);
+    await expect(page.getByRole("button", {name:"Prior fixture A",exact:true})).toBeVisible();
+    await db.query("DELETE FROM labels WHERE board_id=$1 AND name='Fresh label'", [board.id]);
     await db.query(`
       INSERT INTO cards (list_id, title, position)
       SELECT $1,'Fixture card ' || position,position FROM generate_series(0,104) position
@@ -26,8 +42,6 @@ export async function verifyPagedBoard(context, origin, db) {
     await db.query(`INSERT INTO labels(board_id,name,color)
       SELECT $1,'Catalog label '||lpad(i::text,2,'0'),'#2563eb' FROM generate_series(1,25) i`,[board.id]);
     await db.query("INSERT INTO card_labels(card_id,label_id) VALUES($1,$2)",[deadline.id,label.id]);
-    await db.query("INSERT INTO cards(list_id,title,position) VALUES ($1,'Prior fixture A',0),($1,'Prior fixture B',1)",[earlier.id]);
-    const boardPath = origin + "/boards/" + board.id;
     const hiddenDeadline = page.locator(".task-card-open").filter({ hasText: "Hidden deadline" });
     await page.goto(boardPath);
     await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
@@ -111,6 +125,20 @@ export async function verifyPagedBoard(context, origin, db) {
     const {rows:relativeOrder}=await db.query("SELECT title FROM cards WHERE list_id=$1 ORDER BY position",[earlier.id]);
     assert.deepEqual(relativeOrder.slice(-3).map(item=>item.title),["Filtered move anchor","Filtered move source","Hidden trailing fixture"]);
     await expect(page.getByRole("searchbox",{name:"Search cards"})).toHaveValue("Filtered move");
+    await db.query(`UPDATE cards SET position=position+1 WHERE list_id=$1
+      AND position>=(SELECT position FROM cards WHERE id=$2)`, [earlier.id, filteredMove.id]);
+    await db.query(`INSERT INTO cards(list_id,title,position)
+      SELECT $1,'Hidden in between',position-1 FROM cards WHERE id=$2`, [earlier.id, filteredMove.id]);
+    await page.reload();
+    const savedOrder = async () => (await db.query("SELECT title FROM cards WHERE list_id=$1 ORDER BY position", [earlier.id])).rows;
+    const beforeNoop = await savedOrder();
+    const anchorCard = page.locator(".task-card").filter({ hasText: "Filtered move anchor" });
+    await anchorCard.getByRole("button", { name: "Move to", exact: true }).click();
+    const submitUnchanged = anchorCard.getByRole("button", {name:"Move",exact:true});
+    await submitUnchanged.click();
+    await expect(submitUnchanged).toBeEnabled();
+    assert.deepEqual(await savedOrder(), beforeNoop);
+    await db.query("DELETE FROM cards WHERE list_id=$1 AND title='Hidden in between'", [earlier.id]);
 
     const { rows: [dragSource, dragAnchor] } = await db.query(`
       INSERT INTO cards(list_id,title,position) VALUES
