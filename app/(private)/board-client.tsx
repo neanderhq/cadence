@@ -200,6 +200,7 @@ export function BoardClient({
   const absoluteMoveControls=pageBacked && (view==="calendar" || (view==="board" && paged && !filteredPage));
   const [searchText, setSearchText] = useState(pagination?.query ?? "");
   const [selectedLabelIds, setSelectedLabelIds] = useState(pagination?.labelIds ?? []);
+  const pendingLabelIds = useRef(selectedLabelIds);
   const [dueFilter, setDueFilter] = useState<CardPageFilter["due"] | "">(pagination?.due ?? "");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [newListName, setNewListName] = useState("");
@@ -250,11 +251,16 @@ export function BoardClient({
         setColumns(result.columns);
         setArchivedCards(result.archivedCards);
         setSearchedPage({ pagination: result.pagination, labelPagination: result.labelPagination, labels: result.labels });
-        setSelectedLabelIds(result.pagination.labelIds ?? []);
+        pendingLabelIds.current = result.pagination.labelIds ?? [];
+        setSelectedLabelIds(pendingLabelIds.current);
         setDueFilter(result.pagination.due ?? "");
         setError("");
       } catch (requestError) {
-        if (sequence === searchRequest.current) setError(requestError instanceof Error ? requestError.message : "We couldn’t load those cards.");
+        if (sequence === searchRequest.current) {
+          pendingLabelIds.current = pagination?.labelIds ?? [];
+          setSelectedLabelIds(pendingLabelIds.current);
+          setError(requestError instanceof Error ? requestError.message : "We couldn’t load those cards.");
+        }
       }
     });
   }
@@ -509,7 +515,11 @@ export function BoardClient({
     if (catalogChanged && !pageBacked && view === "board" && (localQuery || selectedLabelIds.length || dueFilter)) {
       loadSearchedPage({ query: localQuery, labelIds: selectedLabelIds, due: dueFilter || undefined, labelPage: labelPagination?.page });
     } else if (catalogChanged && labelPagination && !searchedPage) startPageLoad(() => router.refresh());
-    else if (catalogChanged || updates.archived || filteredPage) refreshPage();
+    else {
+      const changesFilter = updates.title !== undefined || updates.description !== undefined
+        || updates.dueDate !== undefined || updates.labels !== undefined;
+      if (catalogChanged || updates.archived || (filteredPage && changesFilter)) refreshPage();
+    }
     if (updates.archived) {
       const source = columns.find((column) => column.cards.some((card) => card.id === cardId));
       const card = source?.cards.find((item) => item.id === cardId);
@@ -598,8 +608,10 @@ export function BoardClient({
   const matchingCardCount = filteredColumns.reduce((count, column) => count + column.cards.length, 0);
   const hasFilters = Boolean(normalizedSearch || selectedLabelIds.length || dueFilter);
   function changeLabels(labelIds: string[]) {
+    if (labelIds.length > labelSelectionLimit) return;
+    pendingLabelIds.current = labelIds;
+    setSelectedLabelIds(labelIds);
     if (pageBacked) navigateBoard("board", { labelIds });
-    else setSelectedLabelIds(labelIds);
   }
 
   function changeDue(value: string) {
@@ -610,6 +622,7 @@ export function BoardClient({
 
   function clearFilters() {
     setSearchText("");
+    pendingLabelIds.current = [];
     setSelectedLabelIds([]);
     setDueFilter("");
     if (filteredPage) navigateBoard("board", { query: "", labelIds: [], due: "" });
@@ -684,7 +697,7 @@ export function BoardClient({
         </form>
         <div className="grid gap-2 labels-filter"><Label id="labels-filter-label" htmlFor="labels-filter-trigger">Labels</Label><DropdownMenu><DropdownMenuTrigger asChild><Button id="labels-filter-trigger" variant="outline" className="justify-between" aria-labelledby="labels-filter-label labels-filter-trigger">{selectedLabelIds.length ? `${selectedLabelIds.length} selected` : "All labels"}<ChevronDown aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="start">
           {boardLabels.length === 0 && <DropdownMenuItem disabled>No labels</DropdownMenuItem>}
-          {boardLabels.map((label) => <DropdownMenuCheckboxItem key={label.id} checked={selectedLabelIds.includes(label.id)} disabled={selectedLabelIds.length >= labelSelectionLimit && !selectedLabelIds.includes(label.id)} onSelect={(event) => event.preventDefault()} onCheckedChange={(checked) => changeLabels(checked ? [...selectedLabelIds, label.id] : selectedLabelIds.filter((id) => id !== label.id))}><span className="label-filter-dot" style={{ backgroundColor: label.color }} />{label.name}</DropdownMenuCheckboxItem>)}
+          {boardLabels.map((label) => <DropdownMenuCheckboxItem key={label.id} checked={selectedLabelIds.includes(label.id)} disabled={selectedLabelIds.length >= labelSelectionLimit && !selectedLabelIds.includes(label.id)} onSelect={(event) => event.preventDefault()} onCheckedChange={(checked) => changeLabels(checked ? [...pendingLabelIds.current, label.id] : pendingLabelIds.current.filter((id) => id !== label.id))}><span className="label-filter-dot" style={{ backgroundColor: label.color }} />{label.name}</DropdownMenuCheckboxItem>)}
           {labelPagination && (labelPagination.page > 1 || labelPagination.hasNext) && <>
             <DropdownMenuSeparator />
             {labelPagination.page > 1 && <DropdownMenuItem disabled={loadingPage} onSelect={(event) => { event.preventDefault(); navigateBoard("board", { labelPage: labelPagination.page - 1 }); }}>Previous labels</DropdownMenuItem>}

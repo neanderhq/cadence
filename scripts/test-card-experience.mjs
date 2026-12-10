@@ -401,6 +401,72 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
       await drawer.getByRole('button',{name:'Close card details'}).click();
       await expect(search).toHaveValue('Calendar label card');
       await expect(unrelated).toHaveCount(0);
+
+      const searchedCard=page.locator('.task-card-open').filter({hasText:'Calendar label card'});
+      await searchedCard.click();
+      await drawer.getByRole('textbox',{name:'New checklist item'}).fill('Saved checklist item');
+      await drawer.getByRole('button',{name:'Add',exact:true}).click();
+      const check=drawer.getByRole('checkbox',{name:'Mark Saved checklist item complete'});
+      await expect(check).toBeVisible();
+      const heldWrite=Promise.withResolvers(),receivedWrite=Promise.withResolvers();
+      const checklistPattern='**/api/checklist-items/*';
+      const reads=[];
+      const observe=request=>{
+        if(request.method()==='POST'&&request.url().endsWith(labelBoardApi+'/card-page'))reads.push(request);
+      };
+      await page.route(checklistPattern,async route=>{
+        receivedWrite.resolve();
+        await heldWrite.promise;
+        await route.continue();
+      });
+      page.on('request',observe);
+      try {
+        const saved=page.waitForResponse(response=>response.url().includes('/api/checklist-items/')&&response.request().method()==='PATCH');
+        await check.click();
+        await receivedWrite.promise;
+        heldWrite.resolve();
+        assert.equal((await saved).status(),200);
+        await drawer.getByRole('button',{name:'Close card details'}).click();
+        await expect(searchedCard.getByText('1 of 1 checklist items complete')).toBeVisible();
+        assert.equal(reads.length,0,'An optimistic count change does not requery the filtered board');
+      } finally {
+        heldWrite.resolve();
+        page.off('request',observe);
+        await page.unroute(checklistPattern);
+      }
+
+      const {rows:[labelTwo]}=await db.query("SELECT id FROM labels WHERE board_id=$1 AND name='Label 2'",[labelBoard.id]);
+      const searchPattern='**'+labelBoardApi+'/card-page';
+      const heldFirst=Promise.withResolvers(),receivedFirst=Promise.withResolvers(),continuedFirst=Promise.withResolvers();
+      let interceptedFirst=false;
+      await page.route(searchPattern,async route=>{
+        const {labelIds}=route.request().postDataJSON();
+        if(labelIds?.length===1&&!labelIds.includes(labelTwo.id)){
+          interceptedFirst=true;
+          receivedFirst.resolve();
+          await heldFirst.promise;
+          try { await route.continue(); } finally { continuedFirst.resolve(); }
+        } else {
+          await route.continue();
+        }
+      });
+      try {
+        await page.getByRole('button',{name:/All labels/}).click();
+        await page.getByRole('menuitemcheckbox',{name:'Label 1',exact:true}).click();
+        await receivedFirst.promise;
+        const secondSearch=page.waitForResponse(response=>response.url().endsWith(labelBoardApi+'/card-page')
+          &&response.request().postDataJSON().labelIds?.includes(labelTwo.id));
+        await page.getByRole('menuitemcheckbox',{name:'Label 2',exact:true}).click();
+        const response=await secondSearch;
+        assert.equal(response.status(),200);
+        assert.equal(response.request().postDataJSON().labelIds.length,2);
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('button',{name:/2 selected/})).toBeVisible();
+      } finally {
+        heldFirst.resolve();
+        if(interceptedFirst)await continuedFirst.promise;
+        await page.unroute(searchPattern);
+      }
       await db.query("DELETE FROM labels WHERE board_id=$1 AND name='Shows under current search'",[labelBoard.id]);
       await page.goto(origin+'/boards/'+labelBoard.id);
       await page.getByRole('tab',{name:'Calendar',exact:true}).click();
