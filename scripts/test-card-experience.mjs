@@ -467,14 +467,37 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
       await search.fill('Calendar label card');
       await expect(unrelated).toHaveCount(0);
       await page.locator('.task-card-open').filter({hasText:'Calendar label card'}).click();
-      await drawer.getByRole('textbox',{name:'New label name'}).fill('Shows under current search');
-      const [filteredPage]=await Promise.all([
-        page.waitForResponse(response=>response.url().endsWith(labelBoardApi+'/card-page')&&response.request().method()==='POST'),
-        drawer.getByRole('button',{name:'Create label',exact:true}).click(),
-      ]);
-      assert.equal(filteredPage.status(),200);
-      assert.equal(filteredPage.request().postDataJSON().query,'Calendar label card');
-      await drawer.getByRole('button',{name:'Close card details'}).click();
+      const cardPath=origin+'/api/cards/'+visible.id;
+      const pendingSave=Promise.withResolvers(),releaseSave=Promise.withResolvers();
+      const descriptionAfterLabel='A saved description survives refreshed move positions.';
+      await page.route(cardPath,async route=>{
+        if(route.request().method()==='PATCH'&&route.request().postDataJSON()?.description===descriptionAfterLabel){
+          pendingSave.resolve();
+          await releaseSave.promise;
+        }
+        await route.continue();
+      });
+      try {
+        await drawer.getByRole('button',{name:/, edit description$/}).click();
+        await drawer.getByRole('textbox',{name:'Description',exact:true}).fill(descriptionAfterLabel);
+        await drawer.getByRole('textbox',{name:'New label name'}).fill('Shows under current search');
+        await pendingSave.promise;
+        const [filteredPage]=await Promise.all([
+          page.waitForResponse(response=>response.url().endsWith(labelBoardApi+'/card-page')&&response.request().method()==='POST'),
+          drawer.getByRole('button',{name:'Create label',exact:true}).click(),
+        ]);
+        assert.equal(filteredPage.status(),200);
+        assert.equal(filteredPage.request().postDataJSON().query,'Calendar label card');
+        await expect(drawer.getByRole('spinbutton',{name:'Position'})).toBeVisible();
+        releaseSave.resolve();
+        await drawer.getByRole('button',{name:'Close card details'}).click();
+        await page.locator('.task-card-open').filter({hasText:'Calendar label card'}).click();
+        await expect(drawer.getByRole('button',{name:descriptionAfterLabel+', edit description'})).toBeVisible();
+        await drawer.getByRole('button',{name:'Close card details'}).click();
+      } finally {
+        releaseSave.resolve();
+        await page.unroute(cardPath);
+      }
       await expect(search).toHaveValue('Calendar label card');
       await expect(unrelated).toHaveCount(0);
 
