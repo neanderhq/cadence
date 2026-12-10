@@ -12,7 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { initializeApp as adminApp, deleteApp as deleteAdminApp } from 'firebase-admin/app';
 import { getAuth as adminAuth } from 'firebase-admin/auth';
 import { initializeApp, deleteApp } from '@firebase/app';
-import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from '@firebase/auth';
+import { applyActionCode, getAuth, connectAuthEmulator, createUserWithEmailAndPassword, sendEmailVerification, signInWithEmailAndPassword, signOut } from '@firebase/auth';
 
 const require = createRequire(import.meta.url);
 async function unusedPort() {
@@ -65,6 +65,16 @@ export async function startAuthEmulator() {
   } catch (error) { await closeProcess(); throw error; }
 }
 
+export async function redeemEmulatorVerification(auth, config, email) {
+  assert.equal(new URL(config.emulatorUrl).hostname, '127.0.0.1');
+  const response = await fetch(config.emulatorUrl + '/emulator/v1/projects/' + config.projectId + '/tenants/' + config.tenantId + '/oobCodes');
+  assert.equal(response.status, 200);
+  const { oobCodes } = await response.json();
+  const verification = oobCodes.find(code => code.email === email && code.requestType === 'VERIFY_EMAIL');
+  assert.ok(verification, 'The native Auth emulator produced a verification email action');
+  await applyActionCode(auth, verification.oobCode);
+}
+
 export async function nativeLogin(context, origin, credentials, create = false) {
   const response = await context.get(origin + '/api/auth/managed');
   assert.equal(response.status(), 200, await response.text());
@@ -74,7 +84,12 @@ export async function nativeLogin(context, origin, credentials, create = false) 
   try {
     const auth = getAuth(app); auth.tenantId = config.tenantId;
     connectAuthEmulator(auth, config.emulatorUrl, { disableWarnings: true });
-    const signed = await (create ? createUserWithEmailAndPassword : signInWithEmailAndPassword)(auth, credentials.email, credentials.password);
+    if (create) {
+      const { user } = await createUserWithEmailAndPassword(auth, credentials.email, credentials.password);
+      await sendEmailVerification(user);
+      await redeemEmulatorVerification(auth, config, credentials.email);
+    }
+    const signed = await signInWithEmailAndPassword(auth, credentials.email, credentials.password);
     const result = await context.post(origin + '/api/auth/managed', { headers: { origin }, data: {
       idToken: await signed.user.getIdToken(), name: credentials.name,
     } });

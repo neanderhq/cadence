@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { expect } from '@playwright/test';
 import { Client } from 'pg';
 import { initializeApp, deleteApp } from '@firebase/app';
-import { applyActionCode, connectAuthEmulator, getAuth } from '@firebase/auth';
+import { connectAuthEmulator, getAuth } from '@firebase/auth';
+import { redeemEmulatorVerification } from './test-native-auth.mjs';
 
 const desktop = { width: 1440, height: 1000 };
 const phone = { width: 375, height: 812 };
@@ -41,15 +42,12 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
   async function redeemVerification(context, email) {
     const config = await (await context.request.get(origin + '/api/auth/managed')).json();
     assert.equal(new URL(config.emulatorUrl).hostname, '127.0.0.1');
-    const oob = await (await fetch(config.emulatorUrl + '/emulator/v1/projects/' + config.projectId + '/tenants/' + config.tenantId + '/oobCodes')).json();
-    const verification = oob.oobCodes.find(code => code.email === email && code.requestType === 'VERIFY_EMAIL');
-    assert.ok(verification, 'The native Auth emulator produced a verification email action');
     const nativeApp = initializeApp(config, randomUUID());
     try {
       const auth = getAuth(nativeApp);
       auth.tenantId = config.tenantId;
       connectAuthEmulator(auth, config.emulatorUrl, { disableWarnings: true });
-      await applyActionCode(auth, verification.oobCode);
+      await redeemEmulatorVerification(auth, config, email);
     } finally { await deleteApp(nativeApp); }
   }
   async function signup(page, details, existing = false) {
