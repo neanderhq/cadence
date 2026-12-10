@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { applicationDefault, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth as firebaseAuth } from "firebase-admin/auth";
 import { and, eq, gt } from "drizzle-orm";
-import { maintainCopyRequests } from "./brief-copy-retries";
 import { getDb } from "./db";
 import { session, user } from "./schema";
 
@@ -56,7 +55,6 @@ async function getSession({ headers }: { headers: Headers }) {
   try {
     const native = await tenantAuth().getUser(claim.profile.nativeIdentity.slice(prefix.length));
     if (native.disabled || claim.lease.createdAt.getTime() < Date.parse(native.tokensValidAfterTime ?? "")) return null;
-    await maintainCopyRequests();
     return { user: claim.profile, session: claim.lease };
   } catch (error) {
     if ((error as { code?: string }).code === "auth/user-not-found") return null;

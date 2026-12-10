@@ -4,11 +4,12 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import EmbeddedPostgres from 'embedded-postgres';
 import { require as requireTsx } from 'tsx/cjs/api';
 
-test('deleted brief copies remain deleted during the retry window without retaining titles', async () => {
+test('copy maintenance preserves retries without delaying authenticated reads', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'cadence-copy-'));
   const password = randomUUID();
   const postgres = new EmbeddedPostgres({
@@ -29,6 +30,7 @@ test('deleted brief copies remain deleted during the retry window without retain
     process.env.DATABASE_URL = url.href;
     const { getDb } = requireTsx('../server/db.ts', import.meta.url);
     const { copyBoardCard, deleteBoardCard } = requireTsx('../server/card-order.ts', import.meta.url);
+    const { maintainCopyRequests } = requireTsx('../server/brief-copy-retries.ts', import.meta.url);
     const db = getDb();
     client = db.$client;
     await migrate(db, { migrationsFolder: 'drizzle' });
@@ -47,6 +49,49 @@ test('deleted brief copies remain deleted during the retry window without retain
     await client.query(
       'INSERT INTO brief_copies (board_id, request_id, source_id, destination_id, title, copy_id) VALUES ($1, $2, $3, $4, $5, $6)',
       [board.id, legacy.id, source.id, list.id, legacy.title, legacyCopy.id]);
+
+    const nativeEnvironment = {
+      NEANDER_AUTH_PROJECT_ID: 'demo-cadence-copy', NEANDER_AUTH_TENANT_ID: 'fixture',
+      NEANDER_AUTH_API_KEY: 'fixture', NEANDER_AUTH_DOMAIN: 'example.invalid',
+      FIREBASE_AUTH_EMULATOR_HOST: undefined,
+    };
+    for (const [key, value] of Object.entries(nativeEnvironment)) {
+      const original = process.env[key];
+      t.after(() => { if (original === undefined) delete process.env[key]; else process.env[key] = original; });
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+    const { sessionCookieName, sessionId, tenantAuth } = requireTsx('../server/auth.ts', import.meta.url);
+    const { GET: getMe } = requireTsx('../app/api/me/route.ts', import.meta.url);
+    t.mock.method(Object.getPrototypeOf(tenantAuth()), 'getUser', async () => ({ disabled: false }));
+    const lease = sessionId('fixture-session');
+    await client.query('UPDATE "user" SET native_identity=$2 WHERE id=$1',[owner,'fixture/'+owner]);
+    await client.query(`INSERT INTO session (id,token,user_id,expires_at,updated_at)
+      VALUES ($1,$1,$2,now()+interval '1 minute',now())`,[lease,owner]);
+    const holder = await client.connect();
+    let maintenance;
+    try {
+      await holder.query('BEGIN');
+      await holder.query('LOCK TABLE brief_copies IN ACCESS EXCLUSIVE MODE');
+      maintenance = maintainCopyRequests();
+      let waiting;
+      for (let attempt=0; attempt<50; attempt++) {
+        ({rows:[waiting]}=await holder.query(`SELECT EXISTS (
+          SELECT 1 FROM pg_locks WHERE relation='brief_copies'::regclass AND NOT granted
+        ) AS blocked`));
+        if(waiting.blocked) break;
+        await delay(10);
+      }
+      assert.ok(waiting?.blocked);
+      const response = await getMe(new Request('http://127.0.0.1:3000/api/me', {
+        headers: { cookie: sessionCookieName()+'=fixture-session' },
+      }));
+      assert.equal(response.status,200);
+      assert.equal((await response.json()).id,owner);
+    } finally {
+      await holder.query('ROLLBACK');
+      holder.release();
+      await maintenance;
+    }
 
     const current = { title: 'New fixture copy', id: randomUUID() };
     const submit = ({ title, id }) => copyBoardCard(owner, source.id, list.id, title, id);
