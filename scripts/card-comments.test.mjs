@@ -129,7 +129,6 @@ test('board owners can free a comment slot after revoking reviewer access', asyn
     if (/^begin/i.test(text)) { db.exec('BEGIN'); return { rows: [] }; }
     if (/^(commit|rollback)$/i.test(text)) { db.exec(text); return { rows: [] }; }
     if (config.text === 'SELECT pg_advisory_xact_lock(hashtextextended($1, 3))') return { rows: [] };
-    if (config.text === "SELECT pg_advisory_xact_lock(hashtextextended('cadence/brief-copy-retries', 0))") return { rows: [] };
     if (config.text.includes('"brief_copies"')) return { rows: [] };
     let sql = config.text.replace(/ for (?:no key update|share(?: of "cards")?)$/i, '');
     // The fixture's NOT NULL constraints apply the column defaults for explicit NULLs.

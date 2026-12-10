@@ -1,7 +1,8 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import { ApiError } from "./api";
+import { scrubLegacyCopyRequests } from "./brief-copy-retries";
 import { getDb } from "./db";
-import { cards, lists } from "./schema";
+import { briefCopies, cards, lists } from "./schema";
 
 async function lockBoardLists(transaction: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0], boardId: string) {
   await transaction.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${boardId}, 1))`);
@@ -92,6 +93,10 @@ export async function deleteBoardList(boardId: string, listId: string) {
           .where(eq(cards.id, card.id));
       }
     }
+    const removedCards = transaction.select({ id: cards.id }).from(cards).where(eq(cards.listId, listId));
+    await scrubLegacyCopyRequests(transaction, Date.now(), and(eq(briefCopies.boardId, boardId),
+      or(eq(briefCopies.destinationId, listId), inArray(briefCopies.copyId, removedCards),
+        inArray(briefCopies.sourceId, removedCards)))!);
     await transaction.delete(lists).where(eq(lists.id, listId));
     listIds.splice(index, 1);
     await persistOrder(transaction, listIds);

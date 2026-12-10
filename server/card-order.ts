@@ -1,6 +1,7 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, or, sql } from "drizzle-orm";
 import { ApiError } from "./api";
-import { clearedCopyRequestId, copyRequestFingerprint, copyRequestState, maintainCopyRequests } from "./brief-copy-retries";
+import { maintainCopyRequests, scrubLegacyCopyRequests } from "./brief-copy-retries";
+import { clearedCopyRequestId, copyRequestFingerprint, copyRequestState } from "./brief-copy-state.mjs";
 import { getDb } from "./db";
 import { boards, briefCopies, cardLabels, cards, checklistItems, comments, labels, lists } from "./schema";
 
@@ -188,11 +189,12 @@ export async function copyBoardCard(userId: string, sourceId: string, destinatio
 }
 
 export async function deleteBoardCard(userId: string, cardId: string) {
-  await maintainCopyRequests();
   return getDb().transaction(async (transaction) => {
     const currentCard = await ownedBoardCard(transaction, userId, cardId);
     await lockBoard(transaction, currentCard.boardId);
     const card = await ownedBoardCard(transaction, userId, cardId);
+    await scrubLegacyCopyRequests(transaction, Date.now(), and(eq(briefCopies.boardId, card.boardId),
+      or(eq(briefCopies.copyId, card.id), eq(briefCopies.sourceId, card.id)))!);
     await transaction.delete(cards).where(eq(cards.id, card.id));
     const order = await orderedCardIds(transaction, card.listId);
     await persistOrder(transaction, card.listId, [...order.active, ...order.archived]);

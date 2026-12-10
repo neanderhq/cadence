@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import EmbeddedPostgres from 'embedded-postgres';
 import { require as requireTsx } from 'tsx/cjs/api';
+import { clearedCopyRequestId } from '../server/brief-copy-state.mjs';
+
+const exec = promisify(execFile);
 
 test('copy maintenance preserves retries without delaying authenticated reads', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'cadence-copy-'));
@@ -31,6 +36,11 @@ test('copy maintenance preserves retries without delaying authenticated reads', 
     const { getDb } = requireTsx('../server/db.ts', import.meta.url);
     const { copyBoardCard, deleteBoardCard } = requireTsx('../server/card-order.ts', import.meta.url);
     const { maintainCopyRequests } = requireTsx('../server/brief-copy-retries.ts', import.meta.url);
+    const { DELETE: deleteCard } = requireTsx('../app/api/cards/[cardId]/route.ts', import.meta.url);
+    const { DELETE: deleteList } = requireTsx('../app/api/lists/[listId]/route.ts', import.meta.url);
+    const { POST: copyCard } = requireTsx('../app/api/cards/[cardId]/copy/route.ts', import.meta.url);
+    let now = Date.now();
+    t.mock.method(Date, 'now', () => now);
     const db = getDb();
     client = db.$client;
     await migrate(db, { migrationsFolder: 'drizzle' });
@@ -51,6 +61,7 @@ test('copy maintenance preserves retries without delaying authenticated reads', 
       [board.id, legacy.id, source.id, list.id, legacy.title, legacyCopy.id]);
 
     const nativeEnvironment = {
+      CADENCE_APP_URL: 'http://127.0.0.1:3000',
       NEANDER_AUTH_PROJECT_ID: 'demo-cadence-copy', NEANDER_AUTH_TENANT_ID: 'fixture',
       NEANDER_AUTH_API_KEY: 'fixture', NEANDER_AUTH_DOMAIN: 'example.invalid',
       FIREBASE_AUTH_EMULATOR_HOST: undefined,
@@ -66,7 +77,7 @@ test('copy maintenance preserves retries without delaying authenticated reads', 
     const lease = sessionId('fixture-session');
     await client.query('UPDATE "user" SET native_identity=$2 WHERE id=$1',[owner,'fixture/'+owner]);
     await client.query(`INSERT INTO session (id,token,user_id,expires_at,updated_at)
-      VALUES ($1,$1,$2,now()+interval '1 minute',now())`,[lease,owner]);
+      VALUES ($1,$1,$2,now()+interval '10 minutes',now())`,[lease,owner]);
     const holder = await client.connect();
     let maintenance;
     try {
@@ -116,6 +127,66 @@ test('copy maintenance preserves retries without delaying authenticated reads', 
     }
     const { rows: remaining } = await client.query('SELECT id FROM cards WHERE list_id = $1', [list.id]);
     assert.deepEqual(remaining, [source]);
+
+    const { rows: [destination] } = await client.query('INSERT INTO lists (board_id, name) VALUES ($1, $2) RETURNING id',
+      [board.id, 'Legacy destination']);
+    const { rows: [deletedCard, deletedThroughList] } = await client.query(
+      'INSERT INTO cards (list_id, title, position) VALUES ($1, $2, 0), ($3, $4, 0) RETURNING id',
+      [list.id, 'Remove this card', destination.id, 'Remove with its list']);
+    const deletedLegacy = [
+      { requestId: randomUUID(), title: 'Historic card copy', listId: list.id, copyId: deletedCard.id },
+      { requestId: randomUUID(), title: 'Historic list copy', listId: destination.id, copyId: deletedThroughList.id },
+    ];
+    await client.query(`
+      INSERT INTO brief_copies (board_id, request_id, source_id, destination_id, title)
+      SELECT $1, gen_random_uuid(), $2, $3, 'Historic retry ' || n FROM generate_series(1, 130) AS n
+    `, [board.id, source.id, list.id]);
+    for (const { requestId, listId, title, copyId } of deletedLegacy) {
+      await client.query(`
+        INSERT INTO brief_copies (board_id, request_id, source_id, destination_id, title, copy_id)
+        VALUES ($1, $2, $3, $4, $5, $6)
+      `, [board.id, requestId, source.id, listId, title, copyId]);
+    }
+    const origin = 'http://127.0.0.1:3000';
+    const apiRequest = (path, method, data) => new Request(origin + path, {
+      method, headers: { origin, 'content-type': 'application/json', cookie: sessionCookieName()+'=fixture-session' },
+      body: data === undefined ? undefined : JSON.stringify(data),
+    });
+    assert.equal((await deleteCard(apiRequest('/api/cards/' + deletedCard.id, 'DELETE'),
+      { params: Promise.resolve({cardId: deletedCard.id}) })).status, 204);
+    assert.equal((await deleteList(apiRequest('/api/lists/' + destination.id, 'DELETE'),
+      { params: Promise.resolve({listId: destination.id}) })).status, 204);
+    const { rows: scrubbed } = await client.query('SELECT source_id, destination_id, title, copy_id FROM brief_copies WHERE request_id=ANY($1::uuid[])',
+      [deletedLegacy.map(({requestId}) => requestId)]);
+    assert.equal(scrubbed.length, 2);
+    for (const row of scrubbed) {
+      assert.equal(row.source_id, clearedCopyRequestId);
+      assert.equal(row.destination_id, clearedCopyRequestId);
+      assert.equal(row.copy_id, null);
+      assert.match(row.title, /\|[0-9a-f]{64}$/);
+    }
+    const replay = ({requestId, title, listId}) => copyCard(apiRequest('/api/cards/' + source.id + '/copy', 'POST',
+      { requestId, title, listId }), { params: Promise.resolve({cardId: source.id}) });
+    for (const entry of deletedLegacy) {
+      assert.equal((await replay(entry)).status, 409);
+    }
+
+    for (const expected of [130, 0]) {
+      const { stdout } = await exec(process.execPath, ['.neander/scrub-copy-retries.mjs']);
+      assert.match(stdout, new RegExp(`Converted ${expected} legacy Cadence copy retries`));
+    }
+    const { rows: [legacyRemaining] } = await client.query('SELECT count(*)::int AS count FROM brief_copies WHERE source_id<>$1',
+      [clearedCopyRequestId]);
+    assert.equal(legacyRemaining.count, 0);
+    now += 60_001;
+    const expired = randomUUID();
+    await client.query(`
+      INSERT INTO brief_copies (board_id, request_id, source_id, destination_id, title) VALUES ($1, $2, $3, $3, $4)
+    `, [board.id, expired, clearedCopyRequestId, new Date(now).toISOString() + '|' + '0'.repeat(64)]);
+    assert.equal((await replay(deletedLegacy[0])).status, 409);
+    const { rows: liveRequests } = await client.query('SELECT request_id FROM brief_copies WHERE request_id=ANY($1::uuid[])',
+      [[expired, deletedLegacy[0].requestId]]);
+    assert.deepEqual(liveRequests, [{ request_id: deletedLegacy[0].requestId }]);
   } finally {
     if (previousUrl === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = previousUrl;
