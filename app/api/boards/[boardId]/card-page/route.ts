@@ -1,4 +1,5 @@
 import { and, eq } from "drizzle-orm";
+import { labelSelectionLimit } from "../../../../../lib/board-filters";
 import { ApiError, handleApi, optionalText, pathId, readJson } from "../../../../../server/api";
 import { labelsPerPage, loadBoardPageData, type CardPageFilter } from "../../../../../server/board-card-page";
 import { withReadSnapshot } from "../../../../../server/db";
@@ -22,7 +23,7 @@ export function POST(request: Request, { params }: { params: Promise<{ boardId: 
       throw new ApiError(400, "Due date filter is invalid.");
     }
     if (body.labelIds !== undefined && (!Array.isArray(body.labelIds) ||
-        body.labelIds.length > 100 || body.labelIds.some(id => typeof id !== "string"))) {
+        body.labelIds.length > labelSelectionLimit || body.labelIds.some(id => typeof id !== "string"))) {
       throw new ApiError(400, "Label filters are invalid.");
     }
     const labelIds = (body.labelIds as string[] | undefined)?.map(pathId);

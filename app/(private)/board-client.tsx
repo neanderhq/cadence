@@ -27,6 +27,7 @@ import { SignOutButton } from "../sign-out-button";
 import { apiRequest } from "./client-api";
 import { BoardCalendar } from "./board-calendar";
 import { BoardPagination, type BoardPaginationState } from "./board-pagination";
+import { labelSelectionLimit } from "../../lib/board-filters";
 import type { BoardPageData, CardPageFilter } from "../../server/board-card-page";
 import { CardDetail, type BriefCopyResult } from "./card-detail";
 import { ReviewerAccessPanel } from "./reviewer-access-panel";
@@ -683,7 +684,7 @@ export function BoardClient({
         </form>
         <div className="grid gap-2 labels-filter"><Label id="labels-filter-label" htmlFor="labels-filter-trigger">Labels</Label><DropdownMenu><DropdownMenuTrigger asChild><Button id="labels-filter-trigger" variant="outline" className="justify-between" aria-labelledby="labels-filter-label labels-filter-trigger">{selectedLabelIds.length ? `${selectedLabelIds.length} selected` : "All labels"}<ChevronDown aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="start">
           {boardLabels.length === 0 && <DropdownMenuItem disabled>No labels</DropdownMenuItem>}
-          {boardLabels.map((label) => <DropdownMenuCheckboxItem key={label.id} checked={selectedLabelIds.includes(label.id)} onSelect={(event) => event.preventDefault()} onCheckedChange={(checked) => changeLabels(checked ? [...selectedLabelIds, label.id] : selectedLabelIds.filter((id) => id !== label.id))}><span className="label-filter-dot" style={{ backgroundColor: label.color }} />{label.name}</DropdownMenuCheckboxItem>)}
+          {boardLabels.map((label) => <DropdownMenuCheckboxItem key={label.id} checked={selectedLabelIds.includes(label.id)} disabled={selectedLabelIds.length >= labelSelectionLimit && !selectedLabelIds.includes(label.id)} onSelect={(event) => event.preventDefault()} onCheckedChange={(checked) => changeLabels(checked ? [...selectedLabelIds, label.id] : selectedLabelIds.filter((id) => id !== label.id))}><span className="label-filter-dot" style={{ backgroundColor: label.color }} />{label.name}</DropdownMenuCheckboxItem>)}
           {labelPagination && (labelPagination.page > 1 || labelPagination.hasNext) && <>
             <DropdownMenuSeparator />
             {labelPagination.page > 1 && <DropdownMenuItem disabled={loadingPage} onSelect={(event) => { event.preventDefault(); navigateBoard("board", { labelPage: labelPagination.page - 1 }); }}>Previous labels</DropdownMenuItem>}

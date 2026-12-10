@@ -425,6 +425,23 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
       ]);
       assert.equal(firstPosition.status(),200);
       assert.equal((await db.query('SELECT id FROM cards WHERE list_id=$1 ORDER BY position,id LIMIT 1',[list.id])).rows[0].id,paddingId);
+      const {rows:limitLabels}=await db.query(`INSERT INTO labels(board_id,name,color)
+        SELECT $1,'Threshold filter '||lpad(i::text,3,'0'),'#2563eb' FROM generate_series(1,108) i RETURNING id`,[labelBoard.id]);
+      await db.query(`INSERT INTO card_labels(card_id,label_id)
+        SELECT id,$2 FROM cards WHERE list_id=$1 AND title='Calendar label card'`,[list.id,limitLabels[0].id]);
+      const filters=new URLSearchParams({labels:limitLabels.map(label=>label.id).join(',')});
+      await page.goto(origin+'/boards/'+labelBoard.id+'?'+filters);
+      await expect(page.getByRole('button',{name:/108 selected/})).toBeVisible();
+      const privateSearch=page.getByRole('searchbox',{name:'Search cards'});
+      await privateSearch.fill('Calendar label card');
+      const [atLimit]=await Promise.all([
+        page.waitForResponse(response=>response.url().endsWith(labelBoardApi+'/card-page')&&response.request().method()==='POST'),
+        privateSearch.press('Enter'),
+      ]);
+      assert.equal(atLimit.request().postDataJSON().labelIds.length,108);
+      assert.equal(atLimit.status(),200);
+      await expect(page.locator('.task-card-open')).toHaveCount(1);
+      await expect(page.locator('.task-card-open').filter({hasText:'Calendar label card'})).toBeVisible();
     } finally {
       const deleted=await context.request.delete(origin+labelBoardApi,{headers});
       assert.equal(deleted.status(),204);

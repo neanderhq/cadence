@@ -2,6 +2,7 @@ import { and, eq, or } from "drizzle-orm";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { BoardClient } from "../../board-client";
+import { labelQueryLengthLimit } from "../../../../lib/board-filters";
 import { ReviewerBoard } from "../../reviewer-board";
 import { boardReviewer } from "../../../../server/reviewer-access";
 import { labelsPerPage, loadBoardPageData, type CardPageFilter } from "../../../../server/board-card-page";
@@ -29,7 +30,7 @@ export default async function BoardPage({ params, searchParams }: Context) {
     ? (typeof month === "string" && /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month) ? month : new Date().toISOString().slice(0, 7))
     : undefined;
   const labelIds = initialView === "board" && typeof labelQuery === "string"
-    ? labelQuery.slice(0, 4000).split(",").filter(id => uuid.test(id)) : [];
+    ? labelQuery.slice(0, labelQueryLengthLimit).split(",").filter(id => uuid.test(id)) : [];
   const candidateLabelPage = typeof rawLabelPage === "string" && /^\d+$/.test(rawLabelPage) ? Number(rawLabelPage) : 1;
   const labelPage = candidateLabelPage > 0 && candidateLabelPage <= Math.floor(2_147_483_647 / labelsPerPage) ? candidateLabelPage : 1;
   const due = initialView === "board" && (dueQuery === "overdue" || dueQuery === "week" || dueQuery === "no-date") ? dueQuery : undefined;
