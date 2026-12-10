@@ -35,6 +35,7 @@ x-neander:
       name: CADENCE_COPY_RETRY_COMPATIBILITY
       required: false
       source: user
+      provider: null
   probes:
     - path: /api/health
       success_status_range: 2xx
