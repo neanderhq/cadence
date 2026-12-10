@@ -8,7 +8,7 @@ assert.equal(origin.protocol, 'https:');
 assert.equal(origin.href, origin.origin + '/');
 const email = process.env.NEANDER_CERTIFICATION_HOST_EMAIL;
 const password = process.env.NEANDER_CERTIFICATION_HOST_PASSWORD;
-assert.ok(email && password, 'Require a dedicated staging identity');
+assert.ok(email && password, 'Require the credentials for a dedicated, pre-provisioned and verified staging identity');
 
 let cookie;
 function app(path, method = 'GET', payload) {
@@ -41,17 +41,12 @@ function identity(action) {
 }
 
 assert.equal((await app('/api/boards')).status, 401, 'Boards require a session');
-let signedIn = await identity('signInWithPassword');
-if (signedIn.status === 400) {
-  const error = await signedIn.json();
-  assert.ok(['EMAIL_NOT_FOUND', 'INVALID_LOGIN_CREDENTIALS'].includes(error.error?.message),
-    'Live authentication failed');
-  signedIn = await identity('signUp');
-}
-const { idToken, localId } = await result(signedIn, 200, 'Sign in to the real staging tenant');
+const signedIn = await identity('signInWithPassword');
+const { idToken, localId } = await result(signedIn, 200, 'Sign in with the pre-provisioned staging identity in this tenant');
 assert.ok(idToken && localId);
 const session = await app('/api/auth/managed', 'POST', { idToken, name: 'Cadence staging certification' });
-const { user } = await result(session, 200, 'Exchange the tenant token for an app session');
+assert.notEqual(session.status, 428, 'Verify the staging identity email before running certification');
+const { user } = await result(session, 200, 'Exchange the verified tenant token for an app session');
 cookie = session.headers.getSetCookie()[0]?.split(';', 1)[0];
 assert.ok(cookie && user?.id);
 
