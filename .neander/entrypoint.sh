@@ -8,7 +8,7 @@ if [ -f "$bundle" ]; then
     case "$line" in *=*) ;; *) exit 1 ;; esac
     key=${line%%=*}
     case "$key" in
-      DATABASE_URL|CADENCE_APP_URL|NEANDER_AUTH_PROJECT_ID|NEANDER_AUTH_TENANT_ID|NEANDER_AUTH_API_KEY|NEANDER_AUTH_DOMAIN|NEANDER_AUTH_PROVIDERS) export "$line" ;;
+      DATABASE_URL|CADENCE_APP_URL|CADENCE_COPY_RETRY_COMPATIBILITY|NEANDER_AUTH_PROJECT_ID|NEANDER_AUTH_TENANT_ID|NEANDER_AUTH_API_KEY|NEANDER_AUTH_DOMAIN|NEANDER_AUTH_PROVIDERS) export "$line" ;;
       *) exit 1 ;;
     esac
   done < "$bundle"
