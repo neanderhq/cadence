@@ -201,7 +201,7 @@ export function BoardClient({
   const filteredPage = Boolean(pagination?.query || pagination?.month || pagination?.labelIds?.length || pagination?.due);
   const pageBacked = initialView === "archive" || Boolean(searchedPage) || paged || filteredPage ||
     Boolean(labelPagination && (labelPagination.page > 1 || labelPagination.hasNext));
-  const absoluteMoveControls=pageBacked && (view==="calendar" || (view==="board" && paged && !filteredPage));
+  const absoluteMoveControls=pageBacked && (view==="calendar" || (view==="board" && (paged || filteredPage)));
   const [searchText, setSearchText] = useState(pagination?.query ?? "");
   const [selectedLabelIds, setSelectedLabelIds] = useState(pagination?.labelIds ?? []);
   const pendingLabelIds = useRef(selectedLabelIds);
@@ -456,7 +456,8 @@ export function BoardClient({
   async function moveCard(cardId: string, destinationId: string, position: number, anchor?: CardMoveAnchor | "end") {
     const target = columns.find((column) => column.id === destinationId);
     const absolutePosition = absoluteMoveControls && anchor === undefined;
-    if (!absolutePosition && anchor === undefined && target?.cards[position]?.id === cardId) return;
+    if (anchor === undefined && target?.cards.some((card,index)=>
+      card.id===cardId && (absolutePosition?card.listIndex:index)===position)) return;
     if (busyRef.current) throw new Error("Another change is still saving. Please wait and try again.");
     const previous = columns;
     const next = absolutePosition ? previous : applyOptimisticMove(previous, cardId, destinationId, position);

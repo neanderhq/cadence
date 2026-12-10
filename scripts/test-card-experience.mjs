@@ -174,15 +174,14 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await filteredCard.getByRole("button",{name:"Move to",exact:true}).click();
     await filteredCard.getByRole("combobox",{name:"List",exact:true}).click();
     await page.getByRole("option",{name:"Earlier work",exact:true}).click();
-    await filteredCard.getByRole("combobox",{name:"Position",exact:true}).click();
-    await page.getByRole("option",{name:"2",exact:true}).click();
+    await filteredCard.getByRole("spinbutton",{name:"Position",exact:true}).fill("1");
     const [filteredResult]=await Promise.all([
       page.waitForResponse(response=>response.url().endsWith(`/api/cards/${filteredMove.id}/move`)),
       filteredCard.getByRole("button",{name:"Move",exact:true}).click(),
     ]);
     assert.equal(filteredResult.status(),200);
     const {rows:relativeOrder}=await db.query("SELECT title FROM cards WHERE list_id=$1 ORDER BY position",[earlier.id]);
-    assert.deepEqual(relativeOrder.slice(-3).map(item=>item.title),["Filtered move anchor","Filtered move source","Hidden trailing fixture"]);
+    assert.deepEqual(relativeOrder.slice(0,2).map(item=>item.title),["Filtered move source","Prior fixture A"]);
     await expect(page.getByRole("searchbox",{name:"Search cards"})).toHaveValue("Filtered move");
     await db.query(`UPDATE cards SET position=position+1 WHERE list_id=$1
       AND position>=(SELECT position FROM cards WHERE id=$2)`, [earlier.id, filteredMove.id]);

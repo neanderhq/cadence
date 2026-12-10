@@ -21,14 +21,22 @@ export async function loadBoardPageData(db: ReadDatabase, boardId: string, isOwn
   const display: CardPageFilter = isOwner ? { ...criteria, labelIds: selectedLabels.map(label => label.id) } : {};
   const archivedOnly = isOwner && archiveView;
   const { page, pageCount, cards:pageCards } = await loadBoardCardPage(db, boardId, isOwner, requestedPage, display, archivedOnly);
-  const unfilteredPaging = isOwner && !archivedOnly && pageCount>1 && !display.query && !display.month && !display.labelIds?.length && !display.due;
-  const activeTotals = unfilteredPaging ? await db.select({ listId:cards.listId, total:count() }).from(cards)
+  const filtered = Boolean(display.query || display.month || display.labelIds?.length || display.due);
+  const serverOrdering = isOwner && !archivedOnly && (pageCount>1 || filtered);
+  const activeTotals = serverOrdering ? await db.select({ listId:cards.listId, total:count() }).from(cards)
     .innerJoin(lists,eq(lists.id,cards.listId)).where(and(eq(lists.boardId,boardId),eq(cards.archived,false)))
     .groupBy(cards.listId) : [];
+  const absolutePositions = serverOrdering && filtered && pageCards.length ? await db.select({
+    id:cards.id,
+    index:sql<number>`(SELECT count(*) FROM cards earlier
+      WHERE earlier.list_id=${cards.listId} AND NOT earlier.archived
+        AND (earlier.position,earlier.id)<(${cards.position},${cards.id}))`.mapWith(Number),
+  }).from(cards).where(inArray(cards.id,pageCards.map(card=>card.view.id))) : [];
+  const absoluteById=new Map(absolutePositions.map(({id,index})=>[id,index]));
   const totalsByList=new Map(activeTotals.map(row=>[row.listId,row.total]));
   const columns: BoardColumnView[] = boardLists.map((list) => ({
     id: list.id, name: list.name, position: list.position, cards: [],
-    activeCount: unfilteredPaging ? totalsByList.get(list.id)??0 : undefined,
+    activeCount: serverOrdering ? totalsByList.get(list.id)??0 : undefined,
   }));
   const columnsById = new Map(columns.map((column) => [column.id, column]));
   const archivedCards: ArchivedCardView[] = [];
@@ -42,8 +50,9 @@ export async function loadBoardPageData(db: ReadDatabase, boardId: string, isOwn
         archivedAt: card.archivedAt?.toISOString() ?? null,
       });
     } else if (column) {
-      if (column.cards.length === 0) column.cardOffset = card.listIndex;
-      column.cards.push(unfilteredPaging ? {...card.view,listIndex:card.listIndex} : card.view);
+      const listIndex=absoluteById.get(card.view.id)??card.listIndex;
+      if (column.cards.length === 0) column.cardOffset = listIndex;
+      column.cards.push(serverOrdering ? {...card.view,listIndex} : card.view);
     }
   }
   return {
