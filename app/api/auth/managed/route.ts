@@ -45,15 +45,16 @@ export async function POST(request: Request) {
     if (!native.email || Date.now() / 1000 - native.auth_time > 300) throw new ApiError(401, "Sign in again.");
     const email = native.email.trim().toLowerCase();
     if (!email.includes("@")) throw new ApiError(401, "Sign in again.");
-    const current = await auth.getUser(native.uid);
-    if (current.disabled || current.email?.trim().toLowerCase() !== email) throw new ApiError(401, "Sign in again.");
-    if (native.email_verified !== true || !current.emailVerified) {
-      throw new ApiError(428, "Verify your email before signing in to Cadence.");
-    }
-    const displayName = current.displayName?.trim();
-    const name = (typeof input.name === "string" ? input.name.trim() : "")
-      || (displayName && displayName.length <= 120 ? displayName : email.split("@")[0]);
-    if (name.length > 120) throw new ApiError(400, "Name must be 120 characters or fewer.");
+    const requestedName = typeof input.name === "string" ? input.name.trim() : "";
+    const liveIdentity = async () => {
+      const current = await auth.getUser(native.uid);
+      if (current.disabled || current.email?.trim().toLowerCase() !== email) throw new ApiError(401, "Sign in again.");
+      if (native.email_verified !== true || !current.emailVerified) {
+        throw new ApiError(428, "Verify your email before signing in to Cadence.");
+      }
+      return current;
+    };
+    await liveIdentity();
     const { tenantId } = authConfiguration();
     const nativeIdentity = tenantId + "/" + native.uid;
     const cookie = randomBytes(32).toString("base64url");
@@ -61,6 +62,11 @@ export async function POST(request: Request) {
     const profile = await getDb().transaction(async (transaction) => {
       await transaction.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${nativeIdentity}, 5))`);
       await transaction.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${email}, 4))`);
+      // Read the live identity while owning both locks before binding it or retiring sessions.
+      const current = await liveIdentity();
+      const displayName = current.displayName?.trim();
+      const name = requestedName || (displayName && displayName.length <= 120 ? displayName : email.split("@")[0]);
+      if (name.length > 120) throw new ApiError(400, "Name must be 120 characters or fewer.");
       const [linked] = await transaction.select().from(user).where(eq(user.nativeIdentity, nativeIdentity));
       const emailChanged = linked && linked.email.trim().toLowerCase() !== email;
       let actor = linked?.emailVerified && !emailChanged ? linked : undefined;

@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, expect } from '@playwright/test';
 import { Client } from 'pg';
 import { verifyEditorialExperience } from './test-editorial-experience.mjs';
-import { startAuthEmulator, nativeLogin } from './test-native-auth.mjs';
+import { startAuthEmulator, nativeIdToken, nativeLogin } from './test-native-auth.mjs';
 import { verifyFirstUse } from './test-first-use.mjs';
 import { verifyCardExperience } from './test-card-experience.mjs';
 import { verifyListOrder } from './test-list-order.mjs';
@@ -82,7 +82,28 @@ async function verifyRetiredBinding(previousWasVerified = false) {
     editorialUsers.push(staleOwner);
     await db.query("INSERT INTO boards (id,owner_id,name) VALUES ($1,$2,'Separate stale board')", [staleBoard, staleOwner]);
     const native = await authFixture.auth.getUserByEmail(credentials.email);
-    await authFixture.auth.updateUser(native.uid, { email: newEmail, emailVerified: true });
+    const priorToken = await nativeIdToken(previous.request, origin.origin, credentials);
+    let pendingExchange;
+    await db.query('BEGIN');
+    try {
+      const identity = authFixture.environment.NEANDER_AUTH_TENANT_ID + '/' + native.uid;
+      await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,5))', [identity]);
+      pendingExchange = previous.request.post(origin.origin + '/api/auth/managed', {
+        headers, data: {idToken:priorToken}, timeout:15_000,
+      });
+      await expect.poll(async () => (await db.query(`
+        SELECT EXISTS (
+          SELECT 1 FROM pg_locks held JOIN pg_locks waiting
+            ON waiting.locktype=held.locktype AND waiting.database=held.database
+            AND waiting.classid=held.classid AND waiting.objid=held.objid AND waiting.objsubid=held.objsubid
+          WHERE held.pid=pg_backend_pid() AND held.locktype='advisory' AND held.granted AND NOT waiting.granted
+        ) AS waiting`
+      )).rows[0].waiting, {timeout:8000}).toBe(true);
+      await authFixture.auth.updateUser(native.uid, { email: newEmail, emailVerified: true });
+    } finally {
+      await db.query('ROLLBACK');
+    }
+    assert.equal((await pendingExchange).status(), 401);
     assert.equal((await previous.request.get(origin.origin + '/api/boards')).status(), 401);
 
     const reconnected = await nativeLogin(fresh.request, origin.origin, { ...credentials, email: newEmail });

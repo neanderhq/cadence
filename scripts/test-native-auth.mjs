@@ -81,7 +81,7 @@ export async function redeemEmulatorVerification(auth, config, email) {
   await applyActionCode(auth, verification.oobCode);
 }
 
-export async function nativeLogin(context, origin, credentials, create = false) {
+export async function nativeIdToken(context, origin, credentials, create = false) {
   const response = await context.get(origin + '/api/auth/managed');
   assert.equal(response.status(), 200, await response.text());
   const config = await response.json();
@@ -96,11 +96,15 @@ export async function nativeLogin(context, origin, credentials, create = false) 
       await redeemEmulatorVerification(auth, config, credentials.email);
     }
     const signed = await signInWithEmailAndPassword(auth, credentials.email, credentials.password);
-    const result = await context.post(origin + '/api/auth/managed', { headers: { origin }, data: {
-      idToken: await signed.user.getIdToken(), name: credentials.name,
-    } });
-    assert.equal(result.status(), 200, await result.text());
+    const token = await signed.user.getIdToken();
     await signOut(auth);
-    return result.json();
+    return token;
   } finally { await deleteApp(app); }
+}
+
+export async function nativeLogin(context, origin, credentials, create = false) {
+  const idToken = await nativeIdToken(context, origin, credentials, create);
+  const result = await context.post(origin + '/api/auth/managed', { headers: { origin }, data: { idToken, name: credentials.name } });
+  assert.equal(result.status(), 200, await result.text());
+  return result.json();
 }
