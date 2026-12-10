@@ -347,6 +347,16 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     const {rows:calendarOrder}=await db.query("SELECT id FROM cards WHERE list_id=$1 AND NOT archived ORDER BY position,id",[later.id]);
     assert.equal(calendarOrder[0].id,lastCalendarCard.id);
     assert.ok(calendarOrder.some(card=>card.id===undated.id));
+    await expect(moveFromCalendar.getByRole("combobox",{name:"List",exact:true})).toHaveText("Later work");
+    await moveFromCalendar.getByRole("combobox",{name:"Position",exact:true}).click();
+    await page.getByRole("option",{name:"2",exact:true}).click();
+    const [secondPositionMove] = await Promise.all([
+      page.waitForResponse(response=>response.url().endsWith(`/api/cards/${lastCalendarCard.id}/move`)),
+      moveFromCalendar.getByRole("button",{name:"Move card",exact:true}).click(),
+    ]);
+    assert.equal(secondPositionMove.status(),200);
+    const {rows:secondPosition}=await db.query("SELECT id FROM cards WHERE list_id=$1 AND NOT archived ORDER BY position,id LIMIT 2",[later.id]);
+    assert.deepEqual(secondPosition.map(card=>card.id),[calendarOrder[1].id,lastCalendarCard.id]);
     await drawer.getByRole("button",{name:"Close card details"}).click();
     await db.query("DELETE FROM cards WHERE id=ANY($1::uuid[])",[[undated.id,datedDestination.id,...calendarCards.map(card=>card.id)]]);
 
