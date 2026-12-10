@@ -49,6 +49,15 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
       INSERT INTO cards (list_id, title, position)
       SELECT $1,'Fixture card ' || position,position FROM generate_series(0,104) position
     `, [primary.id]);
+    const {rows:[archived]}=await db.query(`
+      INSERT INTO cards(list_id,title,position,archived,archived_at)
+      VALUES($1,'Archived after active cards',200,true,now()) RETURNING id`,[primary.id]);
+    await page.goto(boardPath+"?view=archive");
+    const archive=page.getByRole("region",{name:"Archived cards"});
+    await expect(archive.getByRole("heading",{name:"Archived after active cards"})).toBeVisible();
+    await expect(archive.getByRole("button",{name:"Restore",exact:true})).toBeVisible();
+    await expect(page.getByRole("navigation",{name:"Card pages"})).toHaveCount(0);
+    await db.query('DELETE FROM cards WHERE id=$1',[archived.id]);
     const due = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString();
     const { rows: [deadline] } = await db.query("INSERT INTO cards (list_id,title,position,due_date) VALUES ($1,$2,105,$3) RETURNING id",
       [later.id, "Hidden deadline", due]);

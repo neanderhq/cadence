@@ -199,7 +199,8 @@ export function BoardClient({
   const labelPagination = searchedPage?.labelPagination ?? initialLabelPagination;
   const paged = (pagination?.pageCount ?? 1) > 1;
   const filteredPage = Boolean(pagination?.query || pagination?.month || pagination?.labelIds?.length || pagination?.due);
-  const pageBacked = Boolean(searchedPage) || paged || filteredPage || Boolean(labelPagination && (labelPagination.page > 1 || labelPagination.hasNext));
+  const pageBacked = initialView === "archive" || Boolean(searchedPage) || paged || filteredPage ||
+    Boolean(labelPagination && (labelPagination.page > 1 || labelPagination.hasNext));
   const absoluteMoveControls=pageBacked && (view==="calendar" || (view==="board" && paged && !filteredPage));
   const [searchText, setSearchText] = useState(pagination?.query ?? "");
   const [selectedLabelIds, setSelectedLabelIds] = useState(pagination?.labelIds ?? []);

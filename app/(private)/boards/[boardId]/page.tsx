@@ -47,7 +47,7 @@ async function readBoard(db: ReadDatabase, boardId: string, userId: string, requ
   if (!board) return null;
 
   const isOwner = board.ownerId === userId;
-  const data = await loadBoardPageData(db, board.id, isOwner, requestedPage, criteria, labelPage);
+  const data = await loadBoardPageData(db, board.id, isOwner, requestedPage, criteria, labelPage, initialView === "archive");
   const boardView = { id: board.id, name: board.name, columns: data.columns };
   if (!isOwner) return <ReviewerBoard key={data.pagination.page} board={boardView} pagination={data.pagination} />;
 
