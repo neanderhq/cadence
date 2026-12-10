@@ -382,7 +382,26 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     try {
       const list=await post(labelBoardApi+'/lists',{name:'Planning'});
       await post(`/api/lists/${list.id}/cards`,{title:'Calendar label card',dueDate:new Date().toISOString().slice(0,10)});
+      await post(`/api/lists/${list.id}/cards`,{title:'Unrelated card'});
       await db.query(`INSERT INTO labels(board_id,name,color) SELECT $1,'Label '||i,'#2563eb' FROM generate_series(1,20) i`,[labelBoard.id]);
+      await page.goto(origin+'/boards/'+labelBoard.id);
+      const search=page.getByRole('searchbox',{name:'Search cards'});
+      const unrelated=page.locator('.task-card-open').filter({hasText:'Unrelated card'});
+      await expect(unrelated).toBeVisible();
+      await search.fill('Calendar label card');
+      await expect(unrelated).toHaveCount(0);
+      await page.locator('.task-card-open').filter({hasText:'Calendar label card'}).click();
+      await drawer.getByRole('textbox',{name:'New label name'}).fill('Shows under current search');
+      const [filteredPage]=await Promise.all([
+        page.waitForResponse(response=>response.url().endsWith(labelBoardApi+'/card-page')&&response.request().method()==='POST'),
+        drawer.getByRole('button',{name:'Create label',exact:true}).click(),
+      ]);
+      assert.equal(filteredPage.status(),200);
+      assert.equal(filteredPage.request().postDataJSON().query,'Calendar label card');
+      await drawer.getByRole('button',{name:'Close card details'}).click();
+      await expect(search).toHaveValue('Calendar label card');
+      await expect(unrelated).toHaveCount(0);
+      await db.query("DELETE FROM labels WHERE board_id=$1 AND name='Shows under current search'",[labelBoard.id]);
       await page.goto(origin+'/boards/'+labelBoard.id);
       await page.getByRole('tab',{name:'Calendar',exact:true}).click();
       await page.getByRole('button',{name:/^Calendar label card/}).click();

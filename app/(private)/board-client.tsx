@@ -504,7 +504,10 @@ export function BoardClient({
   }
 
   function updateCardFront(cardId: string, updates: Partial<BoardCardView> & { archived?: boolean }, catalogChanged = false) {
-    if (catalogChanged && labelPagination && !searchedPage) startPageLoad(() => router.refresh());
+    const localQuery = searchText.trim();
+    if (catalogChanged && !pageBacked && view === "board" && (localQuery || selectedLabelIds.length || dueFilter)) {
+      loadSearchedPage({ query: localQuery, labelIds: selectedLabelIds, due: dueFilter || undefined, labelPage: labelPagination?.page });
+    } else if (catalogChanged && labelPagination && !searchedPage) startPageLoad(() => router.refresh());
     else if (catalogChanged || updates.archived || filteredPage) refreshPage();
     if (updates.archived) {
       const source = columns.find((column) => column.cards.some((card) => card.id === cardId));
