@@ -65,10 +65,10 @@ test('managed exchanges enforce admission and lease budgets while preserving sig
   t.mock.method(native, 'verifyIdToken', async (token, checkRevoked) => {
     assert.equal(checkRevoked, undefined);
     const fixture = Buffer.from(token.split('.')[1], 'base64url').toString('utf8');
-    const separate = /^(independent-account|pending-verification-|disabled-account|revoked-account|changed-account)/.test(fixture);
+    const separate = /^(independent-account|pending-verification-|unverified-account-|disabled-account|revoked-account|changed-account)/.test(fixture);
     const uid = separate ? fixture : 'session-fixture';
     const authTime = fixture === 'stale-token' ? now - 5 * 60_000 : now;
-    return { uid, email: uid + '@example.invalid', email_verified: true, auth_time: Math.floor(authTime / 1000) };
+    return { uid, email: uid + '@example.invalid', email_verified: !fixture.startsWith('unverified-account-'), auth_time: Math.floor(authTime / 1000) };
   });
   let changingAccountReads = 0;
   const verified = t.mock.method(native, 'getUser', async uid => {
@@ -120,6 +120,21 @@ test('managed exchanges enforce admission and lease budgets while preserving sig
     assert.deepEqual(await counts(), { leases: 1, issuances: 1 });
   }
   assert.equal(changingAccountReads, 2);
+
+  const lookupCount = verified.mock.callCount();
+  const unverified = Array.from({ length: 8 }, (_, index) => exchange(`unverified-account-${index}`));
+  const [verifiedResponse, ...unverifiedResponses] = await Promise.all([
+    exchange('independent-account-after-verification'), ...unverified,
+  ]);
+  assert.equal(verifiedResponse.status, 200);
+  assert.deepEqual(unverifiedResponses.map(response => response.status), Array(8).fill(428));
+  assert.ok(unverifiedResponses.every(response => cookie(response) === undefined));
+  assert.deepEqual(verified.mock.calls.slice(lookupCount).map(call => call.arguments[0]),
+    Array(2).fill('independent-account-after-verification'));
+  assert.ok(await signedIn(cookie(verifiedResponse)));
+  assert.equal((await DELETE(new Request(path, {method: 'DELETE', headers: {origin, cookie: cookie(verifiedResponse)}}))).status, 200);
+  await db.query("DELETE FROM verification WHERE identifier = 'cadence-session:fixture/independent-account-after-verification'");
+
 
   holdSessionAccount = true;
   const heldAccount = exchange('pending-same-account');

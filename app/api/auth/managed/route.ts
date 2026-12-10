@@ -23,7 +23,7 @@ function signInBusy() {
 
 async function requireActiveIdentity(
   auth: ReturnType<typeof tenantAuth>, nativeIdentity: string, uid: string, exchangeId: string, authenticatedAt: Date,
-  email: string, tokenEmailVerified: boolean,
+  email: string,
 ) {
   if (pendingVerifications.get(nativeIdentity) === exchangeId) throw new ApiError(409, "Sign in again.");
   if (pendingVerifications.has(nativeIdentity) || pendingVerifications.size >= maxPendingVerifications) throw signInBusy();
@@ -35,7 +35,7 @@ async function requireActiveIdentity(
       (current.tokensValidAfterTime && Date.parse(current.tokensValidAfterTime) > authenticatedAt.getTime())) {
       throw new ApiError(401, "Sign in again.");
     }
-    if (!tokenEmailVerified || !current.emailVerified) {
+    if (!current.emailVerified) {
       throw new ApiError(428, "Verify your email before signing in to Cadence.");
     }
     return current;
@@ -99,13 +99,14 @@ export async function POST(request: Request) {
     if (!native.email || !Number.isFinite(age) || age >= exchangeWindowMs) throw new ApiError(401, "Sign in again.");
     const email = native.email.trim().toLowerCase();
     if (!email.includes("@")) throw new ApiError(401, "Sign in again.");
+    if (native.email_verified !== true) throw new ApiError(428, "Verify your email before signing in to Cadence.");
     const requestedName = typeof input.name === "string" ? input.name.trim() : "";
     const { tenantId } = authConfiguration();
     const nativeIdentity = tenantId + "/" + native.uid;
     const issuanceKey = issuancePrefix + nativeIdentity;
     const exchangeId = issuancePrefix + sessionId(signedContent);
     const liveIdentity = () => requireActiveIdentity(auth, nativeIdentity, native.uid, exchangeId, authenticatedAt,
-      email, native.email_verified === true);
+      email);
     ensureIssuanceAvailable(nativeIdentity, exchangeId);
     await liveIdentity();
     ensureIssuanceAvailable(nativeIdentity, exchangeId);
