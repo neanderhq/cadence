@@ -20,7 +20,7 @@ import { BriefCopyForm } from "./brief-copy-form";
 import { apiRequest } from "./client-api";
 import type { BoardCardView, BoardColumnView } from "./board-client";
 
-type DetailCard = BoardCardView & { description: string; listId: string; archived: boolean };
+type DetailCard = BoardCardView & { description: string; listId: string; archived: boolean; movement?: { position: number; counts: Record<string,number> } };
 type ChecklistItem = { id: string; text: string; done: boolean; position: number };
 type CardComment = { id: string; authorId: string; authorName: string; text: string; createdAt: string };
 type BoardLabel = { id: string; name: string; color: string };
@@ -57,12 +57,13 @@ type Props = {
   onClose: () => void;
   onRestoreFocus?: () => void;
   reviewOnly?: boolean;
+  calendarOrdering?: boolean;
   onCardChange?: (cardId: string, updates: Partial<BoardCardView> & { archived?: boolean }, catalogChanged?: boolean) => void;
   onBriefCopied?: (result: BriefCopyResult) => void;
   onMove?: (cardId: string, listId: string, position: number) => Promise<void>;
 };
 
-export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, onCardChange, onMove, onBriefCopied, reviewOnly = false }: Props) {
+export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, onCardChange, onMove, onBriefCopied, reviewOnly = false, calendarOrdering = false }: Props) {
   const [card, setCard] = useState<DetailCard | null>(null);
   const [titleDraft, setTitleDraft] = useState("");
   const [descriptionDraft, setDescriptionDraft] = useState("");
@@ -111,7 +112,7 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
     setLoading(true);
     setError("");
     Promise.all([
-      apiRequest<DetailCard>(`/api/cards/${cardId}`),
+      apiRequest<DetailCard>(`/api/cards/${cardId}${calendarOrdering ? "?calendarOrder=1" : ""}`),
       apiRequest<ChecklistItem[]>(`/api/cards/${cardId}/checklist`),
       apiRequest<CardComment[]>(`/api/cards/${cardId}/comments`),
       apiRequest<BoardLabel[]>(`/api/cards/${cardId}/labels`),
@@ -136,7 +137,7 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
       setLoading(false);
     });
     return () => { active = false; };
-  }, [boardId, cardId, reviewOnly]);
+  }, [boardId, cardId, reviewOnly, calendarOrdering]);
 
   useEffect(() => {
     closeRef.current?.focus();
@@ -368,10 +369,21 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
 
   async function moveCard(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (selectedPosition === null || !startSaving()) return;
+    if (!selectedPosition || !startSaving()) return;
     try {
-      await onMove?.(cardId, selectedList, Math.min(selectedPosition, availablePositions) - 1);
-      setCard((current) => current ? { ...current, listId: selectedList } : current);
+      const nextPosition=Math.min(selectedPosition, availablePositions);
+      await onMove?.(cardId, selectedList, nextPosition - 1);
+      setCard((current) => {
+        if (!current) return current;
+        const movement=current.movement;
+        if (!movement) return {...current,listId:selectedList};
+        const counts={...movement.counts};
+        if (current.listId!==selectedList) {
+          counts[current.listId]=Math.max(0,(counts[current.listId]??1)-1);
+          counts[selectedList]=(counts[selectedList]??0)+1;
+        }
+        return {...current,listId:selectedList,movement:{position:nextPosition,counts}};
+      });
       setSelectedPosition(null);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "We couldn’t move that card.");
@@ -382,7 +394,9 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
 
   const selectedColumn = columns.find((column) => column.id === selectedList);
   const visibleIndex = selectedColumn?.cards.findIndex((item) => item.id === cardId) ?? -1;
-  const availablePositions = Math.max(1, (selectedColumn?.cards.length ?? 0) + (visibleIndex < 0 ? 1 : 0));
+  const availablePositions = Math.max(1, card?.movement
+    ? (card.movement.counts[selectedList]??0) + (selectedList === card.listId ? 0 : 1)
+    : (selectedColumn?.cards.length ?? 0) + (visibleIndex < 0 ? 1 : 0));
   const keepOffPagePosition = selectedList === card?.listId && visibleIndex < 0;
   const displayedPosition = selectedPosition === null && keepOffPagePosition ? "keep"
     : String(Math.min(selectedPosition ?? Math.max(1, visibleIndex + 1), availablePositions));
@@ -500,10 +514,13 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
                   </SelectField>
                 </Label>
                 <Label className="grid gap-2"><span>Position</span>
-                  <SelectField disabled={saving} value={displayedPosition} onValueChange={(value) => setSelectedPosition(value === "keep" ? null : Number(value))}>
+                  {card.movement ? <Input type="number" min={1} max={availablePositions} step={1} required disabled={saving}
+                    value={selectedPosition===0 ? "" : selectedPosition ?? card.movement.position}
+                    onChange={(event)=>setSelectedPosition(event.target.value==="" ? 0 : Number(event.target.value))} />
+                    : <SelectField disabled={saving} value={displayedPosition} onValueChange={(value) => setSelectedPosition(value === "keep" ? null : Number(value))}>
                     {keepOffPagePosition && <SelectItem value="keep">Keep current position</SelectItem>}
                     {Array.from({ length: availablePositions }, (_, index) => <SelectItem value={String(index + 1)} key={index}>{index + 1}</SelectItem>)}
-                  </SelectField>
+                  </SelectField>}
                 </Label>
                 <Button variant="default" className="button-small" type="submit" disabled={saving || !selectedList}>{saving ? "Moving…" : "Move card"}</Button>
               </form>
