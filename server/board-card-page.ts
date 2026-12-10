@@ -1,10 +1,51 @@
 import { and, asc, count, eq, exists, getTableColumns, gte, inArray, isNull, lt, sql } from "drizzle-orm";
+import type { ArchivedCardView, BoardColumnView } from "../app/(private)/board-client";
 import type { ReadDatabase } from "./db";
 import { cardLabels, cards, checklistItems, comments, labels, lists } from "./schema";
 
 const PAGE_SIZE = 100;
+export const labelsPerPage = 20;
 
 export type CardPageFilter = { query?: string; month?: string; labelIds?: string[]; due?: "overdue" | "week" | "no-date" };
+
+export async function loadBoardPageData(db: ReadDatabase, boardId: string, isOwner: boolean, requestedPage: number, criteria: CardPageFilter, labelPage: number) {
+  const boardLists = await db.select().from(lists).where(eq(lists.boardId, boardId))
+    .orderBy(asc(lists.position), asc(lists.id));
+  const labelFields = { id: labels.id, name: labels.name, color: labels.color };
+  const boardLabels = isOwner ? await db.select(labelFields).from(labels).where(eq(labels.boardId, boardId))
+    .orderBy(asc(labels.name), asc(labels.id)).limit(labelsPerPage + 1).offset((labelPage - 1) * labelsPerPage) : [];
+  const selectedLabels = isOwner && criteria.labelIds?.length ? await db.select(labelFields).from(labels)
+    .where(and(eq(labels.boardId, boardId), inArray(labels.id, criteria.labelIds))).orderBy(asc(labels.name), asc(labels.id)) : [];
+  const visibleLabels = [...new Map([...boardLabels.slice(0, labelsPerPage), ...selectedLabels].map(label => [label.id, label])).values()];
+  const display: CardPageFilter = isOwner ? { ...criteria, labelIds: selectedLabels.map(label => label.id) } : {};
+  const { page, pageCount, cards } = await loadBoardCardPage(db, boardId, isOwner, requestedPage, display);
+  const columns: BoardColumnView[] = boardLists.map((list) => ({
+    id: list.id, name: list.name, position: list.position, cards: [],
+  }));
+  const columnsById = new Map(columns.map((column) => [column.id, column]));
+  const archivedCards: ArchivedCardView[] = [];
+  for (const card of cards) {
+    const column = columnsById.get(card.listId);
+    if (card.archived) {
+      archivedCards.push({
+        ...card.view,
+        listId: card.listId,
+        listName: column?.name ?? "Deleted list",
+        archivedAt: card.archivedAt?.toISOString() ?? null,
+      });
+    } else if (column) {
+      if (column.cards.length === 0) column.cardOffset = card.listIndex;
+      column.cards.push(card.view);
+    }
+  }
+  return {
+    columns, archivedCards, labels: visibleLabels,
+    labelPagination: { page: labelPage, hasNext: boardLabels.length > labelsPerPage },
+    pagination: { page, pageCount, ...display },
+  };
+}
+
+export type BoardPageData = Awaited<ReturnType<typeof loadBoardPageData>>;
 
 export async function loadBoardCardPage(db: ReadDatabase, boardId: string, includeArchived: boolean, requestedPage: number, filter: CardPageFilter = {}) {
   const { query, month, labelIds, due } = filter;

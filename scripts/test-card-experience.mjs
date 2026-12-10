@@ -11,6 +11,20 @@ export async function verifyPagedBoard(context, origin, db) {
   const board = await post("/api/boards", { name: "Fictional paged planning" });
   const boardApi = `/api/boards/${board.id}`;
   const page = await context.newPage();
+  const searchRequest = (query, cardPage = 1) => page.waitForResponse(response => {
+    const request = response.request();
+    if (request.method() !== "POST" || new URL(request.url()).pathname !== boardApi + "/card-page") return false;
+    const input = request.postDataJSON();
+    return input.query === query && input.page === cardPage;
+  });
+  const searchCards = async (query) => {
+    const search = page.getByRole("searchbox", { name: "Search cards" });
+    await search.fill(query);
+    const [response] = await Promise.all([searchRequest(query), search.press("Enter")]);
+    assert.equal(response.status(), 200);
+    assert.equal(new URL(response.url()).search, "");
+    assert.equal(new URL(page.url()).searchParams.has("q"), false);
+  };
   try {
     const primary = await post(boardApi + "/lists", { name: "Planning" });
     const later = await post(boardApi + "/lists", { name: "Later work" });
@@ -75,7 +89,30 @@ export async function verifyPagedBoard(context, origin, db) {
     await page.getByRole("button", { name: /1 selected/ }).click();
     await expect(page.getByRole("menuitemcheckbox",{name:"Later only"})).toHaveAttribute("aria-checked","true");
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "Clear filters", exact:true }).click();
+    await hiddenDeadline.click();
+    const filteredDrawer = page.getByRole("dialog");
+    const removeLabel = filteredDrawer.getByRole("button", {name:"Later only",exact:true});
+    const labelMutation = `**/api/cards/${deadline.id}/labels`;
+    const arrived = Promise.withResolvers(), release = Promise.withResolvers();
+    await page.route(labelMutation,async route => {
+      if(route.request().method()==="DELETE") {
+        arrived.resolve();
+        await release.promise;
+      }
+      await route.continue();
+    });
+    try {
+      await removeLabel.click();
+      await arrived.promise;
+      await expect(hiddenDeadline).toHaveCount(1);
+    } finally {
+      release.resolve();
+    }
+    await expect(hiddenDeadline).toHaveCount(0);
+    await page.unroute(labelMutation);
+    await page.keyboard.press("Escape");
+    await db.query("INSERT INTO card_labels(card_id,label_id) VALUES($1,$2)",[deadline.id,label.id]);
+    await page.locator("#board-filters").getByRole("button", { name: "Clear filters", exact:true }).click();
     await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
     await page.getByRole("combobox", { name: "Due date", exact:true }).click();
     await page.getByRole("option", { name: "Due this week", exact:true }).click();
@@ -109,7 +146,8 @@ export async function verifyPagedBoard(context, origin, db) {
         ($1,'Filtered move source',0),($2,'Filtered move anchor',3),($2,'Hidden trailing fixture',4)
       RETURNING id
     `,[primary.id,earlier.id]);
-    await page.goto(boardPath+"?q=Filtered%20move");
+    await page.goto(boardPath);
+    await searchCards("Filtered move");
     await expect(page.locator(".task-card-open")).toHaveCount(2);
     const filteredCard=page.locator("#card-"+filteredMove.id);
     await filteredCard.getByRole("button",{name:"Move to",exact:true}).click();
@@ -130,6 +168,7 @@ export async function verifyPagedBoard(context, origin, db) {
     await db.query(`INSERT INTO cards(list_id,title,position)
       SELECT $1,'Hidden in between',position-1 FROM cards WHERE id=$2`, [earlier.id, filteredMove.id]);
     await page.reload();
+    await searchCards("Filtered move");
     const savedOrder = async () => (await db.query("SELECT title FROM cards WHERE list_id=$1 ORDER BY position", [earlier.id])).rows;
     const beforeNoop = await savedOrder();
     const anchorCard = page.locator(".task-card").filter({ hasText: "Filtered move anchor" });
@@ -146,7 +185,8 @@ export async function verifyPagedBoard(context, origin, db) {
       RETURNING id
     `,[primary.id,earlier.id]);
     for (const target of ['card','stack']) {
-      await page.goto(boardPath+'?q=Drag%20check');
+      await page.goto(boardPath);
+      await searchCards("Drag check");
       const sourceButton=page.locator('#card-'+dragSource.id).getByRole('button',{name:'Drag check source',exact:true});
       const anchorCard=page.locator('#card-'+dragAnchor.id);
       const stackTarget=destination.locator('.card-stack');
@@ -228,9 +268,17 @@ export async function verifyPagedBoard(context, origin, db) {
     assert.ok((await savedPosition()).position < original.position);
     await drawer.getByRole("button", { name: "Close card details" }).click();
 
-    const search = page.getByRole("searchbox", { name: "Search cards" });
-    await search.fill("Hidden deadline");
-    await search.press("Enter");
+    await searchCards("Fixture card");
+    await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
+    const [nextSearch] = await Promise.all([
+      searchRequest("Fixture card", 2),
+      page.getByRole("button", { name: "Next page" }).click(),
+    ]);
+    assert.equal(nextSearch.status(), 200);
+    assert.equal(new URL(nextSearch.url()).search, "");
+    await expect(page.getByText("Page 2 of 2", { exact: true })).toBeVisible();
+    assert.equal(page.url(),boardPath);
+    await searchCards("Hidden deadline");
     await expect(page.locator(".task-card-open").filter({ hasText: "Hidden deadline" })).toBeVisible();
     await page.goto(boardPath+"?view=calendar&month="+due.slice(0,7));
     await expect(page.getByRole("button", { name: /Hidden deadline/ }).first()).toBeVisible();

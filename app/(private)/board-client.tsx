@@ -27,7 +27,7 @@ import { SignOutButton } from "../sign-out-button";
 import { apiRequest } from "./client-api";
 import { BoardCalendar } from "./board-calendar";
 import { BoardPagination, type BoardPaginationState } from "./board-pagination";
-import type { CardPageFilter } from "../../server/board-card-page";
+import type { BoardPageData, CardPageFilter } from "../../server/board-card-page";
 import { CardDetail, type BriefCopyResult } from "./card-detail";
 import { ReviewerAccessPanel } from "./reviewer-access-panel";
 
@@ -165,7 +165,10 @@ const boardKeyboardCoordinates: KeyboardCoordinateGetter = (event, args) => {
   return sortableKeyboardCoordinates(event, { ...args, context: { ...args.context, droppableContainers } });
 };
 
-export function BoardClient({ initialBoard, initialArchivedCards, initialLabels = [], labelPagination, initialReviewer, initialView = "board", pagination }: Props) {
+export function BoardClient({
+  initialBoard, initialArchivedCards, initialLabels = [], labelPagination: initialLabelPagination,
+  initialReviewer, initialView = "board", pagination: initialPagination,
+}: Props) {
   const board = initialBoard;
   const router = useRouter();
   const dndContextId = useId();
@@ -179,9 +182,13 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialLabels 
   }
   const [view, setView] = useState<BoardMode>(initialView);
   const archiveView = view === "archive";
+  const [searchedPage, setSearchedPage] = useState<Pick<BoardPageData, "pagination" | "labelPagination" | "labels"> | null>(null);
+  const searchRequest = useRef(0);
+  const pagination = searchedPage?.pagination ?? initialPagination;
+  const labelPagination = searchedPage?.labelPagination ?? initialLabelPagination;
   const paged = (pagination?.pageCount ?? 1) > 1;
   const filteredPage = Boolean(pagination?.query || pagination?.month || pagination?.labelIds?.length || pagination?.due);
-  const pageBacked = paged || filteredPage || Boolean(labelPagination && (labelPagination.page > 1 || labelPagination.hasNext));
+  const pageBacked = Boolean(searchedPage) || paged || filteredPage || Boolean(labelPagination && (labelPagination.page > 1 || labelPagination.hasNext));
   const [searchText, setSearchText] = useState(pagination?.query ?? "");
   const [selectedLabelIds, setSelectedLabelIds] = useState(pagination?.labelIds ?? []);
   const [dueFilter, setDueFilter] = useState<CardPageFilter["due"] | "">(pagination?.due ?? "");
@@ -222,14 +229,44 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialLabels 
     return true;
   }
 
-  function navigateBoard(mode: BoardMode, criteria: Omit<CardPageFilter, "due"> & { due?: CardPageFilter["due"] | ""; labelPage?: number } = {}) {
+  function loadSearchedPage(criteria: CardPageFilter & { page?: number; labelPage?: number }) {
+    const sequence = ++searchRequest.current;
+    startPageLoad(async () => {
+      try {
+        const result = await apiRequest<BoardPageData>(`/api/boards/${board.id}/card-page`, {
+          method: "POST",
+          body: JSON.stringify({ ...criteria, query: criteria.query || undefined }),
+        });
+        if (sequence !== searchRequest.current) return;
+        setColumns(result.columns);
+        setArchivedCards(result.archivedCards);
+        setSearchedPage({ pagination: result.pagination, labelPagination: result.labelPagination, labels: result.labels });
+        setSelectedLabelIds(result.pagination.labelIds ?? []);
+        setDueFilter(result.pagination.due ?? "");
+        setError("");
+      } catch (requestError) {
+        if (sequence === searchRequest.current) setError(requestError instanceof Error ? requestError.message : "We couldn’t load those cards.");
+      }
+    });
+  }
+
+  function navigateBoard(mode: BoardMode, criteria: Omit<CardPageFilter, "due"> & {
+    due?: CardPageFilter["due"] | ""; labelPage?: number; page?: number;
+  } = {}) {
     const search = new URLSearchParams();
     if (mode !== "board") search.set("view", mode);
     if (mode === "board") {
       const query = criteria.query ?? pagination?.query;
       const labelIds = criteria.labelIds ?? pagination?.labelIds;
       const due = criteria.due ?? pagination?.due;
-      if (query) search.set("q", query);
+      if (query || searchedPage) {
+        loadSearchedPage({
+          query, labelIds, due: due || undefined,
+          page: criteria.page ?? (criteria.labelPage === undefined ? 1 : pagination?.page),
+          labelPage: criteria.labelPage ?? labelPagination?.page,
+        });
+        return;
+      }
       if (labelIds?.length) search.set("labels", labelIds.join(","));
       if (due) search.set("due", due);
       if (criteria.labelPage !== undefined) {
@@ -238,6 +275,7 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialLabels 
       }
     }
     if (mode === "calendar" && criteria.month) search.set("month", criteria.month);
+    searchRequest.current++;
     startPageLoad(() => router.push(`/boards/${board.id}${search.size ? `?${search}` : ""}`));
   }
 
@@ -247,7 +285,8 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialLabels 
   }
 
   function refreshPage() {
-    if (pageBacked) startPageLoad(() => router.refresh());
+    if (searchedPage) loadSearchedPage({ ...searchedPage.pagination, labelPage: searchedPage.labelPagination.page });
+    else if (pageBacked) startPageLoad(() => router.refresh());
   }
 
   function finishBusy() {
@@ -455,8 +494,8 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialLabels 
   }
 
   function updateCardFront(cardId: string, updates: Partial<BoardCardView> & { archived?: boolean }, catalogChanged = false) {
-    if (catalogChanged && labelPagination) startPageLoad(() => router.refresh());
-    else if (updates.archived || filteredPage) refreshPage();
+    if (catalogChanged && labelPagination && !searchedPage) startPageLoad(() => router.refresh());
+    else if (catalogChanged || updates.archived || filteredPage) refreshPage();
     if (updates.archived) {
       const source = columns.find((column) => column.cards.some((card) => card.id === cardId));
       const card = source?.cards.find((item) => item.id === cardId);
@@ -531,7 +570,7 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialLabels 
   }
 
   const boardCards = columns.flatMap((column) => column.cards);
-  const boardLabels = labelPagination ? initialLabels
+  const boardLabels = labelPagination ? searchedPage?.labels ?? initialLabels
     : Array.from(new Map([...initialLabels, ...boardCards.flatMap((card) => card.labels)].map((label) => [label.id, label])).values());
   const normalizedSearch = (pageBacked ? pagination?.query ?? "" : searchText.trim()).toLocaleLowerCase();
   const filteredColumns = columns.map((column) => ({
@@ -702,7 +741,8 @@ export function BoardClient({ initialBoard, initialArchivedCards, initialLabels 
         </div>}
       </section>
       </TabsContent>}
-      {pagination && <BoardPagination {...pagination} view={view} />}
+      {pagination && <BoardPagination {...pagination} view={view}
+        onPageChange={searchedPage ? page => navigateBoard("board", { page }) : undefined} />}
       <footer className="board-footer"><span>{view === "board" && (draggingCardId ? "Drop the card into another list or position." : "Drag a card to reorder it, or use Move to.")}</span><Button asChild variant="link"><Link href="/"><ArrowLeft aria-hidden="true" />All boards</Link></Button></footer>
 
       {activeCardId && <CardDetail key={activeCardId} boardId={board.id} cardId={activeCardId} columns={columns} onClose={() => setActiveCardId(null)} onRestoreFocus={() => restoreCardFocus(activeCardId)} onCardChange={updateCardFront} onMove={moveCard} onBriefCopied={openCopiedBrief} />}

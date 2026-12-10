@@ -243,15 +243,14 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
     const previous = assignedLabels;
     const next = assigned ? previous.filter((item) => item.id !== label.id) : [...previous, label];
     setAssignedLabels(next);
-    onCardChange?.(cardId, { labels: next });
     try {
       await apiRequest(`/api/cards/${cardId}/labels`, {
         method: assigned ? "DELETE" : "POST",
         body: JSON.stringify({ labelId: label.id }),
       });
+      onCardChange?.(cardId, { labels: next });
     } catch (requestError) {
       setAssignedLabels(previous);
-      onCardChange?.(cardId, { labels: previous });
       setError(requestError instanceof Error ? requestError.message : "We couldn’t update labels.");
     } finally {
       finishSaving();
