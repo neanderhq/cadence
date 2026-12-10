@@ -503,6 +503,33 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
       await expect(unrelated).toBeVisible();
       const heldFilters=Promise.withResolvers(),bothPending=Promise.withResolvers();
       const pagePattern='**'+labelBoardApi+'/card-page';
+      const textHeld=Promise.withResolvers(), releaseText=Promise.withResolvers();
+      await page.route(pagePattern,async route=>{
+        if(route.request().postDataJSON().query==='Calendar label card'){
+          textHeld.resolve();
+          await releaseText.promise;
+        }
+        await route.continue();
+      });
+      try {
+        await search.fill('Calendar label card');
+        await search.press('Enter');
+        await textHeld.promise;
+        await search.fill('');
+        const cleared=page.waitForResponse(response=>response.url().endsWith(labelBoardApi+'/card-page')
+          && !response.request().postDataJSON().query);
+        await page.getByRole('button',{name:'Clear filters',exact:true}).first().click();
+        assert.equal((await cleared).status(),200);
+        const late=page.waitForResponse(response=>response.url().endsWith(labelBoardApi+'/card-page')
+          && response.request().postDataJSON().query==='Calendar label card');
+        releaseText.resolve();
+        await late;
+        await expect(unrelated).toBeVisible();
+        await expect(search).toHaveValue('');
+      } finally {
+        releaseText.resolve();
+        await page.unroute(pagePattern);
+      }
       let requests=0;
       await page.route(pagePattern,async route=>{
         if(route.request().postDataJSON().query==='Calendar label card'){

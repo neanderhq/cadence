@@ -634,6 +634,7 @@ export function BoardClient({
   }));
   const matchingCardCount = filteredColumns.reduce((count, column) => count + column.cards.length, 0);
   const hasFilters = Boolean(normalizedSearch || selectedLabelIds.length || dueFilter);
+  const canClearFilters = hasFilters || Boolean(searchText.trim() || pendingSearch.current?.query);
   function changeLabels(labelIds: string[]) {
     if (labelIds.length > labelSelectionLimit) return;
     pendingLabelIds.current = labelIds;
@@ -735,7 +736,7 @@ export function BoardClient({
           {selectedLabelIds.length > 0 && <><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => changeLabels([])}>Clear labels</DropdownMenuItem></>}
         </DropdownMenuContent></DropdownMenu></div>
         <Label className="grid gap-2 due-filter"><span>Due date</span><SelectField value={dueFilter || "any"} onValueChange={changeDue}><SelectItem value="any">Any date</SelectItem><SelectItem value="overdue">Overdue</SelectItem><SelectItem value="week">Due this week</SelectItem><SelectItem value="no-date">No due date</SelectItem></SelectField></Label>
-        {hasFilters && <Button variant="ghost" className="button-quiet" type="button" onClick={clearFilters}>Clear filters</Button>}
+        {canClearFilters && <Button variant="ghost" className="button-quiet" type="button" onClick={clearFilters}>Clear filters</Button>}
       </section>
       {hasFilters && matchingCardCount === 0 && <div className="filter-empty" role="status"><span>No cards match your filters.</span><Button variant="ghost" className="button-quiet" type="button" onClick={clearFilters}>Clear filters</Button></div>}
       <section className="board-scroll" aria-label={`${board.name} lists`}>
