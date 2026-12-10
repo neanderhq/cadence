@@ -73,9 +73,11 @@ test('copy maintenance preserves retries without delaying authenticated reads', 
     }
     const { sessionCookieName, sessionId, tenantAuth } = requireTsx('../server/auth.ts', import.meta.url);
     const { GET: getMe } = requireTsx('../app/api/me/route.ts', import.meta.url);
-    t.mock.method(Object.getPrototypeOf(tenantAuth()), 'getUser', async () => ({ disabled: false }));
+    t.mock.method(Object.getPrototypeOf(tenantAuth()), 'getUser', async () => ({
+      disabled: false, email: 'fixture-editor@example.test', emailVerified: true,
+    }));
     const lease = sessionId('fixture-session');
-    await client.query('UPDATE "user" SET native_identity=$2 WHERE id=$1',[owner,'fixture/'+owner]);
+    await client.query('UPDATE "user" SET native_identity=$2,email_verified=true WHERE id=$1',[owner,'fixture/'+owner]);
     await client.query(`INSERT INTO session (id,token,user_id,expires_at,updated_at)
       VALUES ($1,$1,$2,now()+interval '10 minutes',now())`,[lease,owner]);
     const holder = await client.connect();

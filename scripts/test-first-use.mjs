@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { expect } from '@playwright/test';
 import { Client } from 'pg';
 import { initializeApp, deleteApp } from '@firebase/app';
-import { applyActionCode, connectAuthEmulator, getAuth } from '@firebase/auth';
+import { connectAuthEmulator, getAuth } from '@firebase/auth';
+import { redeemEmulatorVerification } from './test-native-auth.mjs';
 
 const desktop = { width: 1440, height: 1000 };
 const phone = { width: 375, height: 812 };
@@ -38,6 +39,17 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
     await page.getByLabel('Email', { exact: true }).fill(details.email);
     await page.getByLabel('Password', { exact: true }).fill(details.password);
   };
+  async function redeemVerification(context, email) {
+    const config = await (await context.request.get(origin + '/api/auth/managed')).json();
+    assert.equal(new URL(config.emulatorUrl).hostname, '127.0.0.1');
+    const nativeApp = initializeApp(config, randomUUID());
+    try {
+      const auth = getAuth(nativeApp);
+      auth.tenantId = config.tenantId;
+      connectAuthEmulator(auth, config.emulatorUrl, { disableWarnings: true });
+      await redeemEmulatorVerification(auth, config, email);
+    } finally { await deleteApp(nativeApp); }
+  }
   async function signup(page, details, existing = false) {
     await page.goto(origin + '/');
     await expect(page).toHaveURL(origin + '/login');
@@ -45,8 +57,14 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
     await page.getByLabel('Name', { exact: true }).fill(details.name);
     await fillCredentials(page, details);
     await button(page, 'Create account').click();
-    if (existing) await expect(page.locator('main').getByRole('alert')).toContainText('We sent a verification email');
-    else await expect(page).toHaveURL(origin + '/');
+    await expect(page.locator('main').getByRole('alert')).toContainText('We sent a verification email');
+    if (existing) return;
+    await assertStatus(await req(page.context(), 'GET', '/api/boards'), 401);
+    await redeemVerification(page.context(), details.email);
+    await page.goto(origin + '/login');
+    await fillCredentials(page, details);
+    await button(page, 'Sign in').click();
+    await expect(page).toHaveURL(origin + '/');
   }
   try {
     assert.deepEqual((await db.query('SELECT (SELECT count(*)::int FROM "user") AS users, (SELECT count(*)::int FROM boards) AS boards')).rows[0], { users: 0, boards: 0 });
@@ -179,17 +197,7 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
     const system = await unrelated.request.post(origin + '/api/auth/managed', { headers: { origin: 'https://example.invalid' }, data: { idToken: 'invalid' } });
     await assertStatus(system, 403);
     await assertStatus(await req(unrelated, 'GET', '/api/boards'), 401);
-    const config = await (await unrelated.request.get(origin + '/api/auth/managed')).json();
-    const oob = await (await fetch(config.emulatorUrl + '/emulator/v1/projects/' + config.projectId + '/tenants/' + config.tenantId + '/oobCodes')).json();
-    const verification = oob.oobCodes.find(code => code.email === old.email && code.requestType === 'VERIFY_EMAIL');
-    assert.ok(verification, 'The native Auth emulator produced a verification email action');
-    const nativeApp = initializeApp(config, randomUUID());
-    try {
-      const auth = getAuth(nativeApp);
-      auth.tenantId = config.tenantId;
-      connectAuthEmulator(auth, config.emulatorUrl, { disableWarnings: true });
-      await applyActionCode(auth, verification.oobCode);
-    } finally { await deleteApp(nativeApp); }
+    await redeemVerification(unrelated, old.email);
     await legacy.goto(origin + '/login');
     await fillCredentials(legacy, old);
     await button(legacy, 'Sign in').click();
