@@ -45,6 +45,28 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await expect(page.locator(".task-card-open")).toHaveCount(1);
     await expect(page.getByRole("button", {name:"Prior fixture A",exact:true})).toBeVisible();
     await db.query("DELETE FROM labels WHERE board_id=$1 AND name='Fresh label'", [board.id]);
+    const {rows: archivedBeforeActive}=await db.query(`
+      INSERT INTO cards (list_id,title,position,archived,archived_at)
+      SELECT $1,'Earlier archived card ' || position,position,true,now()
+      FROM generate_series(-101,-1) position RETURNING id`,[primary.id]);
+    try {
+      const response=await context.request.post(origin+boardApi+'/card-page',{headers,data:{}});
+      assert.equal(response.status(),200);
+      const current=await response.json();
+      assert.equal(current.pagination.pageCount,1);
+      assert.equal(current.archivedCount,101);
+      assert.ok(current.columns.some(column=>column.cards.some(card=>card.title==='Prior fixture A')));
+      await page.goto(boardPath);
+      await expect(page.getByRole('button',{name:'Prior fixture A',exact:true})).toBeVisible();
+      await page.getByRole('button',{name:'Archive (101)',exact:true}).click();
+      await expect(page.getByRole('region',{name:'Archived cards'})).toBeVisible();
+      await expect(page.getByText('Page 1 of 2',{exact:true})).toBeVisible();
+      await expect(page.getByRole('heading',{name:'Earlier archived card -101',exact:true})).toBeVisible();
+      await expect(page.getByRole('button',{name:'Prior fixture A',exact:true})).toHaveCount(0);
+    } finally {
+      await db.query('DELETE FROM cards WHERE id=ANY($1::uuid[])',[archivedBeforeActive.map(({id})=>id)]);
+    }
+
     await db.query(`
       INSERT INTO cards (list_id, title, position)
       SELECT $1,'Fixture card ' || position,position FROM generate_series(0,104) position

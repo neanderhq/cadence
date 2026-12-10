@@ -53,6 +53,7 @@ type BoardMode = "board" | "calendar" | "archive";
 type Props = {
   initialBoard: BoardView;
   initialArchivedCards: ArchivedCardView[];
+  initialArchivedCount?: number;
   initialLabels?: BoardCardView["labels"];
   labelPagination?: { page: number; hasNext: boolean };
   initialReviewer: { id: string; name: string } | null;
@@ -175,7 +176,7 @@ const boardKeyboardCoordinates: KeyboardCoordinateGetter = (event, args) => {
 };
 
 export function BoardClient({
-  initialBoard, initialArchivedCards, initialLabels = [], labelPagination: initialLabelPagination,
+  initialBoard, initialArchivedCards, initialArchivedCount = 0, initialLabels = [], labelPagination: initialLabelPagination,
   initialReviewer, initialView = "board", pagination: initialPagination,
 }: Props) {
   const board = initialBoard;
@@ -191,7 +192,7 @@ export function BoardClient({
   }
   const [view, setView] = useState<BoardMode>(initialView);
   const archiveView = view === "archive";
-  const [searchedPage, setSearchedPage] = useState<Pick<BoardPageData, "pagination" | "labelPagination" | "labels"> | null>(null);
+  const [searchedPage, setSearchedPage] = useState<Pick<BoardPageData, "pagination" | "labelPagination" | "labels" | "archivedCount"> | null>(null);
   const searchRequest = useRef(0);
   const pendingSearch = useRef<BoardSearchCriteria | null>(null);
   const savedSearch = useContext(BoardSearchMemoryContext);
@@ -256,7 +257,7 @@ export function BoardClient({
         pendingSearch.current = null;
         setColumns(result.columns);
         setArchivedCards(result.archivedCards);
-        setSearchedPage({ pagination: result.pagination, labelPagination: result.labelPagination, labels: result.labels });
+        setSearchedPage({ pagination: result.pagination, labelPagination: result.labelPagination, labels: result.labels, archivedCount: result.archivedCount });
         pendingLabelIds.current = result.pagination.labelIds ?? [];
         setSelectedLabelIds(pendingLabelIds.current);
         setDueFilter(result.pagination.due ?? "");
@@ -312,7 +313,7 @@ export function BoardClient({
 
   function selectView(mode: BoardMode) {
     if (mode === initialView) setView(mode);
-    if (pageBacked || initialView !== "board") {
+    if (mode === "archive" || pageBacked || initialView !== "board") {
       if (savedSearch && view === "board" && mode !== "board") {
         const criteria = pendingSearch.current ?? {
           query: pagination?.query, labelIds: pendingLabelIds.current, due: pagination?.due,
@@ -701,7 +702,7 @@ export function BoardClient({
             <TabsTrigger value="calendar" className="h-9 border-0 group-data-[variant=default]/tabs-list:data-[state=active]:shadow-none"><CalendarDays aria-hidden="true" />Calendar</TabsTrigger>
           </TabsList>}
           {view === "board" && <Button variant="default" className="button-primary" type="button" disabled={busy} onClick={() => setShowAddList((visible) => !visible)}><Plus aria-hidden="true" />Add a list</Button>}
-          {view !== "calendar" && <Button variant="outline" className="button-small" type="button" onClick={() => selectView(archiveView ? "board" : "archive")}>{archiveView ? <><ArrowLeft aria-hidden="true" />Back to board</> : paged ? "Archive" : `Archive (${archivedCards.length})`}</Button>}
+          {view !== "calendar" && <Button variant="outline" className="button-small" type="button" onClick={() => selectView(archiveView ? "board" : "archive")}>{archiveView ? <><ArrowLeft aria-hidden="true" />Back to board</> : paged ? "Archive" : `Archive (${(searchedPage?.archivedCount ?? initialArchivedCount) + archivedCards.length})`}</Button>}
         </div>
       </section>
 

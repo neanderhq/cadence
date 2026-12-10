@@ -344,7 +344,8 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     assert.equal((await request(owner, 'GET', reviewerApi, 200)).id, reviewerId);
     const privatePage = boardApi + '/card-page';
     const ownerPage = await request(owner, 'POST', privatePage, 200, {});
-    assert.ok(ownerPage.archivedCards.some(card => card.id === archived.id));
+    assert.equal(ownerPage.archivedCards.length,0);
+    assert.equal(ownerPage.archivedCount,1);
     for (const [actor, status, error] of [
       [signedOut, 401, 'Sign in required.'],
       [reviewer, 404, 'Board not found.'],

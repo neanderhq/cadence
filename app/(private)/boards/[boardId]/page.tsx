@@ -53,6 +53,6 @@ async function readBoard(db: ReadDatabase, boardId: string, userId: string, requ
 
   const { month, labelIds, due } = data.pagination;
   return <BoardClient key={JSON.stringify([board.id, initialView, requestedPage, month, labelIds, due])} initialBoard={boardView} initialArchivedCards={data.archivedCards}
-    initialLabels={data.labels} labelPagination={data.labelPagination}
+    initialArchivedCount={data.archivedCount} initialLabels={data.labels} labelPagination={data.labelPagination}
     initialReviewer={await boardReviewer(board.id, db)} initialView={initialView} pagination={data.pagination} />;
 }

@@ -20,7 +20,9 @@ export async function loadBoardPageData(db: ReadDatabase, boardId: string, isOwn
   const visibleLabels = [...new Map([...boardLabels.slice(0, labelsPerPage), ...selectedLabels].map(label => [label.id, label])).values()];
   const display: CardPageFilter = isOwner ? { ...criteria, labelIds: selectedLabels.map(label => label.id) } : {};
   const archivedOnly = isOwner && archiveView;
-  const { page, pageCount, cards:pageCards } = await loadBoardCardPage(db, boardId, isOwner, requestedPage, display, archivedOnly);
+  const { page, pageCount, total, cards:pageCards } = await loadBoardCardPage(db, boardId, requestedPage, display, archivedOnly);
+  const archivedCount = archivedOnly ? total : isOwner ? (await db.select({total:count()}).from(cards)
+    .innerJoin(lists,eq(lists.id,cards.listId)).where(and(eq(lists.boardId,boardId),eq(cards.archived,true))))[0].total : 0;
   const filtered = Boolean(display.query || display.month || display.labelIds?.length || display.due);
   const serverOrdering = isOwner && !archivedOnly && (pageCount>1 || filtered);
   const activeTotals = serverOrdering ? await db.select({ listId:cards.listId, total:count() }).from(cards)
@@ -56,7 +58,7 @@ export async function loadBoardPageData(db: ReadDatabase, boardId: string, isOwn
     }
   }
   return {
-    columns, archivedCards, labels: visibleLabels,
+    columns, archivedCards, archivedCount, labels: visibleLabels,
     labelPagination: { page: labelPage, hasNext: boardLabels.length > labelsPerPage },
     pagination: { page, pageCount, ...display },
   };
@@ -64,7 +66,7 @@ export async function loadBoardPageData(db: ReadDatabase, boardId: string, isOwn
 
 export type BoardPageData = Awaited<ReturnType<typeof loadBoardPageData>>;
 
-export async function loadBoardCardPage(db: ReadDatabase, boardId: string, includeArchived: boolean, requestedPage: number,
+export async function loadBoardCardPage(db: ReadDatabase, boardId: string, requestedPage: number,
   filter: CardPageFilter = {}, archivedOnly = false) {
   const { query, month, labelIds, due } = filter;
   const firstDay = month ? new Date(month + "-01T00:00:00.000Z") : undefined;
@@ -76,8 +78,7 @@ export async function loadBoardCardPage(db: ReadDatabase, boardId: string, inclu
   endOfWeek.setUTCDate(endOfWeek.getUTCDate() + 7);
   const onBoard = and(
     eq(lists.boardId, boardId),
-    archivedOnly ? eq(cards.archived, true)
-      : includeArchived && !query && !firstDay && !labelIds?.length && !due ? undefined : eq(cards.archived, false),
+    eq(cards.archived, archivedOnly),
     query ? sql`strpos(lower(concat_ws(' ', ${cards.title}, ${cards.description})), lower(${query})) > 0` : undefined,
     firstDay ? gte(cards.dueDate, firstDay) : undefined,
     nextMonth ? lt(cards.dueDate, nextMonth) : undefined,
@@ -98,7 +99,7 @@ export async function loadBoardCardPage(db: ReadDatabase, boardId: string, inclu
     ) - 1`.mapWith(Number),
   }).from(cards).innerJoin(lists, eq(cards.listId, lists.id)).where(onBoard)
     .orderBy(asc(cards.position), asc(cards.id)).limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE);
-  if (!rows.length) return { page, pageCount, cards: [] };
+  if (!rows.length) return { page, pageCount, total, cards: [] };
 
   const ids = rows.map((card) => card.id);
   const [labelRows, checklistRows, commentRows] = await Promise.all([
@@ -124,6 +125,7 @@ export async function loadBoardCardPage(db: ReadDatabase, boardId: string, inclu
   return {
     page,
     pageCount,
+    total,
     cards: rows.map(({ id, listId, listIndex, archived, archivedAt, title, description, dueDate }) => ({
       listId, listIndex, archived, archivedAt,
       view: {

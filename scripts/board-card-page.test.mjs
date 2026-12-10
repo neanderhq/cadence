@@ -20,9 +20,10 @@ test('board card pages contain bounded card and count rows', async () => {
       if (text.includes('from "cards"')) {
         assert.match(text, /"lists"\."board_id" = \$1/);
         assert.equal(params[0], boardId);
+        assert.equal(params[1], false);
         if (text.startsWith('select count(*)')) return { rows: [[String(fixture.length)]] };
         assert.match(text, /order by "cards"\."position" asc, "cards"\."id" asc limit \$\d+/);
-        const [, limit, offset = 0] = params;
+        const [, , limit, offset = 0] = params;
         assert.equal(limit, 100);
         const selected = fixture.slice(offset, offset + limit);
         displayedIds = selected.map(({ id }) => id);
@@ -53,7 +54,7 @@ test('board card pages contain bounded card and count rows', async () => {
 
   for (const page of [1, 2, 3]) {
     const offset = (page - 1) * 100;
-    const result = await loadBoardCardPage(db, boardId, true, page);
+    const result = await loadBoardCardPage(db, boardId, page);
     assert.equal(result.page, page);
     assert.equal(result.pageCount, 3);
     assert.deepEqual(result.cards.map(({ view, listIndex }) => [
