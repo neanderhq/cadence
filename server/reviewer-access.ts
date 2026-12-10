@@ -1,12 +1,12 @@
 import { and, eq, or } from "drizzle-orm";
 import { ApiError, notFound, pathId } from "./api";
-import { getDb } from "./db";
+import { getDb, withReadSnapshot, type ReadDatabase } from "./db";
 import { boardReviewers, boards, cards, lists, user } from "./schema";
 
 type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 
-export async function boardReviewer(boardId: string) {
-  const [reviewer] = await getDb().select({ id: user.id, name: user.name }).from(boardReviewers)
+export async function boardReviewer(boardId: string, db: ReadDatabase = getDb()) {
+  const [reviewer] = await db.select({ id: user.id, name: user.name }).from(boardReviewers)
     .innerJoin(user, eq(user.id, boardReviewers.reviewerId)).where(eq(boardReviewers.boardId, boardId));
   return reviewer ?? null;
 }
@@ -44,25 +44,39 @@ export function revokeBoardReviewer(ownerId: string, rawBoardId: string, reviewe
   });
 }
 
-export async function readableCard(userId: string, rawCardId: string, transaction?: Transaction) {
-  const db = transaction ?? getDb();
-  const id = pathId(rawCardId);
+export async function readableCard(userId: string, rawCardId: string, db: ReadDatabase = getDb()) {
+  return selectReadableCard(userId, pathId(rawCardId), db);
+}
+
+async function selectReadableCard(userId: string, id: string, db: ReadDatabase) {
   const [result] = await db.select({ card: cards, boardId: boards.id, ownerId: boards.ownerId }).from(cards)
     .innerJoin(lists, eq(lists.id, cards.listId)).innerJoin(boards, eq(boards.id, lists.boardId))
     .leftJoin(boardReviewers, and(eq(boardReviewers.boardId, boards.id), eq(boardReviewers.reviewerId, userId)))
     .where(and(eq(cards.id, id), or(eq(boards.ownerId, userId), and(eq(boardReviewers.reviewerId, userId), eq(cards.archived, false)))));
   if (!result) notFound();
-  const isOwner = result.ownerId === userId;
+  return { card: result.card, boardId: result.boardId, isOwner: result.ownerId === userId };
+}
 
-  if (transaction && !isOwner) {
+export function withReadableCard<T>(
+  userId: string,
+  rawCardId: string,
+  read: (db: ReadDatabase, access: Awaited<ReturnType<typeof readableCard>>) => Promise<T>,
+) {
+  const cardId = pathId(rawCardId);
+  return withReadSnapshot(async (db) => read(db, await selectReadableCard(userId, cardId, db)));
+}
+
+export async function lockReadableCard(userId: string, cardId: string, transaction: Transaction) {
+  const result = await readableCard(userId, cardId, transaction);
+  if (!result.isOwner) {
     // A comment commits before a concurrent revoke or archive, or it uses the new access state.
     const [grant] = await transaction.select({ id: boardReviewers.boardId }).from(boardReviewers)
       .where(and(eq(boardReviewers.boardId, result.boardId), eq(boardReviewers.reviewerId, userId))).for("share");
     if (!grant) notFound();
     const [active] = await transaction.select({ id: cards.id }).from(cards)
       .innerJoin(lists, eq(lists.id, cards.listId))
-      .where(and(eq(cards.id, id), eq(cards.archived, false), eq(lists.boardId, result.boardId))).for("share", { of: cards });
+      .where(and(eq(cards.id, result.card.id), eq(cards.archived, false), eq(lists.boardId, result.boardId))).for("share", { of: cards });
     if (!active) notFound();
   }
-  return { card: result.card, boardId: result.boardId, isOwner };
+  return result;
 }

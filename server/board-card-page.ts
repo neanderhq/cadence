@@ -1,10 +1,10 @@
 import { and, asc, count, eq, getTableColumns, inArray, sql } from "drizzle-orm";
-import type { getDb } from "./db";
+import type { ReadDatabase } from "./db";
 import { cardLabels, cards, checklistItems, comments, labels, lists } from "./schema";
 
 const PAGE_SIZE = 100;
 
-export async function loadBoardCardPage(db: ReturnType<typeof getDb>, boardId: string, includeArchived: boolean, requestedPage: number) {
+export async function loadBoardCardPage(db: ReadDatabase, boardId: string, includeArchived: boolean, requestedPage: number) {
   const onBoard = and(eq(lists.boardId, boardId), includeArchived ? undefined : eq(cards.archived, false));
   const [{ total }] = await db.select({ total: count() }).from(cards)
     .innerJoin(lists, eq(cards.listId, lists.id)).where(onBoard);

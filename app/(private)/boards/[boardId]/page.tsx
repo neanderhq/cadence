@@ -6,7 +6,7 @@ import { ReviewerBoard } from "../../reviewer-board";
 import { boardReviewer } from "../../../../server/reviewer-access";
 import { loadBoardCardPage } from "../../../../server/board-card-page";
 import { getAuth } from "../../../../server/auth";
-import { getDb } from "../../../../server/db";
+import { withReadSnapshot, type ReadDatabase } from "../../../../server/db";
 import { boardReviewers, boards, lists } from "../../../../server/schema";
 
 type Context = {
@@ -20,18 +20,23 @@ export default async function BoardPage({ params, searchParams }: Context) {
   const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session) redirect("/login");
 
-  const [board] = await getDb().select({ id: boards.id, name: boards.name, ownerId: boards.ownerId }).from(boards)
-    .leftJoin(boardReviewers, and(eq(boardReviewers.boardId, boards.id), eq(boardReviewers.reviewerId, session.user.id)))
-    .where(and(eq(boards.id, boardId), or(eq(boards.ownerId, session.user.id), eq(boardReviewers.reviewerId, session.user.id)))).limit(1);
-  if (!board) notFound();
-
-  const isOwner = board.ownerId === session.user.id;
-  const boardLists = await getDb().select().from(lists).where(eq(lists.boardId, board.id))
-    .orderBy(asc(lists.position), asc(lists.id));
   const { page: rawPage, view } = await searchParams;
   const parsedPage = typeof rawPage === "string" && /^\d+$/.test(rawPage) ? Number(rawPage) : 1;
   const requestedPage = Number.isSafeInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1;
-  const { page, pageCount, cards } = await loadBoardCardPage(getDb(), board.id, isOwner, requestedPage);
+  const page = await withReadSnapshot((db) => readBoard(db, boardId, session.user.id, requestedPage, view));
+  return page ?? notFound();
+}
+
+async function readBoard(db: ReadDatabase, boardId: string, userId: string, requestedPage: number, view?: string | string[]) {
+  const [board] = await db.select({ id: boards.id, name: boards.name, ownerId: boards.ownerId }).from(boards)
+    .leftJoin(boardReviewers, and(eq(boardReviewers.boardId, boards.id), eq(boardReviewers.reviewerId, userId)))
+    .where(and(eq(boards.id, boardId), or(eq(boards.ownerId, userId), eq(boardReviewers.reviewerId, userId)))).limit(1);
+  if (!board) return null;
+
+  const isOwner = board.ownerId === userId;
+  const boardLists = await db.select().from(lists).where(eq(lists.boardId, board.id))
+    .orderBy(asc(lists.position), asc(lists.id));
+  const { page, pageCount, cards } = await loadBoardCardPage(db, board.id, isOwner, requestedPage);
   const columns: BoardColumnView[] = boardLists.map((list) => ({
     id: list.id,
     name: list.name,
@@ -61,5 +66,5 @@ export default async function BoardPage({ params, searchParams }: Context) {
 
   const initialView = view === "archive" || view === "calendar" ? view : "board";
   return <BoardClient key={`${page}:${initialView}`} initialBoard={boardView} initialArchivedCards={archivedCards}
-    initialReviewer={await boardReviewer(board.id)} initialView={initialView} pagination={pagination} />;
+    initialReviewer={await boardReviewer(board.id, db)} initialView={initialView} pagination={pagination} />;
 }
