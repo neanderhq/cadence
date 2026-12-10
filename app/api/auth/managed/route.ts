@@ -50,22 +50,21 @@ export async function POST(request: Request) {
       await transaction.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${email}, 4))`);
       const [linked] = await transaction.select().from(user).where(eq(user.nativeIdentity, nativeIdentity));
       const emailChanged = linked && linked.email.trim().toLowerCase() !== email;
-      if (emailChanged && !linked.emailVerified) {
-        throw new ApiError(409, "This identity is associated with another Cadence email.");
-      }
       let actor = linked?.emailVerified && !emailChanged ? linked : undefined;
       if (!actor) {
         const [existing, duplicate] = await transaction.select().from(user).where(sql`lower(btrim(${user.email})) = ${email}`).limit(2);
         const claimedByAnother = existing && existing.id !== linked?.id;
-        const staleBinding = existing?.nativeIdentity && !existing.emailVerified;
+        const staleBinding = existing && !existing.emailVerified ? existing.nativeIdentity : undefined;
         if (duplicate || (claimedByAnother && !staleBinding && (linked || existing.nativeIdentity))) {
           throw new ApiError(409, "This email is already associated with another Cadence identity.");
         }
         if (claimedByAnother && staleBinding) {
-          // Retire only the binding. Workspace ownership and grants keep the original owner ID.
-          await transaction.update(user).set({ email: `retired:${randomUUID()}`, nativeIdentity: null })
-            .where(eq(user.id, existing.id));
-          await transaction.delete(session).where(eq(session.userId, existing.id));
+          // Release the address while preserving the original native identity and workspace.
+          const [released] = await transaction.update(user).set({ email: `retired:${randomUUID()}` })
+            .where(and(eq(user.id, existing.id), eq(user.nativeIdentity, staleBinding),
+              eq(user.emailVerified, false), sql`lower(btrim(${user.email})) = ${email}`))
+            .returning({ id: user.id });
+          if (released) await transaction.delete(session).where(eq(session.userId, released.id));
         }
         if (linked) {
           [actor] = await transaction.update(user).set({ ...(emailChanged ? { email } : {}), emailVerified: true })
