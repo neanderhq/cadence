@@ -45,6 +45,6 @@ export function ReviewerBoard({ board, pagination }: { board: BoardView; paginat
     </section>
     {pagination && <BoardPagination {...pagination} />}
     <footer className="board-footer"><Button asChild variant="link"><Link href="/"><ArrowLeft aria-hidden="true" />Back to workspace</Link></Button></footer>
-    {activeCardId && <CardDetail key={activeCardId} cardId={activeCardId} boardId={board.id} columns={board.columns} initialPosition={0} reviewOnly onClose={closeCard} onRestoreFocus={() => triggerRef.current?.focus()} />}
+    {activeCardId && <CardDetail key={activeCardId} cardId={activeCardId} boardId={board.id} columns={board.columns} reviewOnly onClose={closeCard} onRestoreFocus={() => triggerRef.current?.focus()} />}
   </main>;
 }

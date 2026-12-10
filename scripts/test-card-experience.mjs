@@ -203,6 +203,31 @@ export async function verifyPagedBoard(context, origin, db) {
     await drawer.getByRole("button",{name:"Close card details"}).click();
 
     await page.goto(boardPath);
+    const unchangedCopyTitle = "Off-page copy stays in its saved position";
+    await page.getByRole("button", { name: "Fixture card 40", exact: true }).click();
+    await drawer.getByRole("button", { name: "Duplicate as new brief", exact: true }).click();
+    await drawer.getByLabel("Brief title", { exact: true }).fill(unchangedCopyTitle);
+    await drawer.getByRole("button", { name: "Create brief", exact: true }).click();
+    await expect(drawer).toHaveAccessibleName(unchangedCopyTitle);
+    await expect(page.locator(".task-card-open").filter({ hasText: unchangedCopyTitle })).toHaveCount(0);
+    const moveForm = drawer.getByRole("region", { name: "Move to", exact: true });
+    await expect(moveForm.getByRole("combobox", { name: "Position", exact: true })).toHaveText("Keep current position");
+    const savedPosition = async () => (await db.query("SELECT id,position FROM cards WHERE list_id=$1 AND title=$2",
+      [primary.id, unchangedCopyTitle])).rows[0];
+    const original = await savedPosition();
+    await moveForm.getByRole("button", { name: "Move card", exact: true }).click();
+    await expect(moveForm.getByRole("button", { name: "Move card", exact: true })).toBeEnabled();
+    assert.deepEqual(await savedPosition(), original);
+    await moveForm.getByRole("combobox", { name: "Position", exact: true }).click();
+    await page.getByRole("option", { name: "1", exact: true }).click();
+    const [explicitMove] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith(`/api/cards/${original.id}/move`)),
+      moveForm.getByRole("button", { name: "Move card", exact: true }).click(),
+    ]);
+    assert.equal(explicitMove.status(), 200);
+    assert.ok((await savedPosition()).position < original.position);
+    await drawer.getByRole("button", { name: "Close card details" }).click();
+
     const search = page.getByRole("searchbox", { name: "Search cards" });
     await search.fill("Hidden deadline");
     await search.press("Enter");
