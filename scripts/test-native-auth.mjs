@@ -29,7 +29,8 @@ export async function startAuthEmulator() {
     auth: { host: '127.0.0.1', port: ports[0] }, hub: { host: '127.0.0.1', port: ports[1] },
     logging: { host: '127.0.0.1', port: ports[2] }, ui: { enabled: false }, singleProjectMode: true,
   } }));
-  const log = await open(join(directory, 'emulator.log'), 'w', 0o600);
+  const logPath = join(directory, 'emulator.log');
+  const log = await open(logPath, 'w', 0o600);
   const child = spawn(process.execPath, [require.resolve('firebase-tools/lib/bin/firebase.js'), 'emulators:start', '--only', 'auth', '--project', projectId, '--config', configFile], {
     cwd: directory, env: { ...process.env, CI: 'true', FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true' }, stdio: ['ignore', log.fd, log.fd],
   });
@@ -41,7 +42,7 @@ export async function startAuthEmulator() {
   try {
     let ready = false;
     for (let index = 0; index < 120; index++) {
-      if (child.exitCode !== null) throw new Error('Firebase Auth emulator exited: ' + (await readFile(join(directory, 'emulator.log'), 'utf8')).slice(-2500));
+      if (child.exitCode !== null) throw new Error('Firebase Auth emulator exited: ' + (await readFile(logPath, 'utf8')).slice(-2500));
       try { if ((await fetch(origin + '/emulator/v1/projects/' + projectId + '/config')).ok) { ready = true; break; } } catch {}
       await delay(250);
     }
@@ -54,7 +55,7 @@ export async function startAuthEmulator() {
       NEANDER_AUTH_API_KEY: 'cadence-emulator-api-key', NEANDER_AUTH_DOMAIN: projectId + '.firebaseapp.com',
       FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:' + ports[0], CADENCE_TEST_AUTH_EMULATOR_URL: origin,
     };
-    return { environment, runtimeEnvironment: { ...environment,
+    return { logPath, environment, runtimeEnvironment: { ...environment,
       FIREBASE_AUTH_EMULATOR_HOST: (process.platform === 'darwin' ? 'host.docker.internal' : '127.0.0.1') + ':' + ports[0],
     }, auth: adminAuth(app).tenantManager().authForTenant(tenant.tenantId),
     async close() {
