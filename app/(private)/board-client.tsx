@@ -316,7 +316,7 @@ export function BoardClient({
     if (mode === "archive" || pageBacked || initialView !== "board") {
       if (savedSearch && view === "board" && mode !== "board") {
         const criteria = pendingSearch.current ?? {
-          query: pagination?.query, labelIds: pendingLabelIds.current, due: pagination?.due,
+          query: searchText.trim(), labelIds: pendingLabelIds.current, due: dueFilter || undefined,
           page: pagination?.page, labelPage: labelPagination?.page,
         };
         if (criteria.query || criteria.labelIds?.length || criteria.due ||

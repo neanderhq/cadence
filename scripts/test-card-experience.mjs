@@ -56,14 +56,29 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
       assert.equal(current.pagination.pageCount,1);
       assert.equal(current.archivedCount,101);
       assert.ok(current.columns.some(column=>column.cards.some(card=>card.title==='Prior fixture A')));
+      await db.query("UPDATE cards SET due_date=now()+interval '30 days' WHERE list_id=$1 AND title='Prior fixture B'",[earlier.id]);
       await page.goto(boardPath);
+      const search=page.getByRole('searchbox',{name:'Search cards'});
+      await search.fill('Prior fixture');
+      await page.getByRole('combobox',{name:'Due date',exact:true}).click();
+      await page.getByRole('option',{name:'No due date',exact:true}).click();
       await expect(page.getByRole('button',{name:'Prior fixture A',exact:true})).toBeVisible();
+      await expect(page.getByRole('button',{name:'Prior fixture B',exact:true})).toHaveCount(0);
       await page.getByRole('button',{name:'Archive (101)',exact:true}).click();
       await expect(page.getByRole('region',{name:'Archived cards'})).toBeVisible();
       await expect(page.getByText('Page 1 of 2',{exact:true})).toBeVisible();
       await expect(page.getByRole('heading',{name:'Earlier archived card -101',exact:true})).toBeVisible();
       await expect(page.getByRole('button',{name:'Prior fixture A',exact:true})).toHaveCount(0);
+      const restored=searchRequest('Prior fixture');
+      await page.getByRole('button',{name:'Back to board',exact:true}).click();
+      const restoredResponse=await restored;
+      assert.equal(restoredResponse.status(),200);
+      assert.equal(restoredResponse.request().postDataJSON().due,'no-date');
+      await expect(search).toHaveValue('Prior fixture');
+      await expect(page.getByRole('button',{name:'Prior fixture B',exact:true})).toHaveCount(0);
+      assert.equal(new URL(page.url()).searchParams.has('query'),false);
     } finally {
+      await db.query("UPDATE cards SET due_date=NULL WHERE list_id=$1 AND title='Prior fixture B'",[earlier.id]);
       await db.query('DELETE FROM cards WHERE id=ANY($1::uuid[])',[archivedBeforeActive.map(({id})=>id)]);
     }
 
@@ -219,6 +234,14 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await submitUnchanged.click();
     await expect(submitUnchanged).toBeEnabled();
     assert.deepEqual(await savedOrder(), beforeNoop);
+    const anchorPosition=anchorCard.getByRole('spinbutton',{name:'Position',exact:true});
+    assert.ok(beforeNoop.findIndex(({title})=>title==='Filtered move anchor')>0);
+    await expect(anchorPosition).toHaveValue(String(beforeNoop.findIndex(({title})=>title==='Filtered move anchor')+1));
+    await anchorPosition.fill('1');
+    const anchorMoved=page.waitForResponse(response=>response.url().endsWith('/move')&&response.request().method()==='POST');
+    await anchorCard.getByRole('button',{name:'Move',exact:true}).click();
+    assert.equal((await anchorMoved).status(),200);
+    assert.equal((await savedOrder())[0].title,'Filtered move anchor');
     await db.query("DELETE FROM cards WHERE list_id=$1 AND title='Hidden in between'", [earlier.id]);
 
     const { rows: [dragSource, dragAnchor] } = await db.query(`

@@ -31,8 +31,8 @@ export async function loadBoardPageData(db: ReadDatabase, boardId: string, isOwn
   const absolutePositions = serverOrdering && filtered && pageCards.length ? await db.select({
     id:cards.id,
     index:sql<number>`(SELECT count(*) FROM cards earlier
-      WHERE earlier.list_id=${cards.listId} AND NOT earlier.archived
-        AND (earlier.position,earlier.id)<(${cards.position},${cards.id}))`.mapWith(Number),
+      WHERE earlier.list_id="cards"."list_id" AND NOT earlier.archived
+        AND (earlier.position,earlier.id)<("cards"."position","cards"."id"))`.mapWith(Number),
   }).from(cards).where(inArray(cards.id,pageCards.map(card=>card.view.id))) : [];
   const absoluteById=new Map(absolutePositions.map(({id,index})=>[id,index]));
   const totalsByList=new Map(activeTotals.map(row=>[row.listId,row.total]));
