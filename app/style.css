@@ -518,3 +518,6 @@ main.auth-page { display: grid; gap: 28px; width: min(100% - 2rem, 440px); margi
 .auth-card .auth-submit:hover { background: #2e2e2e; }
 .auth-secondary { display: grid; gap: 16px; margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--border); }
 .auth-footer { margin: 0; text-align: center; font-size: 12px; color: var(--muted-foreground); }
+
+body:has(main.auth-page) { background: #f5f5f5; }
+.auth-card { background: #fff; }
