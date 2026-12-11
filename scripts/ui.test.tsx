@@ -25,9 +25,9 @@ import RootLoading from "../app/loading";
 import WorkspaceLoading from "../app/(private)/loading";
 import BoardLoading from "../app/(private)/boards/[boardId]/loading";
 
-test("Cadence branding uses the original artwork across screens and matching icon files", () => {
+test("Cadence branding uses the new logo across screens and matching icon files", () => {
   const logo = readFileSync(new URL("../public/cadence-logo.png", import.meta.url));
-  assert.equal(createHash("sha256").update(logo).digest("hex"), "2e404463daaad7aa28fb6e5c82d2bb1358ab2f00548a57c0428139c14bc4ea86");
+  assert.equal(createHash("sha256").update(logo).digest("hex"), "f1048b21cd09cd61381fa4ebdf760a40be7da7e663d3dad34ce3d8fba6b61b0f");
   const markup = renderToStaticMarkup(<CadenceLogo />);
   assert.match(markup, /cadence-logo\.png/);
   assert.match(markup, /alt=""/);
