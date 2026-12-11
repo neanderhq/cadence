@@ -32,8 +32,8 @@ test("Cadence branding uses the new logo across screens and matching icon files"
   assert.match(markup, /cadence-logo\.png/);
   assert.match(markup, /alt=""/);
   assert.match(markup, /aria-hidden="true"/);
-  assert.match(markup, /width="34"/);
-  assert.match(markup, /height="34"/);
+  assert.match(markup, /width="28"/);
+  assert.match(markup, /height="28"/);
   for (const screen of ["auth-form", "(private)/dashboard-client", "(private)/board-client", "(private)/reviewer-board"]) {
     const source = readFileSync(new URL(`../app/${screen}.tsx`, import.meta.url), "utf8");
     assert.match(source, /<CadenceLogo\s*\/>/);
@@ -200,7 +200,7 @@ test("shared fields retain focus rings and list chrome belongs to the board", ()
   }
   const styles = readFileSync(new URL("../app/style.css", import.meta.url), "utf8");
   assert.match(styles, /\.list-column \{[^}]*border: 0/);
-  assert.match(styles, /\.board-topbar \{[^}]*margin-inline: -30px/);
+  assert.match(styles, /\.board-topbar \{[^}]*margin-inline: -24px/);
   assert.match(styles, /\.task-card-topline \.label-row \{ justify-content: flex-start/);
 });
 
