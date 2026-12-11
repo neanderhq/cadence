@@ -504,3 +504,17 @@ html { min-height: 100%; }
   .checklist-checkbox { width: 44px; height: 44px; flex-basis: 44px; }
   .label-picker { gap: .5rem; }
 }
+
+/* Sign-in and sign-up, matching the Accord login layout */
+main.auth-page { display: grid; gap: 28px; width: min(100% - 2rem, 440px); margin: 10vh auto; }
+.auth-brand { justify-self: center; gap: .75rem; font-size: 1.75rem; letter-spacing: -.035em; }
+.auth-brand .brand-mark { width: 44px; height: 44px; }
+.auth-card { gap: 28px; padding-block: 32px; border-radius: 16px; }
+.auth-card > [data-slot="card-header"], .auth-card > [data-slot="card-content"] { padding-inline: 32px; }
+.auth-card [data-slot="card-description"] { line-height: 1.6; }
+.auth-card [data-slot="input"] { height: 44px; }
+.auth-card [data-slot="button"] { width: 100%; min-height: 44px; }
+.auth-card .auth-submit { background: #171717; color: #fff; }
+.auth-card .auth-submit:hover { background: #2e2e2e; }
+.auth-secondary { display: grid; gap: 16px; margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--border); }
+.auth-footer { margin: 0; text-align: center; font-size: 12px; color: var(--muted-foreground); }

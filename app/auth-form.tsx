@@ -52,26 +52,29 @@ export function AuthForm({ mode, expired = false }: Props) {
   }
 
   return (
-    <main>
-      <Card>
-      <CardHeader>
-        <Link href="/" className="brand mb-4"><CadenceLogo />Cadence</Link>
-        <CardTitle><h1 className="text-2xl font-semibold tracking-tight">{isSignup ? "Create your account" : "Welcome back"}</h1></CardTitle>
-        <CardDescription>{isSignup ? "Verify your email, then sign in to open your private workspace." : "Sign in to open your private workspace."}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
-      {expired && <p className="error" role="status">Your session expired. Please sign in again.</p>}
-      {error && <p className="error" role="alert">{error}</p>}
-      <form className="grid gap-4" method="post" onSubmit={submit}>
-        {isSignup && <div className="grid gap-2"><Label htmlFor="auth-name">Name</Label><Input id="auth-name" name="name" autoComplete="name" required maxLength={120} /></div>}
-        <div className="grid gap-2"><Label htmlFor="auth-email">Email</Label><Input id="auth-email" name="email" type="email" autoComplete="email" required maxLength={254} /></div>
-        <div className="grid gap-2"><Label htmlFor="auth-password">Password</Label><Input id="auth-password" name="password" type="password" autoComplete={isSignup ? "new-password" : "current-password"} required minLength={isSignup ? 12 : undefined} maxLength={128} /></div>
-        <Button type="submit" disabled={!ready || busy}>{busy ? "Please wait…" : isSignup ? "Create account" : "Sign in"}</Button>
-      </form>
-      <p className="text-sm text-muted-foreground">{isSignup ? "Already have an account? " : "New to Cadence? "}<Link className="text-primary underline underline-offset-4" href={isSignup ? "/login" : "/signup"}>{isSignup ? "Sign in" : "Create an account"}</Link></p>
-      {isSignup && <p className="text-sm text-muted-foreground">Returning from the previous sign-in system? Use the same email to reconnect your boards after verification.</p>}
-      </CardContent>
+    <main className="auth-page">
+      <Link href="/" className="brand auth-brand"><CadenceLogo />Cadence</Link>
+      <Card className="auth-card">
+        <CardHeader>
+          <CardTitle><h1 className="text-2xl font-semibold tracking-tight">{isSignup ? "Create your account" : "Welcome back"}</h1></CardTitle>
+          <CardDescription>{isSignup ? "Verify your email, then sign in to open your private workspace." : "Sign in to open your private workspace."}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {expired && <p className="error mb-5" role="status">Your session expired. Please sign in again.</p>}
+          {error && <p className="error mb-5" role="alert">{error}</p>}
+          <form className="grid gap-5" method="post" onSubmit={submit}>
+            {isSignup && <div className="grid gap-2"><Label htmlFor="auth-name">Name</Label><Input id="auth-name" name="name" autoComplete="name" required maxLength={120} /></div>}
+            <div className="grid gap-2"><Label htmlFor="auth-email">Email address</Label><Input id="auth-email" name="email" type="email" autoComplete="email" required maxLength={254} /></div>
+            <div className="grid gap-2"><Label htmlFor="auth-password">Password</Label><Input id="auth-password" name="password" type="password" autoComplete={isSignup ? "new-password" : "current-password"} required minLength={isSignup ? 12 : undefined} maxLength={128} /></div>
+            <Button type="submit" size="lg" className="auth-submit" disabled={!ready || busy}>{busy ? "Please wait…" : isSignup ? "Create account" : "Sign in"}</Button>
+          </form>
+          <div className="auth-secondary">
+            <Button asChild variant="secondary" size="lg"><Link href={isSignup ? "/login" : "/signup"}>{isSignup ? "Back to sign in" : "Create an account"}</Link></Button>
+            {isSignup && <p className="text-sm text-muted-foreground">Returning from the previous sign-in system? Use the same email to reconnect your boards after verification.</p>}
+          </div>
+        </CardContent>
       </Card>
+      <p className="auth-footer">Plan, review and publish content together.</p>
     </main>
   );
 }
