@@ -36,7 +36,7 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
   const req = (context, method, path, data) => context.request.fetch(origin + path, { method, headers: { origin }, data });
   const assertStatus = async (response, status) => assert.equal(response.status(), status, await response.text());
   const fillCredentials = async (page, details) => {
-    await page.getByLabel('Email', { exact: true }).fill(details.email);
+    await page.getByLabel('Email address', { exact: true }).fill(details.email);
     await page.getByLabel('Password', { exact: true }).fill(details.password);
   };
   async function redeemVerification(context, email) {

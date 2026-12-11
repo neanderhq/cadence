@@ -188,7 +188,7 @@ try {
   await anonymousPage.goto(origin.origin);
   await expect(anonymousPage).toHaveURL(/\/login$/);
   await page.goto(`${origin.origin}/login`);
-  await page.getByLabel('Email', { exact: true }).fill(DEMO_EMAIL);
+  await page.getByLabel('Email address', { exact: true }).fill(DEMO_EMAIL);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page).toHaveURL(`${origin.origin}/`);
