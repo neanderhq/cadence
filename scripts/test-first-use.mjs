@@ -112,7 +112,7 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
     await button(editor, 'Create a board').click();
     await editor.getByRole('textbox', { name: 'Board name' }).fill('Juniper launch');
     await button(editor, 'Create board').click();
-    await editor.getByRole('link', { name: /Juniper launch/ }).click();
+    await expect(button(editor, 'Add a list')).toBeFocused();
     await expect(editor.getByRole('heading', { name: 'Juniper launch' })).toBeVisible();
     const boardUrl = editor.url();
     const boardPath = new URL(boardUrl).pathname;

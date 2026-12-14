@@ -1,3 +1,5 @@
+import sample from "../../.neander/sample-data.json";
+import { user } from "../../server/auth-schema";
 import { and, count, eq, inArray } from "drizzle-orm";
 import { requireSession } from "./require-session";
 import { DashboardClient, type DashboardBoard } from "./dashboard-client";
@@ -21,15 +23,23 @@ export default async function HomePage() {
   const countByBoard = (rows: { boardId: string; count: number }[]) => new Map(rows.map((row) => [row.boardId, row.count]));
   const listsByBoard = countByBoard(listCounts);
   const cardsByBoard = countByBoard(cardCounts);
+  // Older boards have no seed flag. Require the original content, not just a matching name.
+  const candidate = ownedBoards.find(board => board.position === 0 && board.name === "Marketing Content Calendar");
+  const titles = candidate ? await getDb().select({ title: cards.title }).from(cards)
+    .innerJoin(lists, eq(cards.listId, lists.id)).where(eq(lists.boardId, candidate.id))
+    .limit(sample.cards.length + 1) : [];
+  const exampleId = titles.length === sample.cards.length && sample.cards.every(card => titles.some(row => row.title === card.title))
+    ? candidate?.id : undefined;
   const dashboardBoards: DashboardBoard[] = ownedBoards.map((board) => ({
-    id: board.id,
+    id: board.id, example: board.id === exampleId,
     name: board.name,
     listCount: listsByBoard.get(board.id) ?? 0,
     cardCount: cardsByBoard.get(board.id) ?? 0,
   }));
 
-  const sharedBoards = await getDb().select({ id: boards.id, name: boards.name }).from(boardReviewers)
+  const sharedBoards = await getDb().select({ id: boards.id, name: boards.name, owner: user.name }).from(boardReviewers)
     .innerJoin(boards, eq(boardReviewers.boardId, boards.id))
+    .innerJoin(user, eq(user.id, boards.ownerId))
     .where(eq(boardReviewers.reviewerId, session.user.id)).orderBy(boards.name, boards.id);
   const [workspace] = await getDb().select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.ownerId, session.user.id));
   return <DashboardClient initialWorkspaceName={workspace?.name ?? null} initialBoards={dashboardBoards} userName={session.user.name} userEmail={session.user.email} reviewerId={session.user.id} sharedBoards={sharedBoards} />;
