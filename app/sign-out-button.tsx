@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { authClient } from "./auth-client";
 
-export function AccountMenu({ userName = "Account", userEmail }: { userName?: string; userEmail?: string }) {
+export function AccountMenu({ userName = "Account", userEmail, onRename }: { userName?: string; userEmail?: string; onRename?: () => void }) {
   const router = useRouter();
   const [error, setError] = useState("");
 
@@ -52,6 +52,7 @@ export function AccountMenu({ userName = "Account", userEmail }: { userName?: st
           {userEmail && <span className="block truncate text-xs font-normal text-muted-foreground">{userEmail}</span>}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        {onRename && <DropdownMenuItem onSelect={onRename}>Rename workspace</DropdownMenuItem>}
         <DropdownMenuItem onSelect={(event) => { event.preventDefault(); toggleTheme(); }}>
           {dark ? <Sun /> : <Moon />}{dark ? "Light theme" : "Dark theme"}
         </DropdownMenuItem>

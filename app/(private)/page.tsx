@@ -1,14 +1,11 @@
-import { count, eq, inArray } from "drizzle-orm";
-import { headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { and, count, eq, inArray } from "drizzle-orm";
+import { requireSession } from "./require-session";
 import { DashboardClient, type DashboardBoard } from "./dashboard-client";
-import { getAuth } from "../../server/auth";
 import { getDb } from "../../server/db";
 import { boardReviewers, boards, cards, lists, workspaces } from "../../server/schema";
 
 export default async function HomePage() {
-  const session = await getAuth().api.getSession({ headers: await headers() });
-  if (!session) redirect("/login");
+  const session = await requireSession();
 
   const ownedBoards = await getDb().select().from(boards).where(eq(boards.ownerId, session.user.id))
     .orderBy(boards.position, boards.id);
@@ -19,7 +16,7 @@ export default async function HomePage() {
     listCounts = await getDb().select({ boardId: lists.boardId, count: count() }).from(lists)
       .where(inArray(lists.boardId, boardIds)).groupBy(lists.boardId);
     cardCounts = await getDb().select({ boardId: lists.boardId, count: count() }).from(cards)
-      .innerJoin(lists, eq(cards.listId, lists.id)).where(inArray(lists.boardId, boardIds)).groupBy(lists.boardId);
+      .innerJoin(lists, eq(cards.listId, lists.id)).where(and(inArray(lists.boardId, boardIds), eq(cards.archived, false))).groupBy(lists.boardId);
   }
   const countByBoard = (rows: { boardId: string; count: number }[]) => new Map(rows.map((row) => [row.boardId, row.count]));
   const listsByBoard = countByBoard(listCounts);

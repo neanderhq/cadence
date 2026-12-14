@@ -57,7 +57,7 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
     await page.getByLabel('Name', { exact: true }).fill(details.name);
     await fillCredentials(page, details);
     await button(page, 'Create account').click();
-    await expect(page.locator('main').getByRole('alert')).toContainText('We sent a verification email');
+    await expect(page.locator('main').getByRole('status')).toContainText('We sent a verification email');
     if (existing) return;
     await assertStatus(await req(page.context(), 'GET', '/api/boards'), 401);
     await redeemVerification(page.context(), details.email);
@@ -88,7 +88,7 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
     await expect(editor.locator('main').getByRole('alert')).toContainText('Check your details');
     await signup(editor, admin);
 
-    await button(editor, 'Create new').click();
+    await button(editor, 'Name workspace').click();
     const field = editor.getByRole('textbox', { name: 'Workspace name', exact: true });
     await expect(field).toHaveAttribute('data-slot', 'input');
     await field.fill('   ');

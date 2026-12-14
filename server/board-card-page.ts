@@ -60,7 +60,7 @@ export async function loadBoardPageData(db: ReadDatabase, boardId: string, isOwn
   return {
     columns, archivedCards, archivedCount, labels: visibleLabels,
     labelPagination: { page: labelPage, hasNext: boardLabels.length > labelsPerPage },
-    pagination: { page, pageCount, ...display },
+    pagination: { page, pageCount, total, ...display },
   };
 }
 

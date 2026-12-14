@@ -35,6 +35,8 @@ type Props = { initialWorkspaceName: string | null; initialBoards: DashboardBoar
 
 export function DashboardClient({ initialWorkspaceName, initialBoards, userName, userEmail, reviewerId, sharedBoards }: Props) {
   const deleteFocusRef = useRef<HTMLButtonElement | null>(null);
+  const [renamingWorkspace, setRenamingWorkspace] = useState(false);
+  const [copyStatus, setCopyStatus] = useState("");
   const [workspaceName, setWorkspaceName] = useState(initialWorkspaceName);
   const [boards, setBoards] = useState(initialBoards);
   const [creating, setCreating] = useState(false);
@@ -110,10 +112,12 @@ export function DashboardClient({ initialWorkspaceName, initialBoards, userName,
     <main className="app-main workspace-page">
         <header className="topbar">
           <Link href="/" className="brand"><CadenceLogo /><span>Cadence</span></Link>
-          <div className="topbar-actions"><AccountMenu userName={userName} userEmail={userEmail} /></div>
+          <div className="topbar-actions"><AccountMenu onRename={workspaceName ? () => setRenamingWorkspace(true) : undefined} userName={userName} userEmail={userEmail} /></div>
         </header>
 
       <div className="app-shell">
+        {workspaceName && renamingWorkspace && <WorkspaceSetup currentName={workspaceName} onCancel={() => setRenamingWorkspace(false)}
+          onSaved={name => { setWorkspaceName(name); setRenamingWorkspace(false); }} />}
         {workspaceName && <h1 id="workspace-heading" tabIndex={-1} className="mb-5 break-words text-2xl font-semibold tracking-tight">{workspaceName}</h1>}
 
         {error && !creating && !deleteTarget && <p className="app-error" role="alert">{error}</p>}
@@ -130,7 +134,7 @@ export function DashboardClient({ initialWorkspaceName, initialBoards, userName,
                 <h1 id="boards-heading" tabIndex={-1} className="text-xl font-semibold tracking-tight sm:text-2xl">Your boards</h1>}
               <Badge variant="secondary" className="board-total shrink-0">{boards.length}</Badge>
             </div>
-            {!workspaceName && !sharedBoards.length && <WorkspaceSetup onSaved={setWorkspaceName} />}
+            {!workspaceName && <WorkspaceSetup onSaved={setWorkspaceName} />}
           </div>
           <div className="board-grid">
             {boards.map((board) => (
@@ -185,8 +189,22 @@ export function DashboardClient({ initialWorkspaceName, initialBoards, userName,
         <Collapsible className="workspace-reviewer-id">
           <CollapsibleTrigger asChild><Button variant="ghost" type="button">Your reviewer ID<ChevronDown aria-hidden="true" /></Button></CollapsibleTrigger><CollapsibleContent className="mt-2 space-y-2">
           <p>Give this ID to a board owner so they can invite you to read and comment on their board.</p>
-          <Input aria-label="Your reviewer ID" value={reviewerId} readOnly onFocus={(event) => event.currentTarget.select()} />
-        </CollapsibleContent></Collapsible>
+          <div className="grid gap-2 justify-items-start">
+          <Input className="w-full" id="my-reviewer-id" aria-label="Your reviewer ID" value={reviewerId} readOnly onFocus={(event) => event.currentTarget.select()} />
+        <Button variant="outline" type="button" onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(reviewerId);
+              setCopyStatus("Reviewer ID copied.");
+            } catch {
+              const field = document.getElementById("my-reviewer-id") as HTMLInputElement | null;
+              field?.focus();
+              field?.select();
+              setCopyStatus("Copy the selected ID manually.");
+            }
+          }}>Copy reviewer ID</Button>
+          </div>
+          <span role="status">{copyStatus}</span>
+          </CollapsibleContent></Collapsible>
       </div>
       <footer className="workspace-footer"><span>Small steps make great stories.</span><span>Cadence · Private by design</span></footer>
       <ConfirmDelete onRestoreFocus={() => { (deleteFocusRef.current?.isConnected ? deleteFocusRef.current : document.getElementById("boards-heading"))?.focus(); }} open={Boolean(deleteTarget)} title={`Delete “${deleteTarget?.name ?? "board"}”?`} description="This permanently deletes this board and all of its lists and cards. This cannot be undone." busy={busy} error={error} onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget) void deleteBoard(deleteTarget); }} />

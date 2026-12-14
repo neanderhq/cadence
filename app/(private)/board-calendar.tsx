@@ -21,11 +21,12 @@ type Props = {
   columns: BoardColumnView[];
   headingRef: RefObject<HTMLHeadingElement | null>;
   onOpen: (id: string, trigger: HTMLButtonElement) => void;
+  monthTotal?: number;
   selectedMonth?: string;
   onMonthChange?: (month: string) => void;
 };
 
-export function BoardCalendar({ columns, headingRef, onOpen, selectedMonth, onMonthChange }: Props) {
+export function BoardCalendar({ monthTotal, columns, headingRef, onOpen, selectedMonth, onMonthChange }: Props) {
   const [month, setMonth] = useState(() => selectedMonth ? new Date(selectedMonth + "-01T00:00:00.000Z") : firstDay());
   const monthKey = dateKey(month).slice(0, 7);
   const today = dateKey(new Date());
@@ -37,6 +38,8 @@ export function BoardCalendar({ columns, headingRef, onOpen, selectedMonth, onMo
       days.set(key, [...(days.get(key) ?? []), { id: card.id, title: card.title, list: column.name }]);
     }
   }
+
+  const scheduled = monthTotal ?? Array.from(days.values()).reduce((total, cards) => total + cards.length, 0);
 
   function changeMonth(offset: number) {
     const next = new Date(month);
@@ -66,7 +69,9 @@ export function BoardCalendar({ columns, headingRef, onOpen, selectedMonth, onMo
 
   return <section className="editorial-calendar" aria-labelledby="calendar-month">
     <div className="calendar-toolbar">
-      <h2 id="calendar-month" ref={headingRef} tabIndex={-1} aria-live="polite">{monthFormat.format(month)}</h2>
+      <div><h2 id="calendar-month" ref={headingRef} tabIndex={-1} aria-live="polite">{monthFormat.format(month)}</h2>
+        <p className="text-sm text-muted-foreground">{scheduled} {scheduled === 1 ? "card" : "cards"} due</p>
+      </div>
       <div className="calendar-navigation" aria-label="Month navigation" role="group">
         <Button variant="ghost" size="icon" className="button-quiet" type="button" onClick={() => changeMonth(-1)} aria-label="Previous month"><ChevronLeft aria-hidden="true" /></Button>
         <Button variant="ghost" className="button-quiet" type="button" onClick={() => chooseMonth(firstDay())}>Today</Button>
