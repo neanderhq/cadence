@@ -34,9 +34,9 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await page.goto(boardPath);
     await page.getByRole("button", { name: "Prior fixture A", exact: true }).click();
     const detail = page.getByRole("dialog");
-    await detail.getByRole("textbox", { name: "New label name" }).fill("Fresh label");
+    await detail.getByRole("textbox", { name: "Find or create label" }).fill("Fresh label");
     await detail.getByRole("button", { name: "Create label", exact: true }).click();
-    await expect(detail.getByRole("button", { name: "Fresh label", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(detail.getByRole("button", { name: "Remove Fresh label", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(detail).toHaveCount(0);
     await page.getByRole("button", { name: /All labels/ }).click();
@@ -486,7 +486,7 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
       try {
         await drawer.getByRole('button',{name:/, edit description$/}).click();
         await drawer.getByRole('textbox',{name:'Description',exact:true}).fill(descriptionAfterLabel);
-        await drawer.getByRole('textbox',{name:'New label name'}).fill('Shows under current search');
+        await drawer.getByRole('textbox',{name:'Find or create label'}).fill('Shows under current search');
         await pendingSave.promise;
         const [filteredPage]=await Promise.all([
           page.waitForResponse(response=>response.url().endsWith(labelBoardApi+'/card-page')&&response.request().method()==='POST'),
@@ -693,9 +693,9 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
       await page.goto(origin+'/boards/'+labelBoard.id);
       await page.getByRole('tab',{name:'Calendar',exact:true}).click();
       await page.getByRole('button',{name:/^Calendar label card/}).click();
-      await drawer.getByRole('textbox',{name:'New label name'}).fill('One more calendar label');
+      await drawer.getByRole('textbox',{name:'Find or create label'}).fill('One more calendar label');
       await drawer.getByRole('button',{name:'Create label',exact:true}).click();
-      await expect(drawer.getByRole('button',{name:'One more calendar label',exact:true})).toHaveAttribute('aria-pressed','true');
+      await expect(drawer.getByRole('button',{name:'Remove One more calendar label',exact:true})).toBeVisible();
       await drawer.getByRole('button',{name:'Close card details'}).click();
       await page.getByRole('tab',{name:'Board',exact:true}).click();
       await expect(page.getByRole('tab',{name:'Board',exact:true})).toHaveAttribute('aria-selected','true');
