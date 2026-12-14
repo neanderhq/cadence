@@ -290,6 +290,8 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
         method: "POST",
         body: JSON.stringify({ name: newLabelName, color: newLabelColor, cardId }),
       });
+      // Dismiss the picker after creation so Escape closes the drawer.
+      tagRef.current?.blur();
       setBoardLabels((current) => [...current, label]);
       setNewLabelName("");
       const next = [...assignedLabels, label];
