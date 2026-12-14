@@ -162,7 +162,7 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await page.keyboard.press("Escape");
     await hiddenDeadline.click();
     const filteredDrawer = page.getByRole("dialog");
-    const removeLabel = filteredDrawer.getByRole("button", {name:"Later only",exact:true});
+    const removeLabel = filteredDrawer.getByRole("button", {name:"Remove Later only",exact:true});
     const labelMutation = `**/api/cards/${deadline.id}/labels`;
     const arrived = Promise.withResolvers(), release = Promise.withResolvers();
     await page.route(labelMutation,async route => {
