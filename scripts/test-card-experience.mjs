@@ -301,7 +301,8 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await expect(page.getByText("Page 2 of 2", { exact: true })).toBeVisible();
     await page.locator(".task-card-open").filter({hasText:"Appended after the first page"}).click();
     const drawer = page.getByRole("dialog");
-    await drawer.getByRole("button",{name:"Duplicate as new brief",exact:true}).click();
+    await drawer.getByRole("button",{name:"More actions",exact:true}).click();
+    await page.getByRole("menuitem", {name:"Duplicate"}).click();
     await drawer.getByLabel("Brief title",{exact:true}).fill("Copy remains open on refresh");
     await drawer.getByRole("button",{name:"Create brief",exact:true}).click();
     await expect(drawer).toHaveAccessibleName("Copy remains open on refresh");
@@ -312,7 +313,8 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await db.query("DELETE FROM cards WHERE list_id=$1 AND position>5000 AND title LIKE 'Pagination padding %'", [earlier.id]);
 
     await page.locator(".task-card-open").filter({hasText:"Appended after the first page"}).click();
-    await drawer.getByRole("button",{name:"Duplicate as new brief",exact:true}).click();
+    await drawer.getByRole("button",{name:"More actions",exact:true}).click();
+    await page.getByRole("menuitem", {name:"Duplicate"}).click();
     await drawer.getByLabel("Brief title",{exact:true}).fill("Copy lives off this page");
     await drawer.getByRole("combobox",{name:"Destination list",exact:true}).click();
     await page.getByRole("option",{name:"Earlier work",exact:true}).click();
@@ -333,7 +335,8 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await page.goto(boardPath);
     const unchangedCopyTitle = "Off-page copy stays in its saved position";
     await page.getByRole("button", { name: "Fixture card 40", exact: true }).click();
-    await drawer.getByRole("button", { name: "Duplicate as new brief", exact: true }).click();
+    await drawer.getByRole("button", { name: "More actions", exact: true }).click();
+    await page.getByRole("menuitem", {name:"Duplicate"}).click();
     await drawer.getByLabel("Brief title", { exact: true }).fill(unchangedCopyTitle);
     await drawer.getByRole("button", { name: "Create brief", exact: true }).click();
     await expect(drawer).toHaveAccessibleName(unchangedCopyTitle);
@@ -344,8 +347,7 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     const savedPosition = async () => (await db.query("SELECT id,position FROM cards WHERE list_id=$1 AND title=$2",
       [primary.id, unchangedCopyTitle])).rows[0];
     const original = await savedPosition();
-    await moveForm.getByRole("button", { name: "Move card", exact: true }).click();
-    await expect(moveForm.getByRole("button", { name: "Move card", exact: true })).toBeEnabled();
+    await expect(moveForm.locator('button[type=submit]')).toBeHidden();
     assert.deepEqual(await savedPosition(), original);
     await absolutePosition.fill('1');
     const [explicitMove] = await Promise.all([
@@ -794,11 +796,11 @@ export async function verifyCardExperience(browser, context, origin, board, firs
     await expect(editDescription).toHaveCount(0);
     await expect(close).toBeFocused();
     await close.press("Shift+Tab");
-    await expect(editor.getByRole("button", { name: "Archive card", exact: true })).toBeFocused();
+    await expect(editor.getByRole("button", { name: "More actions", exact: true })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(close).toBeFocused();
 
-    await editor.getByRole('button', { name: /, edit title$/ }).click();
+    await editor.getByRole('button', { name: /, edit title$/ }).dblclick();
     await editTitle.fill("  ");
     await editTitle.press("Tab");
     await expect(editTitle).toHaveAccessibleDescription("Card title is required.");

@@ -127,7 +127,7 @@ try {
   await page.keyboard.press('Enter');
   await expect(drawer().getByRole('button', { name: /, edit title$/ })).toHaveText('Alpha brief');
   await expect(page.locator('.card-insertion-slot')).toHaveCount(0);
-  await drawer().getByRole('button', { name: /, edit title$/ }).click();
+  await drawer().getByRole('button', { name: /, edit title$/ }).dblclick();
   await expect(drawer().getByRole('textbox', { name: 'Title', exact: true })).toBeFocused();
   await expect(drawer()).toBeVisible();
   await button(drawer(), 'Close card details').click();
