@@ -94,24 +94,28 @@ html { min-height: 100%; }
 
 .app-main { width: 100%; min-height: 100vh; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .workspace-page { display: flex; flex-direction: column; background: var(--background); --gutter: 24px; }
-.app-shell { width: min(100% - 2 * var(--gutter), 1190px); flex: 1; margin: 0 auto; }
+.app-shell { padding-top: 24px; width: min(100% - 2 * var(--gutter), 1190px); flex: 1; margin: 0 auto; }
 .workspace-page > .topbar, .workspace-footer { padding-inline: var(--gutter); }
 .topbar { position: sticky; top: 0; z-index: 20; background: var(--background); display: flex; min-height: 56px; align-items: center; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--border); }
 .brand { display: inline-flex; align-items: center; gap: 8px; color: var(--foreground); font-size: 15px; font-weight: 600; line-height: 1.25rem; letter-spacing: -.01em; }
 .brand:hover { color: var(--foreground); }
 .brand-mark { display: block; width: 28px; height: 28px; flex-shrink: 0; object-fit: contain; }
 .topbar-actions { display: flex; align-items: center; gap: 1rem; }
-.dashboard-intro { display: flex; align-items: end; justify-content: space-between; gap: 24px; padding: 24px 0; }
-.dashboard-intro h1, .board-heading h1 { margin-bottom: .5rem; font-size: 1.5rem; letter-spacing: -.025em; font-weight: 600; line-height: 2rem; }
-.dashboard-intro p:not(.eyebrow), .board-heading p:not(.eyebrow) { margin-bottom: 0; color: var(--muted-foreground); font-size: 0.875rem; line-height: 1.25rem; }
-.app-error { margin: -1.5rem 0 1.5rem; }
+.board-heading h1 { margin-bottom: .5rem; font-size: 1.5rem; letter-spacing: -.025em; font-weight: 600; line-height: 2rem; }
+.board-heading p:not(.eyebrow) { margin-bottom: 0; color: var(--muted-foreground); font-size: 0.875rem; line-height: 1.25rem; }
+.app-error { margin: 0 0 1.5rem; }
 .workspace-section { padding-bottom: 55px; }
 .section-heading { display: flex; align-items: end; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
 .section-heading h2 { font-weight: 600; margin: 0 0 .15rem; font-size: 1rem; line-height: 1.5rem; letter-spacing: normal; }
 .section-heading p { margin: 0; color: var(--muted-foreground); font-size: 0.875rem; }
 
+.workspace-page .board-total { color: var(--secondary-foreground); }
 .board-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .board-tile, .create-board-tile { overflow: hidden; min-width: 0; }
+.board-tile { position: relative; }
+.board-tile-link::after { content: ""; position: absolute; inset: 0; }
+.board-tile:has(.board-tile-link:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; }
+.board-tile-link:focus-visible { outline: none; }
 .board-tile-art { height: 108px; padding: 10px; }
 .board-tile-body { padding: 16px 20px; }
 .board-tile-link { display: flex; flex-direction: column; gap: .25rem; color: var(--foreground); }
@@ -123,8 +127,9 @@ html { min-height: 100%; }
 .board-tile-title { min-width: 0; font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
 .board-tile-meta { color: var(--muted-foreground); font-size: 0.875rem; }
 .board-tile-actions { display: flex; justify-content: flex-end; gap: 6px; }
-.board-tile-actions button { background: rgb(255 255 255 / 85%); }
+.board-tile-actions button { position: relative; z-index: 1; background: rgb(255 255 255 / 85%); }
 .board-tile-actions button:hover { background: white; }
+.dark .board-tile-actions button { background: var(--card); }
 .rename-board-form { display: grid; gap: .4rem; }
 
 .inline-actions { display: flex; align-items: center; gap: .4rem; }
@@ -228,9 +233,6 @@ html { min-height: 100%; }
 @media (max-width: 620px) {
   .workspace-page { --gutter: 16px; }
   .topbar-actions { gap: .55rem; }
-  .dashboard-intro { padding: 24px 0; flex-direction: column; align-items: start; gap: 16px; }
-  .dashboard-intro h1 { font-size: 1.5rem; }
-  .dashboard-intro p:not(.eyebrow) { max-width: 32rem; font-size: 0.875rem; }
   .board-grid { grid-template-columns: 1fr; gap: 12px; }
   .workspace-footer { flex-direction: column; gap: .25rem; }
   .board-page { min-height: 100dvh; padding: 0 16px; }

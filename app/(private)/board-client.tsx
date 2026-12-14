@@ -56,7 +56,7 @@ type Props = {
   initialArchivedCount?: number;
   initialLabels?: BoardCardView["labels"];
   labelPagination?: { page: number; hasNext: boolean };
-  userName?: string;
+  userName?: string; userEmail?: string;
   initialReviewer: { id: string; name: string } | null;
   initialView?: BoardMode;
   pagination?: BoardPaginationState;
@@ -178,7 +178,7 @@ const boardKeyboardCoordinates: KeyboardCoordinateGetter = (event, args) => {
 
 export function BoardClient({
   initialBoard, initialArchivedCards, initialArchivedCount = 0, initialLabels = [], labelPagination: initialLabelPagination,
-  userName, initialReviewer, initialView = "board", pagination: initialPagination,
+  userName, userEmail, initialReviewer, initialView = "board", pagination: initialPagination,
 }: Props) {
   const board = initialBoard;
   const router = useRouter();
@@ -704,7 +704,7 @@ export function BoardClient({
     <Tabs asChild className="gap-0" value={view} onValueChange={(value) => selectView(value as BoardMode)}><main className="app-main board-page" onPointerDownCapture={() => { if (!dragActive.current) suppressClickUntil.current = 0; }} onKeyDownCapture={(event) => { if (!dragActive.current && event.key === "Enter") suppressClickUntil.current = 0; }}>
       <header className="topbar board-topbar">
         <div className="board-breadcrumbs"><Link href="/" className="brand"><CadenceLogo /><span>Cadence</span></Link><span className="breadcrumb-divider">/</span><span className="breadcrumb-current">Boards</span></div>
-        <div className="topbar-actions"><ReviewerAccessPanel boardId={board.id} initialReviewer={initialReviewer} /><AccountMenu userName={userName} /></div>
+        <div className="topbar-actions"><ReviewerAccessPanel boardId={board.id} initialReviewer={initialReviewer} /><AccountMenu userName={userName} userEmail={userEmail} /></div>
       </header>
 
       <section className="board-heading">

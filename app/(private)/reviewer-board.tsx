@@ -14,7 +14,7 @@ import type { BoardView } from "./board-client";
 import { CardDetail } from "./card-detail";
 import { BoardPagination, type BoardPaginationState } from "./board-pagination";
 
-export function ReviewerBoard({ board, pagination, userName }: { userName?: string; board: BoardView; pagination?: BoardPaginationState }) {
+export function ReviewerBoard({ board, pagination, userName, userEmail }: { userName?: string; userEmail?: string; board: BoardView; pagination?: BoardPaginationState }) {
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -25,7 +25,7 @@ export function ReviewerBoard({ board, pagination, userName }: { userName?: stri
   return <main className="app-main board-page reviewer-board">
     <header className="topbar board-topbar">
       <Link href="/" className="brand"><CadenceLogo /><span>Cadence</span></Link>
-      <AccountMenu userName={userName} />
+      <AccountMenu userName={userName} userEmail={userEmail} />
     </header>
     <section className="board-heading">
       <div><p className="eyebrow">Shared with you</p><h1>{board.name}</h1><p>You can read active cards and leave comments.</p></div>

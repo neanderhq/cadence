@@ -31,9 +31,9 @@ const covers = [
 ];
 
 export type DashboardBoard = { id: string; name: string; listCount: number; cardCount: number };
-type Props = { initialWorkspaceName: string | null; initialBoards: DashboardBoard[]; userName: string; reviewerId: string; sharedBoards: { id: string; name: string }[] };
+type Props = { initialWorkspaceName: string | null; initialBoards: DashboardBoard[]; userName: string; userEmail: string; reviewerId: string; sharedBoards: { id: string; name: string }[] };
 
-export function DashboardClient({ initialWorkspaceName, initialBoards, userName, reviewerId, sharedBoards }: Props) {
+export function DashboardClient({ initialWorkspaceName, initialBoards, userName, userEmail, reviewerId, sharedBoards }: Props) {
   const deleteFocusRef = useRef<HTMLButtonElement | null>(null);
   const [workspaceName, setWorkspaceName] = useState(initialWorkspaceName);
   const [boards, setBoards] = useState(initialBoards);
@@ -110,18 +110,11 @@ export function DashboardClient({ initialWorkspaceName, initialBoards, userName,
     <main className="app-main workspace-page">
         <header className="topbar">
           <Link href="/" className="brand"><CadenceLogo /><span>Cadence</span></Link>
-          <div className="topbar-actions"><AccountMenu userName={userName} /></div>
+          <div className="topbar-actions"><AccountMenu userName={userName} userEmail={userEmail} /></div>
         </header>
 
       <div className="app-shell">
-        <section className="dashboard-intro">
-          <div>
-            <p className="eyebrow">Your workspace</p>
-            <h1 id="workspace-heading" tabIndex={-1}>{workspaceName ?? `Good to see you, ${userName.split(" ")[0]}.`}</h1>
-            <p>Keep every campaign moving, from the first spark to publish day.</p>
-          </div>
-          {!workspaceName && !sharedBoards.length && <WorkspaceSetup onSaved={setWorkspaceName} />}
-        </section>
+        {workspaceName && <h1 id="workspace-heading" tabIndex={-1} className="mb-5 break-words text-2xl font-semibold tracking-tight">{workspaceName}</h1>}
 
         {error && !creating && !deleteTarget && <p className="app-error" role="alert">{error}</p>}
 
@@ -131,9 +124,13 @@ export function DashboardClient({ initialWorkspaceName, initialBoards, userName,
         </section>}
 
         <section className="workspace-section" aria-labelledby="boards-heading">
-          <div className="section-heading">
-            <div><h2 id="boards-heading" tabIndex={-1}>Your boards</h2><p>A clear view of what your team is creating.</p></div>
-            <Badge variant="secondary" className="board-total shrink-0 whitespace-nowrap">{boards.length} {boards.length === 1 ? "board" : "boards"}</Badge>
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {workspaceName ? <h2 id="boards-heading" tabIndex={-1} className="text-base font-semibold">Your boards</h2> :
+                <h1 id="boards-heading" tabIndex={-1} className="text-xl font-semibold tracking-tight sm:text-2xl">Your boards</h1>}
+              <Badge variant="secondary" className="board-total shrink-0">{boards.length}</Badge>
+            </div>
+            {!workspaceName && !sharedBoards.length && <WorkspaceSetup onSaved={setWorkspaceName} />}
           </div>
           <div className="board-grid">
             {boards.map((board) => (
