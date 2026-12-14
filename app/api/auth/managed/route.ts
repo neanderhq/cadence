@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, desc, eq, gt, inArray, isNull, like, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, like, lte, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { ApiError, isAllowedOrigin, readJson } from "../../../../server/api";
 import { authConfiguration, sessionCookie, sessionCookieName, sessionId, tenantAuth } from "../../../../server/auth";
@@ -147,7 +147,8 @@ export async function POST(request: Request) {
         const claimedByAnother = existing && existing.id !== linked?.id;
         const priorBinding = claimedByAnother ? existing.nativeIdentity : null;
         const canRetire = priorBinding && (!existing.emailVerified || await providerReleasedEmail(auth, tenantId, priorBinding, email));
-        if (duplicate || (claimedByAnother && !canRetire && (linked || priorBinding))) {
+        // A maintainer must bind a historical profile to the verified owner's tenant UID before sign-in.
+        if (duplicate || (claimedByAnother && !canRetire)) {
           throw new ApiError(409, "This email is already associated with another Cadence identity.");
         }
         if (canRetire) {
@@ -163,9 +164,6 @@ export async function POST(request: Request) {
           [actor] = await transaction.update(user).set({ ...(emailChanged ? { email } : {}), emailVerified: true })
             .where(eq(user.id, linked.id)).returning();
           await transaction.delete(session).where(eq(session.userId, linked.id));
-        } else if (existing && !existing.nativeIdentity) {
-          [actor] = await transaction.update(user).set({ nativeIdentity, emailVerified: true })
-            .where(and(eq(user.id, existing.id), isNull(user.nativeIdentity))).returning();
         } else {
           [actor] = await transaction.insert(user).values({
             id: randomUUID(), email, name, nativeIdentity, emailVerified: true,
