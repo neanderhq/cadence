@@ -176,13 +176,16 @@ try {
   await expect(page.locator('.board-summary')).toHaveText('3 lists · 4 matching cards');
   await button(page, 'Clear filters').click();
   await expect(card('hidden')).toBeVisible();
+  const cardHeight = (await card('alpha').boundingBox()).height;
+  const moveDialog = page.getByRole('dialog', { name: 'Move to', exact: true });
   await button(card('alpha'), 'Move to').click();
-  await expect(drawer()).toHaveCount(0);
-  await card('alpha').getByRole('combobox').first().click();
+  await expect(moveDialog).toBeVisible();
+  expect((await card('alpha').boundingBox()).height).toBe(cardHeight);
+  await moveDialog.getByRole('combobox').first().click();
   await page.getByRole('option', { name: 'Review', exact: true }).click();
+  await expect(moveDialog.getByRole('combobox').first()).toHaveText('Review');
+  await page.keyboard.press('Escape');
   await expect(drawer()).toHaveCount(0);
-  await expect(card('alpha').getByRole('combobox').first()).toHaveText('Review');
-  await button(card('alpha'), 'Move to').click();
 
   await card('alpha').locator('.label-chip').click();
   await expect(drawer().getByRole('button', { name: /, edit title$/ })).toHaveText('Alpha brief');

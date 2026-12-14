@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card } from "@/components/ui/card";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { SelectField } from "@/components/ui/select-field";
 import { SelectItem } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
@@ -79,6 +79,7 @@ function SortableCard({ card, column, columns, busy, onOpen, onMove, formatDueDa
   const index = card.listIndex ?? column.cards.findIndex((item) => item.id === card.id);
   const [targetListId, setTargetListId] = useState(column.id);
   const [targetPosition, setTargetPosition] = useState(index + 1);
+  const [moveOpen, setMoveOpen] = useState(false);
   const [moveError, setMoveError] = useState("");
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useSortable({
     id: card.id,
@@ -102,31 +103,46 @@ function SortableCard({ card, column, columns, busy, onOpen, onMove, formatDueDa
     setMoveError("");
     try {
       await onMove(card.id, targetListId, targetPosition - 1);
+      setMoveOpen(false);
     } catch (error) {
       setMoveError(error instanceof Error ? error.message : "We couldn’t move that card.");
     }
   }
 
   return (
-    <Card ref={setNodeRef} id={CARD_PREFIX + card.id} className={`gap-0 py-3 task-card${isDragging ? " is-dragging" : ""}`}
-      onMouseDown={(event) => { if (startsCardDrag(event.target, event.currentTarget)) listeners?.onMouseDown?.(event); }}
-      onTouchStart={(event) => { if (startsCardDrag(event.target, event.currentTarget)) listeners?.onTouchStart?.(event); }}
-      onClick={(event) => { if (!isInteractiveTarget(event.target, event.currentTarget) && !suppressOpen()) onOpen(); }}>
-      <div className="task-card-topline">
-        {card.labels.length > 0 && <div className="label-row">{card.labels.map((label) => <Badge variant="secondary" className="label-chip" key={label.id}><span className="label-filter-dot" style={{ backgroundColor: label.color }} />{label.name}</Badge>)}</div>}
-      </div>
-      <button ref={setActivatorNodeRef} type="button" {...attributes} id={CARD_TRIGGER_PREFIX + card.id} aria-roledescription="draggable card" className="task-card-content task-card-open task-card-open-button block w-full py-1 text-left"
-        onKeyDown={(event) => { if (event.key !== "Enter") listeners?.onKeyDown?.(event); }}
-        onClick={() => { if (!suppressOpen()) onOpen(); }}><span className="task-card-title">{card.title}</span>
-        {(due || card.checklistTotal > 0 || card.commentCount > 0) && <span className="card-meta">
-          {due && <span className={`due-badge${due.overdue ? " is-overdue" : ""}`}><Clock3 aria-hidden="true" size={14} /> {due.overdue && <span className="visually-hidden">Overdue, due</span>}{due.label}</span>}
-          {card.checklistTotal > 0 && <span className="meta-count"><CheckSquare aria-hidden="true" size={14} /> <span aria-hidden="true">{card.checklistDone}/{card.checklistTotal}</span><span className="visually-hidden">{card.checklistDone} of {card.checklistTotal} checklist items complete</span></span>}
-          {card.commentCount > 0 && <span className="meta-count"><MessageSquare aria-hidden="true" size={14} /> <span aria-hidden="true">{card.commentCount}</span><span className="visually-hidden">{card.commentCount === 1 ? "1 comment" : `${card.commentCount} comments`}</span></span>}
-        </span>}
-      </button>
-      <Collapsible className="card-move-details">
-        <CollapsibleTrigger asChild><Button variant="ghost" className="mt-1" type="button">Move to</Button></CollapsibleTrigger>
-        <CollapsibleContent>
+    <Dialog open={moveOpen} onOpenChange={(open) => {
+      if (open) {
+        setTargetListId(column.id);
+        setTargetPosition(index + 1);
+        setMoveError("");
+      }
+      setMoveOpen(open);
+    }}>
+      <Card ref={setNodeRef} id={CARD_PREFIX + card.id} className={`gap-0 py-3 task-card${isDragging ? " is-dragging" : ""}`}
+        onMouseDown={(event) => { if (startsCardDrag(event.target, event.currentTarget)) listeners?.onMouseDown?.(event); }}
+        onTouchStart={(event) => { if (startsCardDrag(event.target, event.currentTarget)) listeners?.onTouchStart?.(event); }}
+        onClick={(event) => { if (!isInteractiveTarget(event.target, event.currentTarget) && !suppressOpen()) onOpen(); }}>
+        <div className="task-card-topline">
+          {card.labels.length > 0 && <div className="label-row">{card.labels.map((label) => <Badge variant="secondary" className="label-chip" key={label.id}><span className="label-filter-dot" style={{ backgroundColor: label.color }} />{label.name}</Badge>)}</div>}
+        </div>
+        <button ref={setActivatorNodeRef} type="button" {...attributes} id={CARD_TRIGGER_PREFIX + card.id} aria-roledescription="draggable card" className="task-card-content task-card-open task-card-open-button block w-full py-1 text-left"
+          onKeyDown={(event) => { if (event.key !== "Enter") listeners?.onKeyDown?.(event); }}
+          onClick={() => { if (!suppressOpen()) onOpen(); }}><span className="task-card-title">{card.title}</span>
+          {(due || card.checklistTotal > 0 || card.commentCount > 0) && <span className="card-meta">
+            {due && <span className={`due-badge${due.overdue ? " is-overdue" : ""}`}><Clock3 aria-hidden="true" size={14} /> {due.overdue && <span className="visually-hidden">Overdue, due</span>}{due.label}</span>}
+            {card.checklistTotal > 0 && <span className="meta-count"><CheckSquare aria-hidden="true" size={14} /> <span aria-hidden="true">{card.checklistDone}/{card.checklistTotal}</span><span className="visually-hidden">{card.checklistDone} of {card.checklistTotal} checklist items complete</span></span>}
+            {card.commentCount > 0 && <span className="meta-count"><MessageSquare aria-hidden="true" size={14} /> <span aria-hidden="true">{card.commentCount}</span><span className="visually-hidden">{card.commentCount === 1 ? "1 comment" : `${card.commentCount} comments`}</span></span>}
+          </span>}
+        </button>
+        <div className="card-move-details">
+          <DialogTrigger asChild><Button variant="ghost" className="mt-1" type="button">Move to</Button></DialogTrigger>
+        </div>
+      </Card>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Move to</DialogTitle>
+          <DialogDescription className="break-words pr-5">{card.title}</DialogDescription>
+        </DialogHeader>
         <form className="card-move-form" onSubmit={(event) => void submitMove(event)}>
           <Label className="grid gap-2"><span>List</span><SelectField disabled={busy} value={targetListId} onValueChange={(value) => { setTargetListId(value); setTargetPosition(1); }}>{columns.map((item) => <SelectItem value={item.id} key={item.id}>{item.name}</SelectItem>)}</SelectField></Label>
           <Label className="grid gap-2"><span>Position</span>{absoluteOrdering
@@ -137,8 +153,8 @@ function SortableCard({ card, column, columns, busy, onOpen, onMove, formatDueDa
           <Button variant="default" className="button-small" type="submit" disabled={busy}>Move</Button>
         </form>
         {moveError && <span className="field-error" role="alert">{moveError}</span>}
-      </CollapsibleContent></Collapsible>
-    </Card>
+      </DialogContent>
+    </Dialog>
   );
 }
 

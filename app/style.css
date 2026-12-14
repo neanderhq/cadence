@@ -286,7 +286,7 @@ html { min-height: 100%; }
 .task-card-title { display: block; color: var(--foreground); font-size: 0.875rem; font-weight: 500; line-height: 1.5; overflow-wrap: anywhere; }
 .task-card:hover .task-card-title, .task-card-open:hover .task-card-title { text-decoration: underline; text-underline-offset: 4px; }
 .card-move-details { margin-top: .18rem; border-top: 1px solid var(--border); }
-.card-move-form { display: grid; gap: .35rem; padding: .45rem 0 .15rem; }
+.card-move-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 .card-move-form label, .move-card-form label { display: grid; gap: .18rem; color: var(--muted-foreground); font-size: 0.875rem; font-weight: 600; }
 .card-move-form select, .move-card-form select { min-width: 0; }
 
