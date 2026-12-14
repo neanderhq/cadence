@@ -6,9 +6,12 @@ import { writeFile } from 'node:fs/promises';
 const origin = new URL(process.env.NEANDER_CERTIFICATION_ORIGIN);
 assert.equal(origin.protocol, 'https:');
 assert.equal(origin.href, origin.origin + '/');
-const email = process.env.NEANDER_CERTIFICATION_HOST_EMAIL;
-const password = process.env.NEANDER_CERTIFICATION_HOST_PASSWORD;
-assert.ok(email && password, 'Require the credentials for a dedicated, pre-provisioned and verified staging identity');
+// Each certification publishes into a fresh tenant, so the probe signs up like a new user and
+// verifies its address through the disposable staging inbox.
+const email = process.env.NEANDER_CERTIFICATION_INBOX;
+const mailToken = process.env.NEANDER_CERTIFICATION_MAIL_TOKEN;
+assert.ok(email && mailToken, 'Require the disposable staging inbox to verify a new account');
+const password = 'Cadence-cert-' + randomUUID();
 
 let cookie;
 function app(path, method = 'GET', payload) {
@@ -30,22 +33,61 @@ const config = await result(await app('/api/auth/managed'), 200, 'Read the tenan
 assert.ok(config.projectId && config.tenantId && config.apiKey && !config.emulatorUrl,
   'Require live Identity Platform');
 
-function identity(action) {
+function identity(action, body) {
   const url = new URL(`/v1/accounts:${action}`, 'https://identitytoolkit.googleapis.com');
   url.searchParams.set('key', config.apiKey);
   return fetch(url, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, redirect: 'error',
-    body: JSON.stringify({ email, password, tenantId: config.tenantId, returnSecureToken: true }),
+    body: JSON.stringify({ ...body, tenantId: config.tenantId }),
     signal: AbortSignal.timeout(20_000),
   });
 }
 
+async function mailbox(path) {
+  const response = await fetch(new URL(path, 'https://api.mail.tm'), {
+    headers: { Authorization: `Bearer ${mailToken}` }, redirect: 'error', signal: AbortSignal.timeout(15_000),
+  });
+  assert.equal(response.status, 200, 'Read the disposable staging inbox');
+  return response.json();
+}
+
+// The inbox is shared, so accept only a verification action for this tenant's new account.
+async function verificationCode(seen) {
+  const deadline = Date.now() + 150_000;
+  while (Date.now() < deadline) {
+    for (const listed of (await mailbox('/messages'))['hydra:member']) {
+      if (seen.has(listed.id)) continue;
+      seen.add(listed.id);
+      const message = await mailbox(`/messages/${encodeURIComponent(listed.id)}`);
+      if (!message.to.some(item => item.address.toLowerCase() === email.toLowerCase())) continue;
+      for (const raw of message.text?.match(/https:\/\/[^\s<>"]+/g) || []) {
+        const outer = URL.parse(raw.replaceAll('&amp;', '&'));
+        const action = outer && (URL.parse(outer.searchParams.get('link') ?? '') ?? outer);
+        if (action?.searchParams.get('mode') !== 'verifyEmail' || !action.searchParams.get('oobCode')) continue;
+        const tenant = action.searchParams.get('tenantId');
+        if (tenant && tenant !== config.tenantId) continue;
+        return action.searchParams.get('oobCode');
+      }
+    }
+    await new Promise(resolve => setTimeout(resolve, 3_000));
+  }
+  assert.fail('The verification email for the new account did not arrive');
+}
+
+const name = 'Cadence staging certification';
 assert.equal((await app('/api/boards')).status, 401, 'Boards require a session');
-const signedIn = await identity('signInWithPassword');
-const { idToken, localId } = await result(signedIn, 200, 'Sign in with the pre-provisioned staging identity in this tenant');
-assert.ok(idToken && localId);
-const session = await app('/api/auth/managed', 'POST', { idToken, name: 'Cadence staging certification' });
-assert.notEqual(session.status, 428, 'Verify the staging identity email before running certification');
+const seen = new Set((await mailbox('/messages'))['hydra:member'].map(message => message.id));
+const created = await result(await identity('signUp', { email, password, returnSecureToken: true }), 200,
+  'Create a new account in this tenant');
+assert.equal((await app('/api/auth/managed', 'POST', { idToken: created.idToken, name })).status, 428,
+  'An unverified address cannot open a session');
+await result(await identity('sendOobCode', { requestType: 'VERIFY_EMAIL', idToken: created.idToken }), 200,
+  'Send the verification email');
+await result(await identity('update', { oobCode: await verificationCode(seen) }), 200, 'Verify the address');
+const signedIn = await identity('signInWithPassword', { email, password, returnSecureToken: true });
+const { idToken, localId } = await result(signedIn, 200, 'Sign in with the verified account');
+assert.equal(localId, created.localId);
+const session = await app('/api/auth/managed', 'POST', { idToken, name });
 const { user } = await result(session, 200, 'Exchange the verified tenant token for an app session');
 cookie = session.headers.getSetCookie()[0]?.split(';', 1)[0];
 assert.ok(cookie && user?.id);
