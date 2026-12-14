@@ -215,7 +215,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await editor.getByRole('menuitem', { name: 'Duplicate' }).press('Enter');
     const briefTitle = (page) => dialog(page).getByLabel('Brief title', { exact: true });
     await expect(briefTitle(editor)).toBeFocused();
-    await expect(briefTitle(editor)).toHaveValue(sourceTitle);
+    await expect(briefTitle(editor)).toHaveValue(`Copy of ${sourceTitle}`);
     await expect(dialog(editor).getByLabel('Destination list')).toHaveText(draft.name);
     await tabTo(editor, button(dialog(editor), 'Cancel'));
     await editor.keyboard.press('Enter');

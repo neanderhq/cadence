@@ -534,3 +534,12 @@ body:has(main.auth-page) { background: #f5f5f5; }
   .property-row .move-card-form { grid-template-columns: minmax(0, 1fr) 62px; }
   .property-row .move-card-form button[type=submit] { grid-column: 1 / -1; }
 }
+
+.inline-card-title .edit-cue { opacity: 0; }
+.inline-card-title:is(:hover, :focus-visible) .edit-cue { opacity: 1; }
+.filter-chips { display: none; }
+@media (max-width: 1024px) {
+  .filter-empty { flex-wrap: wrap; gap: .4rem; }
+  .filter-chips { display: flex; gap: .3rem; min-width: 0; max-width: 100%; overflow-x: auto; }
+  .filter-chips button { flex: none; max-width: 100%; }
+}

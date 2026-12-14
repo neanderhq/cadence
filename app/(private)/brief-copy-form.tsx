@@ -20,7 +20,7 @@ type Props = {
 
 export function BriefCopyForm({ title, listId, columns, busy, onCopy, onCancel }: Props) {
   const [requestId] = useState(() => crypto.randomUUID());
-  const [draft, setDraft] = useState(title);
+  const [draft, setDraft] = useState(() => `Copy of ${title}`.slice(0, 200).replace(/[\uD800-\uDBFF]$/, ""));
   const [destination, setDestination] = useState(listId);
   const [error, setError] = useState<{ message: string; invalidTitle?: boolean } | null>(null);
 
@@ -45,7 +45,7 @@ export function BriefCopyForm({ title, listId, columns, busy, onCopy, onCancel }
   return <section className="detail-section brief-copy-section">
       <form aria-labelledby="brief-copy-heading" className="brief-copy-form" onSubmit={(event) => void submit(event)}>
         <h3 id="brief-copy-heading">Duplicate as new brief</h3>
-        <p>Keep the description, labels and checklist. The new brief starts with an unchecked checklist and no dates or comments.</p>
+        <p className="break-words">The copy in <strong>{columns.find(column => column.id === destination)?.name}</strong> keeps the description and labels. Checklist items start unchecked. Dates and comments are excluded.</p>
         <Label htmlFor="brief-copy-title">Brief title</Label>
         <Input id="brief-copy-title" autoFocus ref={inputRef} value={draft} maxLength={200} disabled={busy} aria-invalid={error?.invalidTitle} aria-describedby={error ? "brief-copy-error" : undefined} onChange={(event) => { setDraft(event.target.value); setError(null); }} />
         <Label htmlFor="brief-copy-list">Destination list</Label>

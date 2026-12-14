@@ -10,14 +10,14 @@ import { SelectItem } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
-import { startTransition, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { startTransition, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { SaveStatus } from "@/components/ui/save-status";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CardDetailSkeleton } from "@/components/loading-states";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Badge } from "@/components/ui/badge";
-import { Archive, Copy, MoreHorizontal, Plus, X } from "lucide-react";
+import { Archive, Copy, Pencil, MoreHorizontal, Plus, X } from "lucide-react";
 import { BriefCopyForm } from "./brief-copy-form";
 import { apiRequest } from "./client-api";
 import type { BoardCardView, BoardColumnView } from "./board-client";
@@ -103,6 +103,11 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
   const [assignedLabels, setAssignedLabels] = useState<BoardLabel[]>([]);
   const [boardLabels, setBoardLabels] = useState<BoardLabel[]>([]);
   const [copying, setCopying] = useState(false);
+  const editingFromMenu = useRef(false);
+  const [labelStatus, setLabelStatus] = useState("");
+  const [removal, setRemoval] = useState<
+    { kind: "Checklist item"; item: ChecklistItem } | { kind: "Comment"; item: CardComment } | null
+  >(null);
   const openingCopy = useRef(false);
   const actionsRef = useRef<HTMLButtonElement>(null);
   const descriptionRef = useRef<HTMLButtonElement>(null);
@@ -263,8 +268,33 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
     });
   }
 
+  // Delay the write so Undo preserves the original record, author and ordering.
+  async function commitRemoval() {
+    if (!removal) return true;
+    if (savingRef.current) return false;
+    setRemoval(null);
+    return removal.kind === "Comment"
+      ? deleteComment(removal.item)
+      : deleteChecklistItem(removal.item);
+  }
+
+  const expireRemoval = useEffectEvent(() => {
+    if (savingRef.current) return false;
+    void commitRemoval();
+    return true;
+  });
+  useEffect(() => {
+    if (!removal) return;
+    function expire() {
+      if (!expireRemoval()) timer = window.setTimeout(expire, 200);
+    }
+    let timer = window.setTimeout(expire, 6000);
+    return () => window.clearTimeout(timer);
+  }, [removal]);
+
   async function requestClose() {
     if (closingRef.current || savingRef.current) return;
+    if (removal && !(await commitRemoval())) return;
     closingRef.current = true;
     setClosing(true);
     // Escape does not blur a field before closing the editor.
@@ -302,6 +332,7 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
         method: assigned ? "DELETE" : "POST",
         body: JSON.stringify({ labelId: label.id }),
       });
+      setLabelStatus(`${label.name} ${assigned ? "removed" : "added"}`);
       onCardChange?.(cardId, { labels: next });
     } catch (requestError) {
       setAssignedLabels(previous);
@@ -325,6 +356,7 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
       setNewLabelName("");
       const next = [...assignedLabels, label];
       setAssignedLabels(next);
+      setLabelStatus(`${label.name} added`);
       onCardChange?.(cardId, { labels: next }, true);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "We couldn’t create that label.");
@@ -378,10 +410,12 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
     reflectChecklist(next);
     try {
       await apiRequest<void>(`/api/checklist-items/${item.id}`, { method: "DELETE" });
+      return true;
     } catch (requestError) {
       setItems(previous);
       reflectChecklist(previous);
       setError(requestError instanceof Error ? requestError.message : "We couldn’t delete that checklist item.");
+      return false;
     } finally {
       finishSaving();
     }
@@ -413,10 +447,12 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
     onCardChange?.(cardId, { commentCount: next.length });
     try {
       await apiRequest<void>(`/api/comments/${comment.id}`, { method: "DELETE" });
+      return true;
     } catch (requestError) {
       setComments(previous);
       onCardChange?.(cardId, { commentCount: previous.length });
       setError(requestError instanceof Error ? requestError.message : "We couldn’t delete that comment.");
+      return false;
     } finally {
       finishSaving();
     }
@@ -455,7 +491,10 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
   const keepOffPagePosition = selectedList === card?.listId && visibleIndex < 0;
   const displayedPosition = selectedPosition === null && keepOffPagePosition ? "keep"
     : String(Math.min(selectedPosition ?? Math.max(1, visibleIndex + 1), availablePositions));
-  const checklistPercent = items.length ? Math.round(items.filter((item) => item.done).length / items.length * 100) : 0;
+  const visibleItems = removal?.kind === "Checklist item" ? items.filter(item => item.id !== removal.item.id) : items;
+  const visibleComments = removal?.kind === "Comment" ? comments.filter(comment => comment.id !== removal.item.id) : comments;
+  const completed = visibleItems.filter(item => item.done).length;
+  const checklistPercent = visibleItems.length ? Math.round(completed / visibleItems.length * 100) : 0;
 
   const dirty = !reviewOnly && Boolean(card) && (titleDraft.trim() !== savedText.current.title || descriptionDraft.trim() !== savedText.current.description);
 
@@ -508,29 +547,40 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
               onClick={event => {
                 if (event.detail === 0 || event.nativeEvent instanceof PointerEvent && event.nativeEvent.pointerType === "touch")
                   setEditing(current => ({ ...current, title: true }));
-              }}>{titleDraft}</Button>}
+              }}>{titleDraft}<Pencil aria-hidden="true" className="edit-cue shrink-0 text-muted-foreground" /></Button>}
             {textErrors.title && <span id="card-detail-title-error" className="field-error" role="alert">{textErrors.title}</span>}
 
             </>}
             {loading && <Skeleton className="h-6 w-64 max-w-full" />}
-            {!loading && card && <SaveStatus draft={Boolean(newComment || newItem)} loading={false} saving={saving || pendingTextCount > 0} dirty={dirty} failed={Boolean(error || textErrors.title || textErrors.description)} reviewOnly={reviewOnly} />}
+            {!loading && card && <SaveStatus draft={Boolean(newComment || newItem)} loading={false} saving={saving || pendingTextCount > 0} dirty={dirty || !!removal} failed={Boolean(error || textErrors.title || textErrors.description)} reviewOnly={reviewOnly} />}
           </div>
           {card && !reviewOnly && !card.archived && <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button ref={actionsRef} variant="ghost" size="icon" aria-label="More actions" disabled={saving || closing}><MoreHorizontal /></Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" onCloseAutoFocus={event => {
+              if (editingFromMenu.current) {
+                event.preventDefault();
+                editingFromMenu.current = false;
+                setEditing(current => ({ ...current, title: true }));
+                return;
+              }
               if (!openingCopy.current) return;
               event.preventDefault();
               openingCopy.current = false;
               setCopying(true);
             }}>
-              <DropdownMenuItem disabled={copying} onSelect={() => { openingCopy.current = true; }}><Copy />Duplicate</DropdownMenuItem>
-              <DropdownMenuItem disabled={!!pendingTextCount || dirty} onSelect={() => void saveCardField("archived", true)}><Archive />Archive</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => { editingFromMenu.current = true; }}><Pencil />Edit title</DropdownMenuItem>
+              <DropdownMenuItem disabled={copying || !!removal} onSelect={() => { openingCopy.current = true; }}><Copy />Duplicate</DropdownMenuItem>
+              <DropdownMenuItem disabled={!!pendingTextCount || dirty || !!removal} onSelect={() => void saveCardField("archived", true)}><Archive />Archive</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>}
           <Button variant="ghost" size="icon" ref={closeRef} className="icon-button shrink-0" type="button" onClick={() => void requestClose()} aria-label="Close card details"><X aria-hidden="true" /></Button>
         </header>
+        {removal && <div className="flex shrink-0 items-center justify-between bg-secondary px-5 py-2 text-sm" role="status">
+          <span>{removal.kind} removed</span>
+          <Button variant="outline" size="sm" onClick={() => setRemoval(null)}>Undo</Button>
+        </div>}
         {loading ? <CardDetailSkeleton /> : error && !card ? <p className="app-error" role="alert">{error}</p> : card && (
           <div className="card-dialog-content">
             {error && <p className="app-error detail-error" role="alert">{error}</p>}
@@ -558,7 +608,7 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
 
             </>}
 
-            {!reviewOnly && !card.archived && copying && <BriefCopyForm onCancel={() => { setCopying(false); actionsRef.current?.focus(); }} title={titleDraft.trim() || card.title} listId={card.listId} columns={columns} busy={saving || closing} onCopy={copyBrief} />}
+            {!reviewOnly && !card.archived && copying && <BriefCopyForm onCancel={() => { setCopying(false); actionsRef.current?.focus(); }} title={titleDraft.trim() || card.title} listId={card.listId} columns={columns} busy={saving || closing || !!removal} onCopy={copyBrief} />}
 
             <div className="card-properties">
             {!reviewOnly && !card.archived && onMove && (!absoluteOrdering || currentMovement) && <section className="property-row" aria-label="Move to">
@@ -597,10 +647,18 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
                 {assignedLabels.map(label => <Badge variant="secondary" key={label.id} className="max-w-full h-auto py-1 gap-1.5">
                   <span className="label-swatch shrink-0" style={{ backgroundColor: label.color }} />
                   <span className="truncate">{label.name}</span>
-                  {!reviewOnly && <button type="button" aria-label={label.name} aria-pressed="true" title={`Remove ${label.name}`} disabled={saving} onClick={() => void toggleLabel(label)}><X className="size-3.5" /></button>}
+                  {!reviewOnly && <button type="button" aria-label={`Remove ${label.name}`} title={`Remove ${label.name}`} disabled={saving} onClick={() => void toggleLabel(label)}><X className="size-3.5" /></button>}
                 </Badge>)}
                 {reviewOnly ? !assignedLabels.length && "No labels." :
-                  <form className="tag-entry" onSubmit={event => {
+                  <form className="tag-entry" onKeyDown={event => {
+                    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+                    const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(".tag-options > button:enabled"));
+                    if (!options.length) return;
+                    event.preventDefault();
+                    const current = options.findIndex(button => button === event.target);
+                    const next = current + (event.key === "ArrowDown" ? 1 : -1);
+                    (current < 0 && next < 0 ? options.at(-1) : options[next] ?? tagRef.current)?.focus();
+                  }} onSubmit={event => {
                     event.preventDefault();
                     if (!query || saving) return;
                     if (!existingLabel) void createLabel(event);
@@ -609,7 +667,9 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
                       setNewLabelName("");
                     }
                   }}>
-                    <Input ref={tagRef} aria-label="New label name" placeholder="+ Add label" maxLength={80} readOnly={saving} value={newLabelName} onChange={event => setNewLabelName(event.target.value)} />
+                    <Input ref={tagRef} aria-label="Find or create label" aria-describedby="tag-help" placeholder="+ Add label" maxLength={80} readOnly={saving} value={newLabelName} onChange={event => setNewLabelName(event.target.value)} />
+                    <span id="tag-help" className="sr-only">Use arrow keys to browse labels and Enter to select. Escape closes suggestions.</span>
+                    <span className="sr-only" aria-live="polite">{labelStatus}</span>
                     <div className="tag-options shadow-md">
                       {matchingLabels.map(label => <Button key={label.id} type="button" variant="ghost" size="sm" disabled={saving} onClick={() => {
                         tagRef.current?.focus();
@@ -632,10 +692,10 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
 
             </div>
             <section className="detail-section" aria-labelledby="checklist-heading">
-              <div className="detail-section-heading"><h3 id="checklist-heading">Checklist <span>{items.filter((item) => item.done).length}/{items.length}</span></h3></div>
+              <div className="detail-section-heading"><h3 id="checklist-heading">Checklist <span aria-live="polite">{completed}/{visibleItems.length}</span></h3></div>
               <Progress aria-label="Checklist progress" value={checklistPercent} />
               {reviewOnly ? <ul className="reviewer-checklist">{items.map((item) => <li key={item.id}><span className="reviewer-checklist-status">{item.done ? "Done" : "Open"}</span><span>{item.text}</span></li>)}</ul> : <>
-              <div className="checklist-items">{items.map((item) => <div className="checklist-row" key={item.id}><Label className="checklist-checkbox justify-start"><Checkbox aria-label={`Mark ${item.text} ${item.done ? "incomplete" : "complete"}`} disabled={saving} checked={item.done} onCheckedChange={(checked) => void updateChecklistItem(item, { done: checked === true })} /></Label><Input className={item.done ? "checklist-done" : ""} aria-label="Checklist item" maxLength={500} disabled={saving} value={itemDrafts[item.id] ?? item.text} onChange={(event) => setItemDrafts((current) => ({ ...current, [item.id]: event.target.value }))} onBlur={() => { const text = (itemDrafts[item.id] ?? item.text).trim(); if (text && text !== item.text) void updateChecklistItem(item, { text }); else setItemDrafts((current) => { const nextDrafts = { ...current }; delete nextDrafts[item.id]; return nextDrafts; }); }} /><Button variant="ghost" size="icon" className="icon-button checklist-delete" type="button" disabled={saving} aria-label={`Delete ${item.text}`} onClick={() => void deleteChecklistItem(item)}><X aria-hidden="true" /></Button></div>)}
+              <div className="checklist-items">{visibleItems.map((item) => <div className="checklist-row" key={item.id}><Label className="checklist-checkbox justify-start"><Checkbox aria-label={`Mark ${item.text} ${item.done ? "incomplete" : "complete"}`} disabled={saving} checked={item.done} onCheckedChange={(checked) => void updateChecklistItem(item, { done: checked === true })} /></Label><Input className={item.done ? "checklist-done" : ""} aria-label="Checklist item" maxLength={500} disabled={saving} value={itemDrafts[item.id] ?? item.text} onChange={(event) => setItemDrafts((current) => ({ ...current, [item.id]: event.target.value }))} onBlur={() => { const text = (itemDrafts[item.id] ?? item.text).trim(); if (text && text !== item.text) void updateChecklistItem(item, { text }); else setItemDrafts((current) => { const nextDrafts = { ...current }; delete nextDrafts[item.id]; return nextDrafts; }); }} /><Button variant="ghost" size="icon" className="icon-button checklist-delete" type="button" disabled={saving || !!removal} aria-label={`Delete ${item.text}`} onClick={() => setRemoval({ kind: "Checklist item", item })}><X aria-hidden="true" /></Button></div>)}
                 <form className="checklist-row" onSubmit={(event) => void addChecklistItem(event)}>
                   <Label className="checklist-checkbox" htmlFor="new-checklist-item">
                     <span aria-hidden="true" className="size-4 rounded-[4px] border-2 border-dotted border-muted-foreground/60" />
@@ -647,8 +707,8 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
             </section>
 
             <section className="detail-section" aria-labelledby="comments-heading">
-              <h3 id="comments-heading">Comments <span>{comments.length}</span></h3>
-              <CardCommentList comments={comments} reviewOnly={reviewOnly} saving={saving} onDelete={(comment) => void deleteComment(comment)} />
+              <h3 id="comments-heading">Comments <span>{visibleComments.length}</span></h3>
+              <CardCommentList comments={visibleComments} reviewOnly={reviewOnly} saving={saving || !!removal} onDelete={(item) => setRemoval({ kind: "Comment", item })} />
               <form className="comment-form" onSubmit={(event) => void addComment(event)}><Label className="visually-hidden" htmlFor="new-card-comment">Add a comment</Label><Textarea id="new-card-comment" maxLength={5000} disabled={saving} value={newComment} onChange={(event) => setNewComment(event.target.value)} placeholder="Write a comment…" /><Button variant="default" className="button-small" type="submit" disabled={saving || !newComment.trim()}>{saving ? "Saving…" : "Add comment"}</Button></form>
             </section>
 

@@ -844,7 +844,17 @@ export function BoardClient({
         calendarTriggerRef.current = trigger;
         setActiveCardId(id);
       }} /></TabsContent> : <TabsContent value="board" className="contents">
-      {hasFilters && matchingCardCount === 0 && <div className="filter-empty" role="status"><span>No cards match your filters.</span><Button variant="ghost" className="button-quiet" type="button" onClick={clearFilters}>Clear filters</Button></div>}
+      {hasFilters && matchingCardCount === 0 && <div className="filter-empty" role="status"><span>No cards match your filters.</span>
+        <div className="filter-chips">
+          {normalizedSearch && <Button variant="secondary" size="sm" onClick={() => {
+            setSearchText("");
+            if (pageBacked) navigateBoard("board", { query: "" });
+          }}><span className="sr-only">Remove search </span><span className="truncate">{pageBacked ? pagination?.query : searchText}</span> ×</Button>}
+          {selectedLabelIds.map((id, index) => <Button key={id} variant="secondary" size="sm" onClick={() => changeLabels(selectedLabelIds.filter(value => value !== id))}>
+            <span className="sr-only">Remove label </span><span className="truncate">{boardLabels.find(label => label.id === id)?.name ?? `Label ${index + 1}`}</span> ×
+          </Button>)}
+          {dueFilter && <Button variant="secondary" size="sm" onClick={() => changeDue("any")}><span className="sr-only">Remove </span>{dueFilter === "week" ? "Due this week" : dueFilter === "overdue" ? "Overdue" : "No due date"} ×</Button>}
+        </div><Button variant="ghost" className="button-quiet" type="button" onClick={clearFilters}>Clear filters</Button></div>}
       <section className="board-scroll" aria-label={`${boardName} lists`}>
         {columns.length === 0 ? <div className="empty-board-state"><h2>No lists yet</h2><p>Add a list to start organizing your cards.</p><Button autoFocus variant="default" className="button-primary" type="button" disabled={busy} onClick={openListComposer}><Plus aria-hidden="true" />Add a list</Button>{addListForm}</div> : <div className="list-track">
           <DndContext id={dndContextId} sensors={sensors} collisionDetection={boardCollision} onDragStart={(event) => { dragActive.current = true; setDraggingCardId(event.active.data.current?.type === "card" ? String(event.active.id) : null); }} onDragMove={(event) => setInsertion(proposedInsertion(event))} onDragOver={(event) => setInsertion(proposedInsertion(event))} onDragCancel={resetDrag} onDragEnd={finishDrag}>
