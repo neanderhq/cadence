@@ -13,7 +13,8 @@ import { ChevronDown } from "lucide-react";
 import { Input } from "@/components/ui/input";
 
 import Link from "next/link";
-import { useRef, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AccountMenu } from "../sign-out-button";
 import { apiRequest } from "./client-api";
 import { Badge } from "@/components/ui/badge";
@@ -30,8 +31,8 @@ const covers = [
   "linear-gradient(125deg, #c1b5ff, #f5b8d8 55%, #ffdcaf)",
 ];
 
-export type DashboardBoard = { id: string; name: string; listCount: number; cardCount: number };
-type Props = { initialWorkspaceName: string | null; initialBoards: DashboardBoard[]; userName: string; userEmail: string; reviewerId: string; sharedBoards: { id: string; name: string }[] };
+export type DashboardBoard = { id: string; name: string; listCount: number; example?: boolean; cardCount: number };
+type Props = { initialWorkspaceName: string | null; initialBoards: DashboardBoard[]; userName: string; userEmail: string; reviewerId: string; sharedBoards: { owner: string; id: string; name: string }[] };
 
 export function DashboardClient({ initialWorkspaceName, initialBoards, userName, userEmail, reviewerId, sharedBoards }: Props) {
   const deleteFocusRef = useRef<HTMLButtonElement | null>(null);
@@ -39,6 +40,23 @@ export function DashboardClient({ initialWorkspaceName, initialBoards, userName,
   const [copyStatus, setCopyStatus] = useState("");
   const [workspaceName, setWorkspaceName] = useState(initialWorkspaceName);
   const [boards, setBoards] = useState(initialBoards);
+  const router = useRouter();
+  const example = boards.find(board => board.example);
+  const storageKey = example && `cadence:hidden-example:${example.id}`;
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => {
+    if (!storageKey) return;
+    try { setHidden(localStorage.getItem(storageKey) === "yes"); } catch { /* Storage is optional. */ }
+  }, [storageKey]);
+  function toggleExample() {
+    if (!storageKey) return;
+    setHidden(!hidden);
+    try {
+      if (hidden) localStorage.removeItem(storageKey);
+      else localStorage.setItem(storageKey, "yes");
+    } catch { /* Keep the preference for this visit. */ }
+  }
+  const visibleBoards = boards.filter(board => !hidden || !board.example);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -63,6 +81,8 @@ export function DashboardClient({ initialWorkspaceName, initialBoards, userName,
       });
       setBoards((current) => [...current, { ...created, listCount: 0, cardCount: 0 }]);
       setNewName("");
+      router.push(`/boards/${created.id}`);
+      router.refresh();
       setCreating(false);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "We couldn’t create that board.");
@@ -124,7 +144,7 @@ export function DashboardClient({ initialWorkspaceName, initialBoards, userName,
 
         {sharedBoards.length > 0 && <section className="workspace-section shared-boards" aria-labelledby="shared-boards-heading">
           <div className="section-heading"><div><h2 id="shared-boards-heading">Shared with you</h2><p>Open a board to review active cards and leave comments.</p></div></div>
-          <ul>{sharedBoards.map((board) => <li key={board.id}><Link prefetch={false} href={`/boards/${board.id}`}>{board.name}</Link><span className="reviewer-badge">Reviewer</span></li>)}</ul>
+          <ul>{sharedBoards.map((board) => <li key={board.id}><Link prefetch={false} href={`/boards/${board.id}`}>{board.name}</Link><span className="text-sm text-muted-foreground break-words">Shared by {board.owner}</span><span className="reviewer-badge">Reviewer</span></li>)}</ul>
         </section>}
 
         <section className="workspace-section" aria-labelledby="boards-heading">
@@ -132,17 +152,19 @@ export function DashboardClient({ initialWorkspaceName, initialBoards, userName,
             <div className="flex items-center gap-2">
               {workspaceName ? <h2 id="boards-heading" tabIndex={-1} className="text-base font-semibold">Your boards</h2> :
                 <h1 id="boards-heading" tabIndex={-1} className="text-xl font-semibold tracking-tight sm:text-2xl">Your boards</h1>}
-              <Badge variant="secondary" className="board-total shrink-0">{boards.length}</Badge>
+              <Badge variant="secondary" className="board-total shrink-0">{visibleBoards.length}</Badge>
+              {example && hidden && <Button variant="ghost" size="sm" onClick={toggleExample}>Show example</Button>}
             </div>
             {!workspaceName && <WorkspaceSetup onSaved={setWorkspaceName} />}
           </div>
           <div className="board-grid">
-            {boards.map((board) => (
+            {visibleBoards.map((board) => (
               <Card className="board-tile gap-0 py-0 hover:shadow-md" key={board.id}>
                 <div className="board-tile-art" style={{ background: covers[parseInt(board.id.slice(-6), 16) % covers.length] }}>
                   {editingId !== board.id && <div className="board-tile-actions">
-                        <Button variant="ghost" type="button" size="icon" aria-label="Rename" title="Rename" onClick={() => { setEditingId(board.id); setEditingName(board.name); setError(""); }}><Pencil aria-hidden="true" /></Button>
-                        <Button variant="ghost" type="button" size="icon" aria-label="Delete" title="Delete" className="text-destructive hover:text-destructive" disabled={busy} onClick={(event) => { deleteFocusRef.current = event.currentTarget; setError(""); setDeleteTarget(board); }}><Trash2 aria-hidden="true" /></Button>
+                    {board.example && <Button variant="ghost" size="sm" className="mr-auto" onClick={toggleExample} title="Hide on this browser">Hide example</Button>}
+                    <Button variant="ghost" type="button" size="icon" aria-label={`Rename ${board.name}`} title="Rename" onClick={() => { setEditingId(board.id); setEditingName(board.name); setError(""); }}><Pencil aria-hidden="true" /></Button>
+                        <Button variant="ghost" type="button" size="icon" aria-label={`Delete ${board.name}`} title="Delete" className="text-destructive hover:text-destructive" disabled={busy} onClick={(event) => { deleteFocusRef.current = event.currentTarget; setError(""); setDeleteTarget(board); }}><Trash2 aria-hidden="true" /></Button>
                       </div>}
                 </div>
                 <div className="board-tile-body">
@@ -155,7 +177,7 @@ export function DashboardClient({ initialWorkspaceName, initialBoards, userName,
                   ) : (
                     <>
                       <Link className="board-tile-link" href={`/boards/${board.id}`}>
-                        <span className="board-tile-title">{board.name}</span>
+                        <span className="board-tile-title">{board.name} {board.example && <Badge variant="secondary">Example</Badge>}</span>
                         <span className="board-tile-meta">{board.listCount} lists <span>·</span> {board.cardCount} cards</span>
                       </Link>
                     </>
@@ -184,7 +206,7 @@ export function DashboardClient({ initialWorkspaceName, initialBoards, userName,
               </DialogContent>
             </Dialog>
           </div>
-          {boards.length === 0 && <p className="empty-workspace">No boards yet. Create one to start planning.</p>}
+          {visibleBoards.length === 0 && <p className="empty-workspace">No boards yet. Create one to start planning.</p>}
         </section>
         <Collapsible className="workspace-reviewer-id">
           <CollapsibleTrigger asChild><Button variant="ghost" type="button">Your reviewer ID<ChevronDown aria-hidden="true" /></Button></CollapsibleTrigger><CollapsibleContent className="mt-2 space-y-2">

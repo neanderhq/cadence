@@ -401,6 +401,7 @@ export function BoardClient({
       const created = await apiRequest<BoardColumnView>(`/api/boards/${board.id}/lists`, { method: "POST", body: JSON.stringify({ name }) });
       setColumns((current) => [...current, { ...created, cards: [] }].sort((a, b) => a.position - b.position));
       setNewListName("");
+      requestAnimationFrame(() => document.getElementById(`add-card-${created.id}`)?.focus());
       setShowAddList(false);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "We couldn’t create that list.");
@@ -748,6 +749,15 @@ export function BoardClient({
     (document.getElementById(CARD_TRIGGER_PREFIX + cardId) ?? boardHeadingRef.current)?.focus();
   }
 
+  function openListComposer() {
+    setShowAddList(true);
+    requestAnimationFrame(() => {
+      const input = document.getElementById("new-list-name");
+      input?.scrollIntoView({ block: "nearest", inline: "center" });
+      input?.focus();
+    });
+  }
+
   const addListForm = showAddList && <form className="new-list-column" onSubmit={(event) => void addList(event)}><Label className="visually-hidden" htmlFor="new-list-name">New list name</Label><Input id="new-list-name" autoFocus value={newListName} onChange={(event) => setNewListName(event.target.value)} placeholder="Name your list" maxLength={120} required onKeyDown={(event) => { if (event.key === "Escape") setShowAddList(false); }} /><div className="inline-actions"><Button variant="default" className="button-small" type="submit" disabled={busy}>Add list</Button><Button variant="ghost" className="button-quiet" type="button" onClick={() => setShowAddList(false)}>Cancel</Button></div></form>;
 
   return (
@@ -836,7 +846,7 @@ export function BoardClient({
       }} /></TabsContent> : <TabsContent value="board" className="contents">
       {hasFilters && matchingCardCount === 0 && <div className="filter-empty" role="status"><span>No cards match your filters.</span><Button variant="ghost" className="button-quiet" type="button" onClick={clearFilters}>Clear filters</Button></div>}
       <section className="board-scroll" aria-label={`${boardName} lists`}>
-        {columns.length === 0 ? <div className="empty-board-state"><h2>No lists yet</h2><p>Add a list to start organizing your cards.</p><Button variant="default" className="button-primary" type="button" disabled={busy} onClick={() => setShowAddList(true)}><Plus aria-hidden="true" />Add a list</Button>{addListForm}</div> : <div className="list-track">
+        {columns.length === 0 ? <div className="empty-board-state"><h2>No lists yet</h2><p>Add a list to start organizing your cards.</p><Button autoFocus variant="default" className="button-primary" type="button" disabled={busy} onClick={openListComposer}><Plus aria-hidden="true" />Add a list</Button>{addListForm}</div> : <div className="list-track">
           <DndContext id={dndContextId} sensors={sensors} collisionDetection={boardCollision} onDragStart={(event) => { dragActive.current = true; setDraggingCardId(event.active.data.current?.type === "card" ? String(event.active.id) : null); }} onDragMove={(event) => setInsertion(proposedInsertion(event))} onDragOver={(event) => setInsertion(proposedInsertion(event))} onDragCancel={resetDrag} onDragEnd={finishDrag}>
             <SortableContext items={columns.map((column) => `column:${column.id}`)} strategy={horizontalListSortingStrategy}>
             {filteredColumns.map((column, index) => (
@@ -846,8 +856,9 @@ export function BoardClient({
                   <span className="list-count">{column.cards.length}</span>
                   <DropdownMenu open={openMenuId === column.id} onOpenChange={(open) => setOpenMenuId(open ? column.id : null)}>
                     <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="list-menu-trigger" type="button" disabled={busy} id={`list-menu-trigger-${column.id}`} aria-label={`Actions for ${column.name}`} aria-controls={`list-menu-${column.id}`}><MoreHorizontal aria-hidden="true" /></Button></DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" id={`list-menu-${column.id}`} onCloseAutoFocus={(event) => { if (deleteTarget || renamingId === column.id) event.preventDefault(); }}>
+                    <DropdownMenuContent align="end" id={`list-menu-${column.id}`} onCloseAutoFocus={(event) => { if (showAddList || deleteTarget || renamingId === column.id) event.preventDefault(); }}>
                       <DropdownMenuItem onSelect={() => { setRenamingId(column.id); setRenamingValue(column.name); setError(""); }}><Pencil aria-hidden="true" />Rename list</DropdownMenuItem>
+                      <DropdownMenuItem onSelect={openListComposer}><Plus aria-hidden="true" />Add a list</DropdownMenuItem>
                       <DropdownMenuItem disabled={index === 0 || busy} onSelect={() => moveColumn(column.id, index - 1)}><ArrowLeft aria-hidden="true" />Move left</DropdownMenuItem>
                       <DropdownMenuItem disabled={index === columns.length - 1 || busy} onSelect={() => moveColumn(column.id, index + 1)}><ArrowRight aria-hidden="true" />Move right</DropdownMenuItem>
                       <DropdownMenuSeparator />
@@ -890,13 +901,13 @@ export function BoardClient({
           </DndContext>
 
           {addListForm}
-          {!showAddList && <Button variant="ghost" className="add-list-tile" type="button" onClick={() => setShowAddList(true)}><Plus aria-hidden="true" />Add a list</Button>}
+          {!showAddList && <Button variant="ghost" className="add-list-tile" type="button" onClick={openListComposer}><Plus aria-hidden="true" />Add a list</Button>}
         </div>}
       </section>
       </TabsContent>}
       {pagination && <BoardPagination {...pagination} view={view}
         onPageChange={searchedPage ? page => navigateBoard("board", { page }) : undefined} />}
-      <footer className="board-footer"><span>{view === "board" && (draggingCardId ? "Drop the card into another list or position." : "Drag a card to reorder it, or use Move to.")}</span><Button asChild variant="link"><Link href="/"><ArrowLeft aria-hidden="true" />All boards</Link></Button></footer>
+      <footer className="board-footer"><span>{view === "board" && (draggingCardId ? "Drop the card into another list or position." : columns.length > 0 ? "Add a list at the end of the board or from any list’s ⋯ menu." : "")}</span><Button asChild variant="link"><Link href="/"><ArrowLeft aria-hidden="true" />All boards</Link></Button></footer>
 
       {activeCardId && <CardDetail viewerId={viewerId} key={activeCardId} boardId={board.id} cardId={activeCardId} columns={columns} absoluteOrdering={absoluteMoveControls} onClose={() => setActiveCardId(null)} onRestoreFocus={() => restoreCardFocus(activeCardId)} onCardChange={updateCardFront} onMove={moveCard} onBriefCopied={openCopiedBrief} />}
       <ConfirmDelete onRestoreFocus={() => { (deleteFocusRef.current?.isConnected ? deleteFocusRef.current : boardHeadingRef.current)?.focus(); }} open={Boolean(deleteTarget)} title={deleteTarget ? `Delete “${deleteTarget.kind === "list" ? deleteTarget.value.name : deleteTarget.value.title}”?` : "Delete?"} description={deleteTarget?.kind === "list" ? "This permanently deletes the list and all its active cards, including cards on other pages. This cannot be undone." : "This permanently deletes this card and all of its details. This cannot be undone."} busy={busy} error={error} onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget?.kind === "list") void deleteList(deleteTarget.value); else if (deleteTarget) void permanentlyDeleteCard(deleteTarget.value); }} />

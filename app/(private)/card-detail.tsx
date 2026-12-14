@@ -562,7 +562,7 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
 
             <div className="card-properties">
             {!reviewOnly && !card.archived && onMove && (!absoluteOrdering || currentMovement) && <section className="property-row" aria-label="Move to">
-              <h3>Column</h3>
+              <h3 className="pt-6">List</h3>
               <form className="move-card-form" onSubmit={(event) => void moveCard(event)}>
                 <Label className="grid gap-2"><span className="sr-only">List</span>
                   <SelectField disabled={saving} value={selectedList} onValueChange={(value) => {
@@ -572,7 +572,7 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
                     {columns.map((column) => <SelectItem value={column.id} key={column.id}>{column.name}</SelectItem>)}
                   </SelectField>
                 </Label>
-                <Label className="grid gap-2"><span className="sr-only">Position</span>
+                <Label className="grid gap-2"><span>Position</span>
                   {currentMovement ? <Input type="number" min={1} max={availablePositions} step={1} required disabled={saving}
                     value={selectedPosition===0 ? "" : selectedPosition ?? currentMovement.position}
                     onChange={(event)=>setSelectedPosition(event.target.value==="" ? 0 : Number(event.target.value))} />
@@ -581,7 +581,13 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
                     {Array.from({ length: availablePositions }, (_, index) => <SelectItem value={String(index + 1)} key={index}>{index + 1}</SelectItem>)}
                   </SelectField>}
                 </Label>
-                <Button variant="default" className="button-small" type="submit" aria-label="Move card" disabled={saving || !selectedList} data-unchanged={selectedPosition === null}>{saving ? "Moving…" : "Move"}</Button>
+                {selectedPosition !== null && <div className="col-span-full flex flex-wrap items-center gap-2">
+                  <span className="w-full text-sm text-muted-foreground break-words" role="status">
+                    {selectedPosition > 0 && selectedPosition <= availablePositions ? `Move to ${selectedColumn?.name} · position ${selectedPosition}` : `Choose a position from 1 to ${availablePositions}`}
+                  </span>
+                  <Button variant="default" className="button-small" type="submit" aria-label="Move card" disabled={saving || !selectedList}>{saving ? "Moving…" : "Move"}</Button>
+                  <Button type="button" variant="ghost" disabled={saving} onClick={() => { setSelectedList(card.listId); setSelectedPosition(null); }}>Cancel</Button>
+                </div>}
               </form>
             </section>}
 

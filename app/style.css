@@ -518,7 +518,7 @@ body:has(main.auth-page) { background: #f5f5f5; }
 .property-row { display: grid; grid-template-columns: clamp(5rem, 16vw, 8rem) minmax(0, 1fr); align-items: start; }
 .property-row h3 { font-size: .875rem; font-weight: 500; color: var(--muted-foreground); line-height: 36px; }
 .property-row .due-input-row { width: fit-content; max-width: 100%; }
-.property-row .move-card-form { grid-template-columns: minmax(0, 1fr) 70px auto; max-width: 20rem; }
+.property-row .move-card-form { grid-template-columns: minmax(0, 1fr) 90px; max-width: 20rem; }
 .property-row .move-card-form label { min-width: 0; }
 .property-row .move-card-form [role=combobox] { width: 100%; min-width: 0; }
 .card-tags { display: flex; align-items: center; flex-wrap: wrap; gap: .375rem; min-height: 36px; }
@@ -533,7 +533,4 @@ body:has(main.auth-page) { background: #f5f5f5; }
 @media (max-width: 480px) {
   .property-row .move-card-form { grid-template-columns: minmax(0, 1fr) 62px; }
   .property-row .move-card-form button[type=submit] { grid-column: 1 / -1; }
-  .property-row .move-card-form button[data-unchanged=true] { display: none; }
 }
-
-.property-row .move-card-form button[data-unchanged=true] { visibility: hidden; }
