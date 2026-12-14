@@ -88,13 +88,14 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
     await expect(editor.locator('main').getByRole('alert')).toContainText('Check your details');
     await signup(editor, admin);
 
+    await button(editor, 'Create new').click();
     const field = editor.getByRole('textbox', { name: 'Workspace name', exact: true });
     await expect(field).toHaveAttribute('data-slot', 'input');
     await field.fill('   ');
     await field.press('Tab');
     await expect(button(editor, 'Create workspace')).toBeFocused();
     await editor.keyboard.press('Enter');
-    await expect(editor.locator('main').getByRole('alert')).toContainText('Workspace name is required');
+    await expect(editor.getByRole('dialog').getByRole('alert')).toContainText('Workspace name is required');
     await screen(editor, 'first-workspace-validation');
     await field.fill('Juniper Editorial');
     await field.press('Tab');
@@ -108,6 +109,7 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
     assert.equal(await compactEditor.evaluate(() => innerWidth), 375);
     await screen(compactEditor, 'first-workspace-phone');
 
+    await button(editor, 'Create a board').click();
     await editor.getByRole('textbox', { name: 'Board name' }).fill('Juniper launch');
     await button(editor, 'Create board').click();
     await editor.getByRole('link', { name: /Juniper launch/ }).click();

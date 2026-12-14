@@ -1,12 +1,13 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { LogOut } from "lucide-react";
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { authClient } from "./auth-client";
 
-export function SignOutButton() {
+export function AccountMenu({ userName = "Account" }: { userName?: string }) {
   const router = useRouter();
   const [error, setError] = useState("");
 
@@ -25,5 +26,18 @@ export function SignOutButton() {
     }
   }
 
-  return <div className="actions"><Button variant="outline" type="button" onClick={signOut}>Sign out</Button>{error && <span className="error" role="alert">{error}</span>}</div>;
+  const initials = userName.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase();
+  return <div className="actions">
+    <DropdownMenu>
+      <DropdownMenuTrigger aria-label="Account menu" className="grid size-9 place-items-center rounded-full bg-secondary text-sm font-semibold hover:bg-muted focus-visible:ring-2">
+        {initials || "?"}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-52">
+        <DropdownMenuLabel className="break-words">{userName}</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={signOut}><LogOut />Sign out</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+    {error && <span className="error" role="alert">{error}</span>}
+  </div>;
 }

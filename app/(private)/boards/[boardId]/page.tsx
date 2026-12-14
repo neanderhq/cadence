@@ -35,11 +35,11 @@ export default async function BoardPage({ params, searchParams }: Context) {
   const labelPage = candidateLabelPage > 0 && candidateLabelPage <= Math.floor(2_147_483_647 / labelsPerPage) ? candidateLabelPage : 1;
   const due = initialView === "board" && (dueQuery === "overdue" || dueQuery === "week" || dueQuery === "no-date") ? dueQuery : undefined;
   const criteria: CardPageFilter = { month: calendarMonth, labelIds, due };
-  const page = await withReadSnapshot((db) => readBoard(db, boardId, session.user.id, requestedPage, initialView, criteria, labelPage));
+  const page = await withReadSnapshot((db) => readBoard(db, boardId, session.user.id, session.user.name, requestedPage, initialView, criteria, labelPage));
   return page ?? notFound();
 }
 
-async function readBoard(db: ReadDatabase, boardId: string, userId: string, requestedPage: number,
+async function readBoard(db: ReadDatabase, boardId: string, userId: string, userName: string, requestedPage: number,
   initialView: "board" | "calendar" | "archive", criteria: CardPageFilter, labelPage: number) {
   const [board] = await db.select({ id: boards.id, name: boards.name, ownerId: boards.ownerId }).from(boards)
     .leftJoin(boardReviewers, and(eq(boardReviewers.boardId, boards.id), eq(boardReviewers.reviewerId, userId)))
@@ -49,10 +49,10 @@ async function readBoard(db: ReadDatabase, boardId: string, userId: string, requ
   const isOwner = board.ownerId === userId;
   const data = await loadBoardPageData(db, board.id, isOwner, requestedPage, criteria, labelPage, initialView === "archive");
   const boardView = { id: board.id, name: board.name, columns: data.columns };
-  if (!isOwner) return <ReviewerBoard key={data.pagination.page} board={boardView} pagination={data.pagination} />;
+  if (!isOwner) return <ReviewerBoard userName={userName} key={data.pagination.page} board={boardView} pagination={data.pagination} />;
 
   const { month, labelIds, due } = data.pagination;
-  return <BoardClient key={JSON.stringify([board.id, initialView, requestedPage, month, labelIds, due])} initialBoard={boardView} initialArchivedCards={data.archivedCards}
+  return <BoardClient userName={userName} key={JSON.stringify([board.id, initialView, requestedPage, month, labelIds, due])} initialBoard={boardView} initialArchivedCards={data.archivedCards}
     initialArchivedCount={data.archivedCount} initialLabels={data.labels} labelPagination={data.labelPagination}
     initialReviewer={await boardReviewer(board.id, db)} initialView={initialView} pagination={data.pagination} />;
 }

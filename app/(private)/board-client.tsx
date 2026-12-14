@@ -17,13 +17,13 @@ import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDelete } from "@/components/ui/confirm-delete";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { LockKeyhole, ArrowLeft, ArrowRight, CalendarDays, Check, CheckSquare, ChevronDown, Clock3, GripVertical, LayoutList, MessageSquare, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays, Check, CheckSquare, ChevronDown, Clock3, GripVertical, LayoutList, MessageSquare, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useDroppable, useSensor, useSensors, type DragEndEvent, type DragOverEvent, type KeyboardCoordinateGetter, type UniqueIdentifier } from "@dnd-kit/core";
 import { SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useContext, useEffect, useEffectEvent, useId, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { boardCollision, cardInsertion, isInteractiveTarget, type CardInsertion, type CardMoveAnchor } from "@/lib/board-drag";
-import { SignOutButton } from "../sign-out-button";
+import { AccountMenu } from "../sign-out-button";
 import { apiRequest } from "./client-api";
 import { BoardCalendar } from "./board-calendar";
 import { BoardPagination, type BoardPaginationState } from "./board-pagination";
@@ -56,6 +56,7 @@ type Props = {
   initialArchivedCount?: number;
   initialLabels?: BoardCardView["labels"];
   labelPagination?: { page: number; hasNext: boolean };
+  userName?: string;
   initialReviewer: { id: string; name: string } | null;
   initialView?: BoardMode;
   pagination?: BoardPaginationState;
@@ -177,7 +178,7 @@ const boardKeyboardCoordinates: KeyboardCoordinateGetter = (event, args) => {
 
 export function BoardClient({
   initialBoard, initialArchivedCards, initialArchivedCount = 0, initialLabels = [], labelPagination: initialLabelPagination,
-  initialReviewer, initialView = "board", pagination: initialPagination,
+  userName, initialReviewer, initialView = "board", pagination: initialPagination,
 }: Props) {
   const board = initialBoard;
   const router = useRouter();
@@ -703,7 +704,7 @@ export function BoardClient({
     <Tabs asChild className="gap-0" value={view} onValueChange={(value) => selectView(value as BoardMode)}><main className="app-main board-page" onPointerDownCapture={() => { if (!dragActive.current) suppressClickUntil.current = 0; }} onKeyDownCapture={(event) => { if (!dragActive.current && event.key === "Enter") suppressClickUntil.current = 0; }}>
       <header className="topbar board-topbar">
         <div className="board-breadcrumbs"><Link href="/" className="brand"><CadenceLogo /><span>Cadence</span></Link><span className="breadcrumb-divider">/</span><span className="breadcrumb-current">Boards</span></div>
-        <div className="topbar-actions"><span className="private-pill"><LockKeyhole className="size-4" aria-hidden="true" /> Private workspace</span><ReviewerAccessPanel boardId={board.id} initialReviewer={initialReviewer} /><SignOutButton /></div>
+        <div className="topbar-actions"><ReviewerAccessPanel boardId={board.id} initialReviewer={initialReviewer} /><AccountMenu userName={userName} /></div>
       </header>
 
       <section className="board-heading">

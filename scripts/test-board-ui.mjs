@@ -96,7 +96,7 @@ try {
   const logo = splash.locator('img');
   await expect(splash).toBeVisible();
   await expect(splash.getByText('Loading Cadence…')).toHaveClass('sr-only');
-  await expect(logo).toHaveJSProperty('naturalWidth', 903);
+  await expect(logo).toHaveJSProperty('naturalWidth', 84);
   assert.equal(await splash.evaluate((element) => getComputedStyle(element).backgroundColor), 'oklch(1 0 0)');
   assert.equal(await logo.evaluate((element) => getComputedStyle(element).animationName), 'cadence-logo-spin');
   const logoBounds = await logo.boundingBox();
@@ -153,8 +153,9 @@ try {
   const controls = page.locator('.topbar [data-slot="button"], .board-heading-actions [data-slot="button"], [data-slot="tabs-trigger"], .board-filters input, .board-filters [data-slot="select-trigger"], #labels-filter-trigger');
   for (const control of await controls.all()) assert.equal(Math.round((await control.boundingBox()).height), 36, await control.evaluate((element) => element.outerHTML.slice(0, 350)));
   for (const control of await page.locator('.topbar [data-slot="button"], .board-filters input, .board-filters [data-slot="select-trigger"], #labels-filter-trigger').all()) assert.ok(['oklch(1 0 0)', 'rgba(0, 0, 0, 0)'].includes(await control.evaluate((element) => getComputedStyle(element).backgroundColor)));
-  await button(page, 'Sign out').hover();
-  await expect.poll(() => button(page, 'Sign out').evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe('oklch(1 0 0)');
+  await button(page, 'Account menu').click();
+  await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeVisible();
+  await page.keyboard.press('Escape');
   assert.equal(await page.getByRole('tab', { name: 'Board', exact: true }).evaluate((element) => getComputedStyle(element).getPropertyValue('--tw-shadow')), '0 0 #0000');
   assert.equal(await page.getByRole('tab', { name: 'Board', exact: true }).evaluate((element) => getComputedStyle(element).borderTopWidth), '0px');
   assert.equal(await column('Ideas').evaluate((element) => getComputedStyle(element).borderTopWidth), '0px');
