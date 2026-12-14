@@ -1,12 +1,14 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { avatarColor, initials } from "@/lib/avatar";
+import { ChevronDown, LogOut, Moon, Sun } from "lucide-react";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { authClient } from "./auth-client";
 
-export function SignOutButton() {
+export function AccountMenu({ userName = "Account", userEmail }: { userName?: string; userEmail?: string }) {
   const router = useRouter();
   const [error, setError] = useState("");
 
@@ -25,5 +27,38 @@ export function SignOutButton() {
     }
   }
 
-  return <div className="actions"><Button variant="outline" type="button" onClick={signOut}>Sign out</Button>{error && <span className="error" role="alert">{error}</span>}</div>;
+  const [dark, setDark] = useState(false);
+  useEffect(() => {
+    const enabled = localStorage.getItem("cadence-theme") === "dark";
+    document.documentElement.classList.toggle("dark", enabled);
+    setDark(enabled);
+  }, []);
+
+  function toggleTheme() {
+    document.documentElement.classList.toggle("dark", !dark);
+    setDark(!dark);
+    localStorage.setItem("cadence-theme", dark ? "light" : "dark");
+  }
+
+  return <div className="actions">
+    <DropdownMenu>
+      <DropdownMenuTrigger aria-label="Account menu" className="flex items-center gap-1.5 rounded-lg p-1 hover:bg-muted focus-visible:ring-2">
+        <span className="grid size-8 place-items-center rounded-full text-xs font-semibold" style={avatarColor(userName)} aria-hidden="true">{initials(userName)}</span>
+        <ChevronDown className="size-4 text-muted-foreground" aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-60">
+        <DropdownMenuLabel>
+          <span className="block truncate text-sm font-semibold">{userName}</span>
+          {userEmail && <span className="block truncate text-xs font-normal text-muted-foreground">{userEmail}</span>}
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={(event) => { event.preventDefault(); toggleTheme(); }}>
+          {dark ? <Sun /> : <Moon />}{dark ? "Light theme" : "Dark theme"}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={signOut}><LogOut />Sign out</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+    {error && <span className="error" role="alert">{error}</span>}
+  </div>;
 }
