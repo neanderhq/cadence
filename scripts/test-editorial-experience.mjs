@@ -209,9 +209,10 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     stage = 'reuse-content-brief';
     await boardView(editor).click();
     await showCard(editor, cardButton(editor, sourceTitle), sourceTitle);
-    const copyTrigger = button(dialog(editor), 'Duplicate as new brief');
+    const copyTrigger = button(dialog(editor), 'More actions');
     await tabTo(editor, copyTrigger);
     await editor.keyboard.press('Enter');
+    await editor.getByRole('menuitem', { name: 'Duplicate' }).press('Enter');
     const briefTitle = (page) => dialog(page).getByLabel('Brief title', { exact: true });
     await expect(briefTitle(editor)).toBeFocused();
     await expect(briefTitle(editor)).toHaveValue(sourceTitle);
@@ -223,6 +224,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     const activeIds = async () => (await request(owner, 'GET', listApi, 200)).filter((card) => !card.archived).map((card) => card.id);
     assert.deepEqual(await activeIds(), [second.id]);
     await editor.keyboard.press('Enter');
+    await editor.getByRole('menuitem', { name: 'Duplicate' }).press('Enter');
     await briefTitle(editor).fill('   ');
     await briefTitle(editor).press('Enter');
     await expect(dialog(editor).getByRole('alert')).toHaveText('Brief title is required.');
@@ -288,7 +290,8 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await mobile.reload();
     await cardButton(mobile, sourceTitle).tap();
     await expect(dialog(mobile).getByRole('button', { name: /, edit title$/ })).toHaveText(sourceTitle);
-    await button(dialog(mobile), 'Duplicate as new brief').tap();
+    await button(dialog(mobile), 'More actions').tap();
+    await mobile.getByRole('menuitem', {name:'Duplicate'}).tap();
     await briefTitle(mobile).fill('Field guide phone brief');
     await dialog(mobile).getByLabel('Destination list').tap();
     await mobile.getByRole('option', { name: ready.name, exact: true }).tap();
@@ -374,7 +377,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await expect(review.getByText('Verify every quote', { exact: true })).toBeVisible();
     await expect(review.locator('time[datetime="' + isoDay(0, 12) + '"]')).toBeVisible();
     await expect(review.getByLabel('Title', { exact: true })).toHaveCount(0);
-    await expect(button(review, 'Duplicate as new brief')).toHaveCount(0);
+    await expect(button(review, 'More actions')).toHaveCount(0);
     await expect(button(review, 'Archive card')).toHaveCount(0);
     await expect(button(review, 'Delete')).toHaveCount(0);
     await tabTo(reviewerPage, review.getByLabel('Add a comment', { exact: true }));

@@ -132,7 +132,8 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
     await button(drawer(editor), 'Close card details').click();
     await editor.getByRole('tab', { name: 'Calendar' }).click();
     await editor.getByRole('button', { name: new RegExp(title) }).first().click();
-    await button(drawer(editor), 'Duplicate as new brief').click();
+    await button(drawer(editor), 'More actions').click();
+    await editor.getByRole('menuitem', {name:'Duplicate'}).click();
     await drawer(editor).getByLabel('Brief title', { exact: true }).fill(copyTitle);
     await button(drawer(editor), 'Create brief').click();
     await expect(drawer(editor).getByRole('heading', { name: copyTitle, exact: true })).toBeVisible();

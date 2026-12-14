@@ -15,7 +15,9 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { SaveStatus } from "@/components/ui/save-status";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CardDetailSkeleton } from "@/components/loading-states";
-import { Check, Plus, X } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Badge } from "@/components/ui/badge";
+import { Archive, Copy, MoreHorizontal, Plus, X } from "lucide-react";
 import { BriefCopyForm } from "./brief-copy-form";
 import { apiRequest } from "./client-api";
 import type { BoardCardView, BoardColumnView } from "./board-client";
@@ -73,6 +75,11 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
   const [comments, setComments] = useState<CardComment[]>([]);
   const [assignedLabels, setAssignedLabels] = useState<BoardLabel[]>([]);
   const [boardLabels, setBoardLabels] = useState<BoardLabel[]>([]);
+  const [copying, setCopying] = useState(false);
+  const openingCopy = useRef(false);
+  const actionsRef = useRef<HTMLButtonElement>(null);
+  const descriptionRef = useRef<HTMLButtonElement>(null);
+  const tagRef = useRef<HTMLInputElement>(null);
   const [newLabelName, setNewLabelName] = useState("");
   const [newLabelColor, setNewLabelColor] = useState("#52765c");
   const [newItem, setNewItem] = useState("");
@@ -174,6 +181,7 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
       if (field === "dueDate") onCardChange?.(cardId, { dueDate: saved.dueDate });
       if (field === "archived") {
         onCardChange?.(cardId, { archived: saved.archived, title: saved.title, description: saved.description });
+        if (saved.archived) onClose();
       }
     } catch (requestError) {
       setCard((current) => current ? { ...current, [field]: previous } : current);
@@ -283,6 +291,8 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
         method: "POST",
         body: JSON.stringify({ name: newLabelName, color: newLabelColor, cardId }),
       });
+      // Dismiss the picker after creation so Escape closes the drawer.
+      tagRef.current?.blur();
       setBoardLabels((current) => [...current, label]);
       setNewLabelName("");
       const next = [...assignedLabels, label];
@@ -421,36 +431,41 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
 
   const dirty = !reviewOnly && Boolean(card) && (titleDraft.trim() !== savedText.current.title || descriptionDraft.trim() !== savedText.current.description);
 
+  const query = newLabelName.trim().toLowerCase();
+  const matchingLabels = boardLabels.filter(label => label.name.toLowerCase().includes(query)
+    && !assignedLabels.some(item => item.id === label.id));
+  const existingLabel = boardLabels.find(label => label.name.toLowerCase() === query);
+
   return (
     <Dialog open onOpenChange={(open) => { if (!open) void requestClose(); }}>
       <DialogContent className="card-dialog card-drawer inset-y-0 left-auto right-0 top-0 flex h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 gap-0 rounded-none p-0 data-[state=open]:animate-none data-[state=closed]:animate-none sm:w-[min(760px,100vw)] sm:max-w-none" aria-labelledby="card-dialog-title" showCloseButton={false}
         onOpenAutoFocus={(event) => { event.preventDefault(); closeRef.current?.focus(); }}
         onCloseAutoFocus={(event) => { event.preventDefault(); if (!document.getElementById("card-dialog-title")) onRestoreFocus?.(); }}
-        onEscapeKeyDown={(event) => { event.preventDefault(); void requestClose(); }}
+        onEscapeKeyDown={(event) => { if (tagRef.current?.form?.contains(document.activeElement)) { event.preventDefault(); setNewLabelName(""); (document.activeElement as HTMLElement)?.blur(); return; } event.preventDefault(); void requestClose(); }}
         onInteractOutside={(event) => { event.preventDefault(); void requestClose(); }}>
-        <DialogDescription className="sr-only">{reviewOnly ? "Read this card and leave comments." : "Read this card. Select its title or description to edit. Changes save automatically when you leave a field."}</DialogDescription>
+        <DialogDescription className="sr-only">{reviewOnly ? "Read this card and leave comments." : "Read this card. Double-click its title or description to edit. Changes save automatically when you leave a field."}</DialogDescription>
         <header className="card-dialog-header">
           <div className="dialog-record-heading">
-            <DialogTitle id="card-dialog-title" className={loading ? "sr-only" : "card-dialog-title text-base leading-snug sm:text-lg"}>{card ? titleDraft.trim() || card.title : "Card details"}</DialogTitle>
-            {loading && <Skeleton className="h-6 w-64 max-w-full" />}
-            {!loading && card && <SaveStatus loading={false} saving={saving || pendingTextCount > 0} dirty={dirty} failed={Boolean(error || textErrors.title || textErrors.description)} reviewOnly={reviewOnly} />}
-          </div>
-          <Button variant="ghost" size="icon" ref={closeRef} className="icon-button shrink-0" type="button" onClick={() => void requestClose()} aria-label="Close card details"><X aria-hidden="true" /></Button>
-        </header>
-        {loading ? <CardDetailSkeleton /> : error && !card ? <p className="app-error" role="alert">{error}</p> : card && (
-          <div className="card-dialog-content">
-            {error && <p className="app-error detail-error" role="alert">{error}</p>}
-            {reviewOnly ? <div className="reviewer-card-content">
-              <h2>{card.title}</h2><h3>Description</h3><p>{card.description || "No description."}</p>
-            </div> : <>
-            <span className="detail-field detail-title-field">Title</span>
+            <DialogTitle id="card-dialog-title" className={loading || (card && !reviewOnly) ? "sr-only" : "card-dialog-title text-base leading-snug sm:text-lg"}>{card ? titleDraft.trim() || card.title : "Card details"}</DialogTitle>
+            {card && !reviewOnly && <>
             {editing.title || textErrors.title ? <Textarea
               id="card-detail-title"
               aria-label="Title"
               ref={titleRef}
               autoFocus={Boolean(editing.title)}
               className="detail-title-input text-lg md:text-lg"
-              rows={2}
+              rows={1}
+              onKeyDown={event => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === "Tab" && !event.shiftKey && descriptionRef.current) {
+                  event.preventDefault();
+                  descriptionRef.current.focus();
+                }
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  event.currentTarget.blur();
+                }
+              }}
               readOnly={closing}
               aria-invalid={textErrors.title ? true : undefined}
               aria-describedby={textErrors.title ? "card-detail-title-error" : undefined}
@@ -460,10 +475,40 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
                 if (textErrors.title) setTextErrors((current) => ({ ...current, title: undefined }));
               }}
               onBlur={() => startTransition(() => { if (saveTextOnBlur("title") !== false) setEditing((current) => ({ ...current, title: false })); })}
-            /> : <Button variant="ghost" className="inline-card-text inline-card-title -mx-2 h-auto w-[calc(100%+1rem)] px-2 justify-start whitespace-pre-wrap text-left text-xl font-semibold" aria-label={`${titleDraft}, edit title`} disabled={closing} onClick={() => setEditing((current) => ({ ...current, title: true }))}>{titleDraft}</Button>}
+            /> : <Button variant="ghost" className="inline-card-text inline-card-title -mx-2 h-auto w-[calc(100%+1rem)] px-2 justify-start whitespace-pre-wrap text-left text-xl font-semibold" aria-label={`${titleDraft}, edit title`} disabled={closing} title="Double-click to edit title"
+              onDoubleClick={() => setEditing(current => ({ ...current, title: true }))}
+              onClick={event => {
+                if (event.detail === 0 || event.nativeEvent instanceof PointerEvent && event.nativeEvent.pointerType === "touch")
+                  setEditing(current => ({ ...current, title: true }));
+              }}>{titleDraft}</Button>}
             {textErrors.title && <span id="card-detail-title-error" className="field-error" role="alert">{textErrors.title}</span>}
 
-            <span className="detail-field">Description</span>
+            </>}
+            {loading && <Skeleton className="h-6 w-64 max-w-full" />}
+            {!loading && card && <SaveStatus loading={false} saving={saving || pendingTextCount > 0} dirty={dirty} failed={Boolean(error || textErrors.title || textErrors.description)} reviewOnly={reviewOnly} />}
+          </div>
+          {card && !reviewOnly && !card.archived && <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button ref={actionsRef} variant="ghost" size="icon" aria-label="More actions" disabled={saving || closing}><MoreHorizontal /></Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" onCloseAutoFocus={event => {
+              if (!openingCopy.current) return;
+              event.preventDefault();
+              openingCopy.current = false;
+              setCopying(true);
+            }}>
+              <DropdownMenuItem disabled={copying} onSelect={() => { openingCopy.current = true; }}><Copy />Duplicate</DropdownMenuItem>
+              <DropdownMenuItem disabled={!!pendingTextCount || dirty} onSelect={() => void saveCardField("archived", true)}><Archive />Archive</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>}
+          <Button variant="ghost" size="icon" ref={closeRef} className="icon-button shrink-0" type="button" onClick={() => void requestClose()} aria-label="Close card details"><X aria-hidden="true" /></Button>
+        </header>
+        {loading ? <CardDetailSkeleton /> : error && !card ? <p className="app-error" role="alert">{error}</p> : card && (
+          <div className="card-dialog-content">
+            {error && <p className="app-error detail-error" role="alert">{error}</p>}
+            {reviewOnly ? <div className="reviewer-card-content">
+              <p>{card.description || "No description."}</p>
+            </div> : <>
             {editing.description || textErrors.description ? <Textarea
               id="card-detail-description"
               aria-label="Description"
@@ -479,50 +524,19 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
                 if (textErrors.description) setTextErrors((current) => ({ ...current, description: undefined }));
               }}
               onBlur={() => startTransition(() => { saveTextOnBlur("description"); setEditing((current) => ({ ...current, description: false })); })}
-              placeholder="Add more detail…"
-            /> : <Button variant="ghost" className="inline-card-text inline-card-description -mx-2 h-auto w-[calc(100%+1rem)] px-2 justify-start whitespace-pre-wrap text-left font-normal" aria-label={`${descriptionDraft || "Add a description…"}, edit description`} disabled={closing} onClick={() => setEditing((current) => ({ ...current, description: true }))}>{descriptionDraft || "Add a description…"}</Button>}
+              placeholder="Add a description…"
+            /> : <Button ref={descriptionRef} variant="ghost" className="inline-card-text inline-card-description -mx-2 h-auto w-[calc(100%+1rem)] px-2 justify-start whitespace-pre-wrap text-left font-normal" aria-label={`${descriptionDraft || "Add a description…"}, edit description`} disabled={closing} onClick={() => setEditing((current) => ({ ...current, description: true }))}>{descriptionDraft || <span className="description-hint">Add a description…</span>}</Button>}
             {textErrors.description && <span id="card-detail-description-error" className="field-error" role="alert">{textErrors.description}</span>}
 
             </>}
 
-            {!reviewOnly && !card.archived && <BriefCopyForm title={titleDraft.trim() || card.title} listId={card.listId} columns={columns} busy={saving || closing} onCopy={copyBrief} />}
+            {!reviewOnly && !card.archived && copying && <BriefCopyForm onCancel={() => { setCopying(false); actionsRef.current?.focus(); }} title={titleDraft.trim() || card.title} listId={card.listId} columns={columns} busy={saving || closing} onCopy={copyBrief} />}
 
-            <section className="detail-section" aria-labelledby="labels-heading">
-              <h3 id="labels-heading">Labels</h3>
-              {reviewOnly ? <div className="label-row">{assignedLabels.length ? assignedLabels.map((label) => <span className="reviewer-label" key={label.id}><span className="label-swatch" style={{ backgroundColor: label.color }} />{label.name}</span>) : <p>No labels.</p>}</div> : <>
-              <div className="label-picker">{boardLabels.map((label) => <Button variant="outline" type="button" disabled={saving} aria-pressed={assignedLabels.some((item) => item.id === label.id)} className={`label-toggle aria-pressed:bg-accent aria-pressed:border-ring/50${assignedLabels.some((item) => item.id === label.id) ? " is-selected" : ""}`} key={label.id} onClick={() => void toggleLabel(label)}><span className="label-swatch" style={{ backgroundColor: label.color }} />{label.name}{assignedLabels.some((item) => item.id === label.id) ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}</Button>)}</div>
-              <form className="new-label-form" onSubmit={(event) => void createLabel(event)}>
-                <Label className="visually-hidden" htmlFor="new-label-name">New label name</Label>
-                <Input id="new-label-name" maxLength={80} disabled={saving} value={newLabelName} onChange={(event) => setNewLabelName(event.target.value)} placeholder="New label name" required />
-                <Label className="visually-hidden" htmlFor="new-label-color">New label color</Label>
-                <Input className="size-9 shrink-0 p-1" id="new-label-color" type="color" disabled={saving} value={newLabelColor} onChange={(event) => setNewLabelColor(event.target.value)} />
-                <Button variant="default" className="button-small" type="submit" disabled={saving}>{saving ? "Saving…" : "Create label"}</Button>
-              </form></>}
-            </section>
-
-            <section className="detail-section due-field" aria-labelledby="due-heading">
-              <h3 id="due-heading">Due date</h3>
-              {reviewOnly ? <p>{card.dueDate ? <time dateTime={card.dueDate.slice(0, 10)}>{new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" }).format(new Date(card.dueDate))}</time> : "No due date."}</p> : <div className="due-input-row"><Input aria-label="Due date" type="date" disabled={saving} value={card.dueDate ? new Date(card.dueDate).toISOString().slice(0, 10) : ""} onChange={(event) => void saveCardField("dueDate", event.target.value || null)} /><Button variant="ghost" className="button-quiet" type="button" disabled={!card.dueDate || saving} onClick={() => void saveCardField("dueDate", null)}>Clear date</Button></div>}
-            </section>
-
-            <section className="detail-section" aria-labelledby="checklist-heading">
-              <div className="detail-section-heading"><h3 id="checklist-heading">Checklist <span>{items.filter((item) => item.done).length}/{items.length}</span></h3></div>
-              <Progress aria-label="Checklist progress" value={checklistPercent} />
-              {reviewOnly ? <ul className="reviewer-checklist">{items.map((item) => <li key={item.id}><span className="reviewer-checklist-status">{item.done ? "Done" : "Open"}</span><span>{item.text}</span></li>)}</ul> : <>
-              <div className="checklist-items">{items.map((item) => <div className="checklist-row" key={item.id}><Label className="checklist-checkbox justify-start"><Checkbox aria-label={`Mark ${item.text} ${item.done ? "incomplete" : "complete"}`} disabled={saving} checked={item.done} onCheckedChange={(checked) => void updateChecklistItem(item, { done: checked === true })} /></Label><Input className={item.done ? "checklist-done" : ""} aria-label="Checklist item" maxLength={500} disabled={saving} value={itemDrafts[item.id] ?? item.text} onChange={(event) => setItemDrafts((current) => ({ ...current, [item.id]: event.target.value }))} onBlur={() => { const text = (itemDrafts[item.id] ?? item.text).trim(); if (text && text !== item.text) void updateChecklistItem(item, { text }); else setItemDrafts((current) => { const nextDrafts = { ...current }; delete nextDrafts[item.id]; return nextDrafts; }); }} /><Button variant="ghost" size="icon" className="icon-button checklist-delete" type="button" disabled={saving} aria-label={`Delete ${item.text}`} onClick={() => void deleteChecklistItem(item)}><X aria-hidden="true" /></Button></div>)}</div>
-              <form className="detail-inline-form" onSubmit={(event) => void addChecklistItem(event)}><Input aria-label="New checklist item" maxLength={500} disabled={saving} value={newItem} onChange={(event) => setNewItem(event.target.value)} placeholder="Add an item…" /><Button variant="default" className="button-small" type="submit" disabled={saving || !newItem.trim()}>{saving ? "Saving…" : "Add"}</Button></form></>}
-            </section>
-
-            <section className="detail-section" aria-labelledby="comments-heading">
-              <h3 id="comments-heading">Comments <span>{comments.length}</span></h3>
-              <CardCommentList comments={comments} reviewOnly={reviewOnly} saving={saving} onDelete={(comment) => void deleteComment(comment)} />
-              <form className="comment-form" onSubmit={(event) => void addComment(event)}><Label className="visually-hidden" htmlFor="new-card-comment">Add a comment</Label><Textarea id="new-card-comment" maxLength={5000} disabled={saving} value={newComment} onChange={(event) => setNewComment(event.target.value)} placeholder="Write a comment…" /><Button variant="default" className="button-small" type="submit" disabled={saving || !newComment.trim()}>{saving ? "Saving…" : "Add comment"}</Button></form>
-            </section>
-
-            {!reviewOnly && !card.archived && onMove && (!absoluteOrdering || currentMovement) && <section className="detail-section" aria-labelledby="move-heading">
-              <h3 id="move-heading">Move to</h3>
+            <div className="card-properties">
+            {!reviewOnly && !card.archived && onMove && (!absoluteOrdering || currentMovement) && <section className="property-row" aria-label="Move to">
+              <h3>Column</h3>
               <form className="move-card-form" onSubmit={(event) => void moveCard(event)}>
-                <Label className="grid gap-2"><span>List</span>
+                <Label className="grid gap-2"><span className="sr-only">List</span>
                   <SelectField disabled={saving} value={selectedList} onValueChange={(value) => {
                     setSelectedList(value);
                     setSelectedPosition(value === card.listId ? null : 1);
@@ -530,7 +544,7 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
                     {columns.map((column) => <SelectItem value={column.id} key={column.id}>{column.name}</SelectItem>)}
                   </SelectField>
                 </Label>
-                <Label className="grid gap-2"><span>Position</span>
+                <Label className="grid gap-2"><span className="sr-only">Position</span>
                   {currentMovement ? <Input type="number" min={1} max={availablePositions} step={1} required disabled={saving}
                     value={selectedPosition===0 ? "" : selectedPosition ?? currentMovement.position}
                     onChange={(event)=>setSelectedPosition(event.target.value==="" ? 0 : Number(event.target.value))} />
@@ -539,11 +553,72 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
                     {Array.from({ length: availablePositions }, (_, index) => <SelectItem value={String(index + 1)} key={index}>{index + 1}</SelectItem>)}
                   </SelectField>}
                 </Label>
-                <Button variant="default" className="button-small" type="submit" disabled={saving || !selectedList}>{saving ? "Moving…" : "Move card"}</Button>
+                <Button variant="default" className="button-small" type="submit" aria-label="Move card" disabled={saving || !selectedList} data-unchanged={selectedPosition === null}>{saving ? "Moving…" : "Move"}</Button>
               </form>
             </section>}
 
-            {!reviewOnly && <footer className="card-dialog-footer"><Button variant="ghost" className="button-quiet danger-text -ml-2 px-2 text-destructive hover:text-destructive" type="button" disabled={card.archived || saving} onClick={() => void saveCardField("archived", true)}>{card.archived ? "Archived" : "Archive card"}</Button>{failedText.current.size > 0 && !pendingTextCount && <Button variant="ghost" className="button-quiet" type="button" onClick={onClose}>Discard unsaved changes</Button>}</footer>}
+            <section className="property-row" aria-labelledby="labels-heading">
+              <h3 id="labels-heading">Labels</h3>
+              <div className="card-tags">
+                {assignedLabels.map(label => <Badge variant="secondary" key={label.id} className="max-w-full h-auto py-1 gap-1.5">
+                  <span className="label-swatch shrink-0" style={{ backgroundColor: label.color }} />
+                  <span className="truncate">{label.name}</span>
+                  {!reviewOnly && <button type="button" aria-label={label.name} aria-pressed="true" title={`Remove ${label.name}`} disabled={saving} onClick={() => void toggleLabel(label)}><X className="size-3.5" /></button>}
+                </Badge>)}
+                {reviewOnly ? !assignedLabels.length && "No labels." :
+                  <form className="tag-entry" onSubmit={event => {
+                    event.preventDefault();
+                    if (!query || saving) return;
+                    if (!existingLabel) void createLabel(event);
+                    else if (matchingLabels.includes(existingLabel)) {
+                      void toggleLabel(existingLabel);
+                      setNewLabelName("");
+                    }
+                  }}>
+                    <Input ref={tagRef} aria-label="New label name" placeholder="+ Add label" maxLength={80} readOnly={saving} value={newLabelName} onChange={event => setNewLabelName(event.target.value)} />
+                    <div className="tag-options shadow-md">
+                      {matchingLabels.map(label => <Button key={label.id} type="button" variant="ghost" size="sm" disabled={saving} onClick={() => {
+                        tagRef.current?.focus();
+                        setNewLabelName("");
+                        void toggleLabel(label);
+                      }}><span className="label-swatch" style={{ backgroundColor: label.color }} />{label.name}</Button>)}
+                      {query && !existingLabel && <div className="flex items-center">
+                        <Input aria-label="New label color" className="size-8 p-1" type="color" value={newLabelColor} onChange={event => setNewLabelColor(event.target.value)} />
+                        <Button size="sm" variant="ghost" type="submit" disabled={saving} onClick={() => tagRef.current?.focus()}><Plus />Create label</Button>
+                      </div>}
+                      {existingLabel && !matchingLabels.includes(existingLabel) && <span className="text-muted-foreground p-2">Already added</span>}
+                    </div>
+                  </form>}
+              </div>
+            </section>
+            <section className="property-row" aria-labelledby="due-heading">
+              <h3 id="due-heading">Due date</h3>
+              {reviewOnly ? <p>{card.dueDate ? <time dateTime={card.dueDate.slice(0, 10)}>{new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" }).format(new Date(card.dueDate))}</time> : "No due date."}</p> : <div className="due-input-row"><Input aria-label="Due date" type="date" disabled={saving} value={card.dueDate ? new Date(card.dueDate).toISOString().slice(0, 10) : ""} onChange={(event) => void saveCardField("dueDate", event.target.value || null)} /><Button variant="ghost" className="button-quiet" type="button" disabled={!card.dueDate || saving} onClick={() => void saveCardField("dueDate", null)} aria-label="Clear date" size="icon"><X /></Button></div>}
+            </section>
+
+            </div>
+            <section className="detail-section" aria-labelledby="checklist-heading">
+              <div className="detail-section-heading"><h3 id="checklist-heading">Checklist <span>{items.filter((item) => item.done).length}/{items.length}</span></h3></div>
+              <Progress aria-label="Checklist progress" value={checklistPercent} />
+              {reviewOnly ? <ul className="reviewer-checklist">{items.map((item) => <li key={item.id}><span className="reviewer-checklist-status">{item.done ? "Done" : "Open"}</span><span>{item.text}</span></li>)}</ul> : <>
+              <div className="checklist-items">{items.map((item) => <div className="checklist-row" key={item.id}><Label className="checklist-checkbox justify-start"><Checkbox aria-label={`Mark ${item.text} ${item.done ? "incomplete" : "complete"}`} disabled={saving} checked={item.done} onCheckedChange={(checked) => void updateChecklistItem(item, { done: checked === true })} /></Label><Input className={item.done ? "checklist-done" : ""} aria-label="Checklist item" maxLength={500} disabled={saving} value={itemDrafts[item.id] ?? item.text} onChange={(event) => setItemDrafts((current) => ({ ...current, [item.id]: event.target.value }))} onBlur={() => { const text = (itemDrafts[item.id] ?? item.text).trim(); if (text && text !== item.text) void updateChecklistItem(item, { text }); else setItemDrafts((current) => { const nextDrafts = { ...current }; delete nextDrafts[item.id]; return nextDrafts; }); }} /><Button variant="ghost" size="icon" className="icon-button checklist-delete" type="button" disabled={saving} aria-label={`Delete ${item.text}`} onClick={() => void deleteChecklistItem(item)}><X aria-hidden="true" /></Button></div>)}
+                <form className="checklist-row" onSubmit={(event) => void addChecklistItem(event)}>
+                  <Label className="checklist-checkbox" htmlFor="new-checklist-item">
+                    <span aria-hidden="true" className="size-4 rounded-[4px] border-2 border-dotted border-muted-foreground/60" />
+                  </Label>
+                  <Input id="new-checklist-item" aria-label="New checklist item" maxLength={500} disabled={saving} value={newItem} onChange={(event) => setNewItem(event.target.value)} placeholder="Add an item…" />
+                  <Button variant="ghost" size="icon" className="icon-button shrink-0" type="submit" aria-label="Add" title="Add item" disabled={saving || !newItem.trim()}><Plus /></Button>
+                </form>
+              </div></>}
+            </section>
+
+            <section className="detail-section" aria-labelledby="comments-heading">
+              <h3 id="comments-heading">Comments <span>{comments.length}</span></h3>
+              <CardCommentList comments={comments} reviewOnly={reviewOnly} saving={saving} onDelete={(comment) => void deleteComment(comment)} />
+              <form className="comment-form" onSubmit={(event) => void addComment(event)}><Label className="visually-hidden" htmlFor="new-card-comment">Add a comment</Label><Textarea id="new-card-comment" maxLength={5000} disabled={saving} value={newComment} onChange={(event) => setNewComment(event.target.value)} placeholder="Write a comment…" /><Button variant="default" className="button-small" type="submit" disabled={saving || !newComment.trim()}>{saving ? "Saving…" : "Add comment"}</Button></form>
+            </section>
+
+            {!reviewOnly && failedText.current.size > 0 && !pendingTextCount && <footer className="card-dialog-footer"><Button variant="ghost" className="button-quiet" type="button" onClick={onClose}>Discard unsaved changes</Button></footer>}
           </div>
         )}
       </DialogContent>
