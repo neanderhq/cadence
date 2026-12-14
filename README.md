@@ -72,6 +72,9 @@ Edit `.env.local`. The database URL is already set for the local service above.
 Neander supplies the hosted database, app URL and Firebase tenant bindings.
 Keep local fixture configuration out of Git.
 
+Returning owners from the previous sign-in system can contact a maintainer to
+recover their workspace. See the [historical account recovery procedure](docs/deployment-contract.md#historical-account-recovery).
+
 ### 4. Initialize and start
 
 ```sh

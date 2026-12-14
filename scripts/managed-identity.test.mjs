@@ -215,9 +215,10 @@ test('managed sign-in requires a verified address before claiming email or issui
 
   email = 'legacy@example.invalid';
   uid = 'verified-legacy';
-  queries.push(...begin, [/^select .* from "user" where lower/, [row('legacy-owner', null, false)]],
-    [/^update "user"/, [row('legacy-owner', 'cadence-test/' + uid, true)]], session('legacy-owner'), [/^commit$/]);
-  assert.equal((await (await exchange()).json()).user.id, 'legacy-owner');
+  queries.push(...begin, [emailLookup, [row('legacy-owner', null, false)]], [/^rollback$/]);
+  const unapprovedLegacy = await exchange();
+  assert.equal(unapprovedLegacy.status, 409);
+  assert.equal(unapprovedLegacy.headers.get('set-cookie'), null);
   assert.equal(queries.length, 0);
 
   email = 'recovery@example.invalid';

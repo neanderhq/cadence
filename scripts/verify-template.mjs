@@ -157,7 +157,9 @@ async function verifyLegacyOwnerReconnect() {
 }
 try {
   authFixture = await startAuthEmulator();
-  await authFixture.auth.createUser({ uid: 'cadence-demo-fixture', email: DEMO_EMAIL, password, emailVerified: true });
+  const demoIdentity = await authFixture.auth.createUser({
+    uid: 'cadence-demo-fixture', email: DEMO_EMAIL, password, emailVerified: true,
+  });
   await db.connect(); connected = true;
   await db.query(`CREATE DATABASE "${emptyDbName}"`);
   emptyDatabaseCreated = true;
@@ -176,7 +178,16 @@ try {
   await exec('python3', ['scripts/test_entrypoint.py'], { timeout: 60000 });
   await exec('python3', ['scripts/smoke.py', origin.origin], { timeout: 60000 });
   assert.deepEqual(await seed({ databaseUrl }), { created: false });
-  console.log('Checking populated board and verified legacy identity link.');
+  const demoBinding = authFixture.environment.NEANDER_AUTH_TENANT_ID + '/' + demoIdentity.uid;
+  const bound = await db.query(
+    'UPDATE "user" SET native_identity=$1 WHERE id=$2 AND email=$3 AND native_identity IS NULL',
+    [demoBinding, DEMO_OWNER_ID, DEMO_EMAIL],
+  );
+  assert.equal(bound.rowCount, 1, 'Bind the seeded profile to the disposable emulator identity');
+  const seededBoards = await db.query('SELECT id FROM boards WHERE owner_id=$1', [DEMO_OWNER_ID]);
+  assert.equal(seededBoards.rowCount, 1);
+  const [seededBoard] = seededBoards.rows;
+  console.log('Checking the original seeded board with its approved emulator identity.');
   const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, timezoneId: 'UTC' });
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
@@ -195,6 +206,7 @@ try {
   const boards = await json(await context.request.get(`${origin.origin}/api/boards`));
   assert.equal(boards.length, 1);
   const board = boards[0];
+  assert.equal(board.id, seededBoard.id);
   assert.equal(board.name, 'Marketing Content Calendar');
   await page.goto(`${origin.origin}/boards/${board.id}`);
   await expect(page.getByRole('heading', { name: board.name, exact: true })).toBeVisible();
@@ -257,7 +269,7 @@ try {
   assert.equal(persisted.title, updatedTitle);
   assert.equal(persisted.listId, readyList.id);
   assert.equal((await context.request.get(`${origin.origin}/api/cards/${removedCard.id}`)).status(), 404);
-  assert.ok((await db.query('SELECT native_identity FROM "user" WHERE id=$1', [DEMO_OWNER_ID])).rows[0].native_identity);
+  assert.equal((await db.query('SELECT native_identity FROM "user" WHERE id=$1', [DEMO_OWNER_ID])).rows[0].native_identity, demoBinding);
   console.log('Pointer drag, edit, move and concurrent seed retry checks passed.');
   // Signup still creates a separate private workspace; it cannot read/mutate demo records.
   const signup = await nativeLogin(anonymous.request, origin.origin, {

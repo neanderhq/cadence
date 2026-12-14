@@ -14,6 +14,44 @@ Application database code consumes the injected PostgreSQL `DATABASE_URL` and ho
 
 The shipped database blocks work with local PostgreSQL for development/validation and separately provisioned Neon for production. Keep local URLs in ignored `.env.local`; never copy local credentials into deployment settings. An application with additional restrictions requiring Neon-only/TLS connections in every nonlocal environment needs a compatible validation database; do not silently remove those restrictions or invent a bypass flag to pass validation.
 
+## Historical account recovery
+
+Only a maintainer authorized to administer both the deployment's PostgreSQL
+database and its managed Auth tenant can approve a historical binding. Deploy
+the guarded managed exchange before making associations.
+
+1. Identify the historical profile by its local user ID in trusted migration
+   records. Verify that the requester controlled that specific profile before
+   migration. For example, use a trusted export that maps the local user ID
+   to an original identity whose control the requester can still prove, or a
+   pre-migration ownership record and a previously authenticated support channel.
+   If independent proof is unavailable, leave the profile unbound.
+2. Through the authorized tenant administration process, establish a managed
+   credential that the verified owner controls exclusively. Confirm control
+   with a fresh tenant sign-in verified by the provider. In the deployment's
+   configured project and tenant, look up the exact UID and confirm that the
+   account is enabled and its verified normalized email matches the historical
+   profile. Email verification by itself cannot authorize recovery. Treat a
+   pre-existing managed account for the address as unapproved until its ownership
+   and credential control are established. Stop if control is uncertain or the
+   address cannot be safely used.
+3. Record the approval for the exact local user ID and tenant UID in the
+   restricted maintenance record. In a single database transaction, acquire
+   the managed exchange's transaction advisory locks in order. Hash the full
+   identity value with `hashtextextended` and seed 5, then hash the trimmed,
+   lowercased email with seed 4. Match the historical row by local
+   ID, expected email and a null `native_identity`. Require a single profile
+   for that normalized email and an unused tenant UID. Set `native_identity`
+   to the configured tenant ID, a slash and the verified UID. Clear local
+   `email_verified`, update `updated_at` and delete any local sessions for
+   that user ID in the same transaction. Commit only if exactly one profile was
+   updated. Roll back on ambiguity, a uniqueness conflict or a changed binding.
+   Preserve the user ID and board ownership.
+4. Have the owner sign in through the normal managed flow. It rechecks tenant
+   verification and issues the session for the original local profile. Have
+   the owner confirm access to their existing board. Record the outcome with
+   the approval and keep credentials and session material out of the record.
+
 ## Before handing the app back
 
 - Keep `root_probe` on a public, unauthenticated route. Auth examples use `/api/health` so protecting `/` does not break readiness.

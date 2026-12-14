@@ -32,10 +32,10 @@ initializes the same data in a private board for the new account.
 `pnpm db:seed` runs after the committed Drizzle migrations and creates fictional
 data under the isolated demo record `maya.chen@example.invalid`. The seed creates
 no managed identity or login credential. Use normal signup to get your own
-private sample board. The official local Auth emulator gives verification tests
-a fictional identity to exercise the supported existing-account reconnection
-flow. A PostgreSQL transaction and advisory lock keep the seed repeatable and
-preserve changes and deletions.
+private sample board. The disposable verifier binds the seeded profile to a
+verified identity from the official local Auth emulator before sign-in. A
+PostgreSQL transaction and advisory lock keep the seed repeatable and preserve
+changes and deletions.
 
 ## Verification
 

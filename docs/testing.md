@@ -21,11 +21,15 @@ TypeScript is the existing static gate; this migration does not introduce a new 
 The built image first runs against an empty migrated database with an official
 Firebase Auth tenant emulator. It checks workspace setup by keyboard, a board
 and first brief, a screened 375px reviewer view, comments across reload, grant
-revocation, disabled identity, and verification-email recovery of legacy
-ownership through the emulator's out-of-band action.
+revocation and disabled identity. It verifies a historical email through the
+emulator's out-of-band action, checks that sign-in is denied with no session or
+board access, then approves the fixture binding and checks access to the
+original board.
 
-The seeded run covers login, pointer drag, edit/move, signup isolation, seed
-retries, retained edits and deletions, and restart persistence. It checks card
+The seeded run binds the fictional profile to its verified emulator UID and
+checks login reaches the original seeded board. It also covers pointer drag,
+edit/move, signup isolation, seed retries, retained edits and deletions, and
+restart persistence. It checks card
 validation and focus, keyboard navigation across edits, focus return from the
 editor, and expanded filters at a measured 375px.
 
