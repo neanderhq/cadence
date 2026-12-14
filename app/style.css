@@ -115,7 +115,11 @@ html { min-height: 100%; }
 .board-tile-art { height: 108px; padding: 10px; }
 .board-tile-body { padding: 16px 20px; }
 .board-tile-link { display: flex; flex-direction: column; gap: .25rem; color: var(--foreground); }
-.board-tile-link:hover .board-tile-title { text-decoration: underline; text-underline-offset: 4px; }
+.board-tile-link:hover { text-decoration: none; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .board-tile { transition: transform 150ms ease, box-shadow 150ms ease; }
+  .board-tile:hover { transform: translateY(-2px); }
+}
 .board-tile-title { min-width: 0; font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
 .board-tile-meta { color: var(--muted-foreground); font-size: 0.875rem; }
 .board-tile-actions { display: flex; justify-content: flex-end; gap: 6px; }

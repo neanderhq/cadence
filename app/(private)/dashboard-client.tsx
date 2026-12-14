@@ -137,7 +137,7 @@ export function DashboardClient({ initialWorkspaceName, initialBoards, userName,
           </div>
           <div className="board-grid">
             {boards.map((board) => (
-              <Card className="board-tile gap-0 py-0" key={board.id}>
+              <Card className="board-tile gap-0 py-0 hover:shadow-md" key={board.id}>
                 <div className="board-tile-art" style={{ background: covers[parseInt(board.id.slice(-6), 16) % covers.length] }}>
                   {editingId !== board.id && <div className="board-tile-actions">
                         <Button variant="ghost" type="button" size="icon" aria-label="Rename" title="Rename" onClick={() => { setEditingId(board.id); setEditingName(board.name); setError(""); }}><Pencil aria-hidden="true" /></Button>
