@@ -1,6 +1,8 @@
 import { and, asc, count, eq, exists, getTableColumns, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 import type { ArchivedCardView, BoardColumnView } from "../app/(private)/board-client";
+import { labelSelectionLimit } from "../lib/board-filters";
 import type { ReadDatabase } from "./db";
+import { readCardLabels } from "./label-limits";
 import { cardLabels, cards, checklistItems, comments, labels, lists } from "./schema";
 
 const PAGE_SIZE = 100;
@@ -16,7 +18,8 @@ export async function loadBoardPageData(db: ReadDatabase, boardId: string, isOwn
   const boardLabels = isOwner ? await db.select(labelFields).from(labels).where(eq(labels.boardId, boardId))
     .orderBy(asc(labels.name), asc(labels.id)).limit(labelsPerPage + 1).offset((labelPage - 1) * labelsPerPage) : [];
   const selectedLabels = isOwner && criteria.labelIds?.length ? await db.select(labelFields).from(labels)
-    .where(and(eq(labels.boardId, boardId), inArray(labels.id, criteria.labelIds))).orderBy(asc(labels.name), asc(labels.id)) : [];
+    .where(and(eq(labels.boardId, boardId), inArray(labels.id, criteria.labelIds)))
+    .orderBy(asc(labels.name), asc(labels.id)).limit(labelSelectionLimit) : [];
   const visibleLabels = [...new Map([...boardLabels.slice(0, labelsPerPage), ...selectedLabels].map(label => [label.id, label])).values()];
   const display: CardPageFilter = isOwner ? { ...criteria, labelIds: selectedLabels.map(label => label.id) } : {};
   const archivedOnly = isOwner && archiveView;
@@ -102,9 +105,11 @@ export async function loadBoardCardPage(db: ReadDatabase, boardId: string, reque
   if (!rows.length) return { page, pageCount, total, cards: [] };
 
   const ids = rows.map((card) => card.id);
+  const assigned = readCardLabels(db, cards.id, boardId).as("assigned_labels");
   const [labelRows, checklistRows, commentRows] = await Promise.all([
-    db.select({ cardId: cardLabels.cardId, id: labels.id, name: labels.name, color: labels.color })
-      .from(cardLabels).innerJoin(labels, eq(cardLabels.labelId, labels.id)).where(inArray(cardLabels.cardId, ids)),
+    db.select({ cardId: cards.id, id: assigned.id, name: assigned.name, color: assigned.color })
+      .from(cards).innerJoinLateral(assigned, sql`true`).where(inArray(cards.id, ids))
+      .orderBy(asc(cards.id), asc(assigned.id)),
     db.select({
       cardId: checklistItems.cardId,
       total: count(),

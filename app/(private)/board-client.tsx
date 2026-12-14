@@ -682,7 +682,7 @@ export function BoardClient({
     ...column,
     cards: column.cards.filter((card) => {
       const matchesText = pageBacked || !normalizedSearch || `${card.title} ${card.description}`.toLocaleLowerCase().includes(normalizedSearch);
-      const matchesLabels = selectedLabelIds.length === 0 || selectedLabelIds.some((id) => card.labels.some((label) => label.id === id));
+      const matchesLabels = pageBacked || selectedLabelIds.length === 0 || selectedLabelIds.some((id) => card.labels.some((label) => label.id === id));
       return matchesText && matchesLabels && matchesDueFilter(card);
     }),
   }));

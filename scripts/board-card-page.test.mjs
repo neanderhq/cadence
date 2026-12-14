@@ -5,6 +5,7 @@ import { require as requireTsx } from 'tsx/cjs/api';
 test('board card pages contain bounded card and count rows', async () => {
   const { drizzle } = requireTsx('drizzle-orm/node-postgres', import.meta.url);
   const { loadBoardCardPage } = requireTsx('../server/board-card-page.ts', import.meta.url);
+  const { cardLabelLimit } = requireTsx('../server/label-limits.ts', import.meta.url);
   const boardId = '00000000-0000-4000-8000-000000000001';
   const listId = '00000000-0000-4000-8000-000000000002';
   const fixture = Array.from({ length: 215 }, (_, index) => ({
@@ -17,6 +18,11 @@ test('board card pages contain bounded card and count rows', async () => {
   let displayedIds;
   const db = drizzle({ client: {
     async query({ text }, params) {
+      if (text.includes('from "card_labels"')) {
+        assert.match(text, /join lateral .*"card_labels"\."card_id" = "cards"\."id"/);
+        assert.deepEqual(params, [boardId, cardLabelLimit, ...displayedIds]);
+        return { rows: [] };
+      }
       if (text.includes('from "cards"')) {
         assert.match(text, /"lists"\."board_id" = \$1/);
         assert.equal(params[0], boardId);
@@ -32,7 +38,6 @@ test('board card pages contain bounded card and count rows', async () => {
         ]) };
       }
       assert.deepEqual(params, displayedIds);
-      if (text.includes('from "card_labels"')) return { rows: [] };
 
       const table = text.includes('from "checklist_items"') ? 'checklist_items' : 'comments';
       assert.ok(text.includes(`from "${table}" where "${table}"."card_id" in (`));

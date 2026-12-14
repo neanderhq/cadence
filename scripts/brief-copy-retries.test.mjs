@@ -73,8 +73,8 @@ test('copy maintenance preserves retries without delaying authenticated reads', 
     }
     const { sessionCookieName, sessionId, tenantAuth } = requireTsx('../server/auth.ts', import.meta.url);
     const { GET: getMe } = requireTsx('../app/api/me/route.ts', import.meta.url);
-    t.mock.method(Object.getPrototypeOf(tenantAuth()), 'getUser', async () => ({
-      disabled: false, email: 'fixture-editor@example.test', emailVerified: true,
+    t.mock.method(Object.getPrototypeOf(tenantAuth()), 'getUser', async id => ({
+      disabled: false, email: id === owner ? 'fixture-editor@example.test' : 'fixture-reviewer@example.test', emailVerified: true,
     }));
     const lease = sessionId('fixture-session');
     await client.query('UPDATE "user" SET native_identity=$2,email_verified=true WHERE id=$1',[owner,'fixture/'+owner]);
@@ -150,8 +150,8 @@ test('copy maintenance preserves retries without delaying authenticated reads', 
       `, [board.id, requestId, source.id, listId, title, copyId]);
     }
     const origin = 'http://127.0.0.1:3000';
-    const apiRequest = (path, method, data) => new Request(origin + path, {
-      method, headers: { origin, 'content-type': 'application/json', cookie: sessionCookieName()+'=fixture-session' },
+    const apiRequest = (path, method, data, cookie = 'fixture-session') => new Request(origin + path, {
+      method, headers: { origin, 'content-type': 'application/json', cookie: sessionCookieName()+'='+cookie },
       body: data === undefined ? undefined : JSON.stringify(data),
     });
     assert.equal((await deleteCard(apiRequest('/api/cards/' + deletedCard.id, 'DELETE'),
@@ -230,6 +230,117 @@ test('copy maintenance preserves retries without delaying authenticated reads', 
     assert.deepEqual(await getMarker(), { source_id: clearedCopyRequestId, destination_id: clearedCopyRequestId, title: expiredCopyRequestState, copy_id: null });
     assert.equal((await replay(expired)).status, 409);
     assert.equal(await cardCount(), beforeExpiryRetry);
+
+    await t.test('label capacities and board reads preserve owner and reviewer scope', async () => {
+      const { boardLabelLimit, cardLabelLimit } = requireTsx('../server/label-limits.ts', import.meta.url);
+      const { labelsPerPage, loadBoardPageData } = requireTsx('../server/board-card-page.ts', import.meta.url);
+      const { labelSelectionLimit } = requireTsx('../lib/board-filters.ts', import.meta.url);
+      const { GET: getCatalog, POST: createLabel } = requireTsx('../app/api/boards/[boardId]/labels/route.ts', import.meta.url);
+      const { GET: getAssigned, POST: assignLabel } = requireTsx('../app/api/cards/[cardId]/labels/route.ts', import.meta.url);
+      const { POST: getCardPage } = requireTsx('../app/api/boards/[boardId]/card-page/route.ts', import.meta.url);
+      const reviewer = 'fixture-reviewer';
+      const reviewerCookie = 'fixture-reviewer-session';
+      const catalogPath = '/api/boards/' + board.id + '/labels';
+      const cardLabelsPath = '/api/cards/' + source.id + '/labels';
+      const cardPagePath = '/api/boards/' + board.id + '/card-page';
+      const boardContext = { params: Promise.resolve({ boardId: board.id }) };
+      const cardContext = { params: Promise.resolve({ cardId: source.id }) };
+      const requestLabel = (name, cardId) =>
+        createLabel(apiRequest(catalogPath, 'POST', { name, color: '#336699', cardId }), boardContext);
+      const requestAssignment = labelId =>
+        assignLabel(apiRequest(cardLabelsPath, 'POST', { labelId }), cardContext);
+      const catalog = () => getCatalog(apiRequest(catalogPath, 'GET'), boardContext);
+      const catalogCount = async () => (await client.query('SELECT count(*)::int AS count FROM labels WHERE board_id=$1',
+        [board.id])).rows[0].count;
+      const assignments = async cardId => (await client.query(
+        'SELECT label_id FROM card_labels WHERE card_id=$1 ORDER BY label_id', [cardId])).rows.map(row => row.label_id);
+
+      await client.query(`INSERT INTO "user" (id,name,email,email_verified,native_identity)
+        VALUES ($1, 'Fixture Reviewer', 'fixture-reviewer@example.test', true, $2)`, [reviewer, 'fixture/' + reviewer]);
+      await client.query(`INSERT INTO session (id,token,user_id,expires_at,updated_at)
+        VALUES ($1,$1,$2,$3,now())`, [sessionId(reviewerCookie), reviewer, new Date(now + 600_000)]);
+      await client.query('INSERT INTO board_reviewers (board_id,reviewer_id) VALUES ($1,$2)', [board.id, reviewer]);
+      const { rows: [otherBoard] } = await client.query(
+        "INSERT INTO boards (owner_id,name) VALUES ($1,'Reviewer Board') RETURNING id", [reviewer]);
+      const { rows: [otherLabel] } = await client.query(
+        "INSERT INTO labels (board_id,name,color) VALUES ($1,'Other board label','#336699') RETURNING id", [otherBoard.id]);
+      const { rows: fixtureLabels } = await client.query(`
+        INSERT INTO labels (board_id,name,color)
+        SELECT $1,'Fixture label ' || lpad(n::text,4,'0'),'#336699' FROM generate_series(1,$2::int) n
+        RETURNING id,name
+      `, [board.id, boardLabelLimit - 2]);
+      await client.query('INSERT INTO card_labels (card_id,label_id) SELECT $1,unnest($2::uuid[])',
+        [source.id, fixtureLabels.slice(0, cardLabelLimit - 1).map(label => label.id)]);
+
+      const competingAssignments = await Promise.all([
+        requestAssignment(fixtureLabels[cardLabelLimit - 1].id),
+        requestLabel('Attached fixture label', source.id),
+      ]);
+      assert.deepEqual(competingAssignments.map(response => response.status).sort(), [201, 409]);
+      const atCardLimit = await assignments(source.id);
+      assert.equal(atCardLimit.length, cardLabelLimit);
+      assert.equal(await catalogCount(), boardLabelLimit - (competingAssignments[1].status === 201 ? 1 : 2));
+      assert.equal((await requestAssignment(atCardLimit[0])).status, 201);
+      if (await catalogCount() < boardLabelLimit - 1) {
+        assert.equal((await requestLabel('Catalog fixture label')).status, 201);
+      }
+      const competingCreates = await Promise.all([requestLabel('Catalog candidate A'), requestLabel('Catalog candidate B')]);
+      assert.deepEqual(competingCreates.map(response => response.status).sort(), [201, 409]);
+      assert.equal(await catalogCount(), boardLabelLimit);
+      const atCatalogLimit = await catalog();
+      assert.equal(atCatalogLimit.status, 200);
+      assert.equal((await atCatalogLimit.json()).length, boardLabelLimit);
+
+      const atLimitCopy = await replay({ requestId: randomUUID(), title: 'Fixture copy at capacity', listId: list.id });
+      assert.equal(atLimitCopy.status, 201);
+      assert.deepEqual(await assignments((await atLimitCopy.json()).card.id), atCardLimit);
+
+      const { rows: [extraLabel] } = await client.query(
+        "INSERT INTO labels (board_id,name,color) VALUES ($1,'ZZZ fixture label','#336699') RETURNING id", [board.id]);
+      await client.query('INSERT INTO card_labels (card_id,label_id) VALUES ($1,$2)', [source.id, extraLabel.id]);
+      const overCatalogLimit = await catalog();
+      assert.equal(overCatalogLimit.status, 200);
+      const visibleCatalog = await overCatalogLimit.json();
+      assert.equal(visibleCatalog.length, boardLabelLimit);
+      assert.ok(visibleCatalog.every(label => label.boardId === board.id && label.id !== extraLabel.id));
+      assert.equal((await requestLabel('Over-capacity fixture label')).status, 409);
+      assert.equal((await requestAssignment(fixtureLabels.at(-1).id)).status, 409);
+      assert.equal((await replay({ requestId: randomUUID(), title: 'Fixture copy above capacity', listId: list.id })).status, 409);
+
+      const allAssignments = await assignments(source.id);
+      assert.equal(allAssignments.length, cardLabelLimit + 1);
+      for (const cookie of [undefined, reviewerCookie]) {
+        const response = await getAssigned(apiRequest(cardLabelsPath, 'GET', undefined, cookie), cardContext);
+        assert.equal(response.status, 200);
+        const assigned = await response.json();
+        assert.deepEqual(assigned.map(label => label.id), allAssignments.slice(0, cardLabelLimit));
+        assert.ok(assigned.every(label => label.boardId === board.id));
+      }
+      const omitted = allAssignments.at(-1);
+      const selected = fixtureLabels.slice(-(labelSelectionLimit - 3)).map(label => label.id);
+      const page = await getCardPage(apiRequest(cardPagePath, 'POST', {
+        labelPage: 2, labelIds: [...selected, omitted, extraLabel.id, otherLabel.id],
+      }), boardContext);
+      assert.equal(page.status, 200);
+      const data = await page.json();
+      assert.ok(data.labels.length <= labelsPerPage + labelSelectionLimit);
+      assert.deepEqual(data.labelPagination, { page: 2, hasNext: true });
+      assert.ok(data.labels.some(label => label.id === extraLabel.id));
+      assert.ok(!data.labels.some(label => label.id === otherLabel.id));
+      const sourceOnPage = data.columns.flatMap(column => column.cards).find(card => card.id === source.id);
+      assert.deepEqual(sourceOnPage?.labels.map(label => label.id), allAssignments.slice(0, cardLabelLimit));
+      assert.equal((await getCardPage(apiRequest(cardPagePath, 'POST', {}, reviewerCookie), boardContext)).status, 404);
+      assert.equal((await getCatalog(apiRequest(catalogPath, 'GET', undefined, reviewerCookie), boardContext)).status, 404);
+      assert.equal((await assignLabel(apiRequest(cardLabelsPath, 'POST', { labelId: allAssignments[0] }, reviewerCookie),
+        cardContext)).status, 404);
+
+      await client.query('UPDATE cards SET archived=true WHERE id=$1', [source.id]);
+      assert.equal((await getAssigned(apiRequest(cardLabelsPath, 'GET', undefined, reviewerCookie), cardContext)).status, 404);
+      assert.equal((await getAssigned(apiRequest(cardLabelsPath, 'GET'), cardContext)).status, 200);
+      const reviewerData = await loadBoardPageData(db, board.id, false, 1, { labelIds: [otherLabel.id] }, 1);
+      assert.deepEqual(reviewerData.labels, []);
+      assert.ok(reviewerData.columns.flatMap(column => column.cards).every(card => card.id !== source.id));
+    });
   } finally {
     if (previousUrl === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = previousUrl;

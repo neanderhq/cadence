@@ -1,20 +1,17 @@
 import { and, eq } from "drizzle-orm";
 import { handleApi, notFound, ownedCard, ownedLabel, pathId, readJson, requiredText } from "../../../../../server/api";
 import { getDb } from "../../../../../server/db";
+import { checkCardLabelCapacity, readCardLabels } from "../../../../../server/label-limits";
 import { withReadableCard } from "../../../../../server/reviewer-access";
-import { cardLabels, labels } from "../../../../../server/schema";
+import { cardLabels } from "../../../../../server/schema";
 
 type Context = { params: Promise<{ cardId: string }> };
 
 export function GET(request: Request, { params }: Context) {
   return handleApi(request, async (userId) => {
     const { cardId } = await params;
-    return withReadableCard(userId, cardId, async (db, { card, boardId }) => {
-      const assigned = await db.select({ id: labels.id, boardId: labels.boardId, name: labels.name, color: labels.color })
-        .from(cardLabels).innerJoin(labels, eq(cardLabels.labelId, labels.id))
-        .where(and(eq(cardLabels.cardId, card.id), eq(labels.boardId, boardId)));
-      return Response.json(assigned);
-    });
+    return withReadableCard(userId, cardId, async (db, { card, boardId }) =>
+      Response.json(await readCardLabels(db, card.id, boardId)));
   });
 }
 
@@ -27,7 +24,10 @@ export function POST(request: Request, { params }: Context) {
     const card = await ownedCard(userId, validatedCardId);
     const label = await ownedLabel(userId, labelId);
     if (card.boardId !== label.boardId) notFound();
-    await getDb().insert(cardLabels).values({ cardId: card.id, labelId: label.id }).onConflictDoNothing();
+    await getDb().transaction(async (transaction) => {
+      await checkCardLabelCapacity(transaction, card.id, label.id);
+      await transaction.insert(cardLabels).values({ cardId: card.id, labelId: label.id }).onConflictDoNothing();
+    });
     return Response.json({ cardId: card.id, labelId: label.id }, { status: 201 });
   });
 }

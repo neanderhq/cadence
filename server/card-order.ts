@@ -4,7 +4,8 @@ import { ApiError } from "./api";
 import { maintainCopyRequests, scrubLegacyCopyRequests } from "./brief-copy-retries";
 import { clearedCopyRequestId, copyRequestFingerprint, copyRequestState, usesLegacyCopyRetryFormat } from "./brief-copy-state.mjs";
 import { getDb } from "./db";
-import { boards, briefCopies, cardLabels, cards, checklistItems, comments, labels, lists } from "./schema";
+import { cardLabelLimit, readCardLabels } from "./label-limits";
+import { boards, briefCopies, cardLabels, cards, checklistItems, comments, lists } from "./schema";
 
 async function lockBoard(transaction: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0], boardId: string) {
   await transaction.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${boardId}, 1))`);
@@ -145,14 +146,15 @@ export async function copyBoardCard(userId: string, sourceId: string, destinatio
         throw new ApiError(400, "You can have up to 500 cards per list.");
       }
 
+      const sourceLabels = await readCardLabels(transaction, sourceId, source.boardId, cardLabelLimit + 1);
+      if (sourceLabels.length > cardLabelLimit) {
+        throw new ApiError(409, `Remove labels from the source card before copying. Cards can have up to ${cardLabelLimit} labels.`);
+      }
       const [created] = await transaction.insert(cards).values({
         listId: destinationId, title, description: source.description, position: order.active.length,
       }).returning();
-      const sourceLabels = await transaction.select({ labelId: labels.id }).from(cardLabels)
-        .innerJoin(labels, eq(cardLabels.labelId, labels.id))
-        .where(and(eq(cardLabels.cardId, sourceId), eq(labels.boardId, source.boardId)));
       if (sourceLabels.length) {
-        await transaction.insert(cardLabels).values(sourceLabels.map(({ labelId }) => ({ cardId: created.id, labelId })));
+        await transaction.insert(cardLabels).values(sourceLabels.map(({ id }) => ({ cardId: created.id, labelId: id })));
       }
       const sourceItems = await transaction.select({ text: checklistItems.text }).from(checklistItems)
         .where(eq(checklistItems.cardId, sourceId)).orderBy(asc(checklistItems.position), asc(checklistItems.id));
@@ -169,8 +171,9 @@ export async function copyBoardCard(userId: string, sourceId: string, destinatio
       copy = created;
     }
 
-    const copyLabels = await transaction.select({ id: labels.id, name: labels.name, color: labels.color }).from(cardLabels)
-      .innerJoin(labels, eq(cardLabels.labelId, labels.id)).where(eq(cardLabels.cardId, copy.id)).orderBy(asc(labels.name), asc(labels.id));
+    const assigned = readCardLabels(transaction, copy.id, source.boardId).as("copy_labels");
+    const copyLabels = await transaction.select({ id: assigned.id, name: assigned.name, color: assigned.color })
+      .from(assigned).orderBy(asc(assigned.name), asc(assigned.id));
     const copyItems = await transaction.select({ done: checklistItems.done }).from(checklistItems).where(eq(checklistItems.cardId, copy.id));
     const [copyComments] = await transaction.select({ count: sql<number>`count(*)::integer` }).from(comments).where(eq(comments.cardId, copy.id));
     return {
