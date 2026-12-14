@@ -76,6 +76,7 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
   const [assignedLabels, setAssignedLabels] = useState<BoardLabel[]>([]);
   const [boardLabels, setBoardLabels] = useState<BoardLabel[]>([]);
   const [copying, setCopying] = useState(false);
+  const openingCopy = useRef(false);
   const actionsRef = useRef<HTMLButtonElement>(null);
   const descriptionRef = useRef<HTMLButtonElement>(null);
   const tagRef = useRef<HTMLInputElement>(null);
@@ -490,8 +491,13 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
             <DropdownMenuTrigger asChild>
               <Button ref={actionsRef} variant="ghost" size="icon" aria-label="More actions" disabled={saving || closing}><MoreHorizontal /></Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" onCloseAutoFocus={event => { if (copying) event.preventDefault(); }}>
-              <DropdownMenuItem disabled={copying} onSelect={() => setCopying(true)}><Copy />Duplicate</DropdownMenuItem>
+            <DropdownMenuContent align="end" onCloseAutoFocus={event => {
+              if (!openingCopy.current) return;
+              event.preventDefault();
+              openingCopy.current = false;
+              setCopying(true);
+            }}>
+              <DropdownMenuItem disabled={copying} onSelect={() => { openingCopy.current = true; }}><Copy />Duplicate</DropdownMenuItem>
               <DropdownMenuItem disabled={!!pendingTextCount || dirty} onSelect={() => void saveCardField("archived", true)}><Archive />Archive</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>}
