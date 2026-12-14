@@ -222,12 +222,12 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await expect(page.locator(".task-card-open")).toHaveCount(2);
     const filteredCard=page.locator("#card-"+filteredMove.id);
     await filteredCard.getByRole("button",{name:"Move to",exact:true}).click();
-    await filteredCard.getByRole("combobox",{name:"List",exact:true}).click();
+    await page.getByRole('dialog',{name:'Move to',exact:true}).getByRole("combobox",{name:"List",exact:true}).click();
     await page.getByRole("option",{name:"Earlier work",exact:true}).click();
-    await filteredCard.getByRole("spinbutton",{name:"Position",exact:true}).fill("1");
+    await page.getByRole('dialog',{name:'Move to',exact:true}).getByRole("spinbutton",{name:"Position",exact:true}).fill("1");
     const [filteredResult]=await Promise.all([
       page.waitForResponse(response=>response.url().endsWith(`/api/cards/${filteredMove.id}/move`)),
-      filteredCard.getByRole("button",{name:"Move",exact:true}).click(),
+      page.getByRole('dialog',{name:'Move to',exact:true}).getByRole("button",{name:"Move",exact:true}).click(),
     ]);
     assert.equal(filteredResult.status(),200);
     const {rows:relativeOrder}=await db.query("SELECT title FROM cards WHERE list_id=$1 ORDER BY position",[earlier.id]);
@@ -243,16 +243,17 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     const beforeNoop = await savedOrder();
     const anchorCard = page.locator(".task-card").filter({ hasText: "Filtered move anchor" });
     await anchorCard.getByRole("button", { name: "Move to", exact: true }).click();
-    const submitUnchanged = anchorCard.getByRole("button", {name:"Move",exact:true});
+    const submitUnchanged = page.getByRole('dialog',{name:'Move to',exact:true}).getByRole("button", {name:"Move",exact:true});
     await submitUnchanged.click();
-    await expect(submitUnchanged).toBeEnabled();
+    await expect(submitUnchanged).toBeHidden();
+    await anchorCard.getByRole('button',{name:'Move to',exact:true}).click();
     assert.deepEqual(await savedOrder(), beforeNoop);
-    const anchorPosition=anchorCard.getByRole('spinbutton',{name:'Position',exact:true});
+    const anchorPosition=page.getByRole('dialog',{name:'Move to',exact:true}).getByRole('spinbutton',{name:'Position',exact:true});
     assert.ok(beforeNoop.findIndex(({title})=>title==='Filtered move anchor')>0);
     await expect(anchorPosition).toHaveValue(String(beforeNoop.findIndex(({title})=>title==='Filtered move anchor')+1));
     await anchorPosition.fill('1');
     const anchorMoved=page.waitForResponse(response=>response.url().endsWith('/move')&&response.request().method()==='POST');
-    await anchorCard.getByRole('button',{name:'Move',exact:true}).click();
+    await page.getByRole('dialog',{name:'Move to',exact:true}).getByRole('button',{name:'Move',exact:true}).click();
     assert.equal((await anchorMoved).status(),200);
     assert.equal((await savedOrder())[0].title,'Filtered move anchor');
     await db.query("DELETE FROM cards WHERE list_id=$1 AND title='Hidden in between'", [earlier.id]);
@@ -454,8 +455,8 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
       await expect(page.locator('.task-card-open')).toHaveCount(1);
       const inline=page.locator('.task-card').filter({hasText:'Calendar label card'});
       await inline.getByRole('button',{name:'Move to',exact:true}).click();
-      await expect(inline.getByRole('combobox',{name:'Position'})).toHaveText('2');
-      await inline.getByRole('button',{name:'Move',exact:true}).click();
+      await expect(page.getByRole('dialog',{name:'Move to',exact:true}).getByRole('combobox',{name:'Position'})).toHaveText('2');
+      await page.getByRole('dialog',{name:'Move to',exact:true}).getByRole('button',{name:'Move',exact:true}).click();
       const {rows:order}=await db.query('SELECT id FROM cards WHERE list_id=$1 ORDER BY position,id',[list.id]);
       assert.deepEqual(order.map(({id})=>id),[hidden.id,visible.id]);
       await post(`/api/lists/${list.id}/cards`,{title:'Unrelated card'});
@@ -703,10 +704,10 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
       const paddingCard=page.locator('.task-card').filter({has:page.getByRole('button',{name:/^Paged position card /})}).first();
       const paddingId=(await paddingCard.getAttribute('id')).slice('card-'.length);
       await paddingCard.getByRole('button',{name:'Move to',exact:true}).click();
-      await paddingCard.getByRole('spinbutton',{name:'Position',exact:true}).fill('1');
+      await page.getByRole('dialog',{name:'Move to',exact:true}).getByRole('spinbutton',{name:'Position',exact:true}).fill('1');
       const [firstPosition]=await Promise.all([
         page.waitForResponse(response=>response.url().endsWith(`/api/cards/${paddingId}/move`)),
-        paddingCard.getByRole('button',{name:'Move',exact:true}).click(),
+        page.getByRole('dialog',{name:'Move to',exact:true}).getByRole('button',{name:'Move',exact:true}).click(),
       ]);
       assert.equal(firstPosition.status(),200);
       assert.equal((await db.query('SELECT id FROM cards WHERE list_id=$1 ORDER BY position,id LIMIT 1',[list.id])).rows[0].id,paddingId);
@@ -938,16 +939,15 @@ export async function verifyCardExperience(browser, context, origin, board, firs
       const stack = column.locator(".card-stack");
       const lastCard = column.locator(".task-card").last();
       await lastCard.getByRole("button", { name: "Move to", exact: true }).click();
-      const move = lastCard.getByRole("button", { name: "Move", exact: true });
+      const move = boardPage.getByRole('dialog', { name: 'Move to', exact: true });
+      await expect(move.getByRole('button', { name: 'Move', exact: true })).toBeInViewport();
+      await boardPage.keyboard.press('Escape');
+      await expect(move).toBeHidden();
       await column.getByRole('button', { name: 'Add card', exact: true }).click();
-      await move.scrollIntoViewIfNeeded();
       const stackBounds = await stack.boundingBox();
-      const moveBounds = await move.boundingBox();
       const formBounds = await column.locator(".add-card-form").boundingBox();
-      assert.ok(moveBounds.y >= stackBounds.y - 1 && moveBounds.y + moveBounds.height <= stackBounds.y + stackBounds.height + 1, "Explicit Move control is clipped by the card stack");
       assert.ok(formBounds.y >= stackBounds.y + stackBounds.height - 1, "Add-card form overlaps the card stack");
       assert.ok(await boardPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Short-screen page overflows horizontally");
-      await lastCard.getByRole("button", { name: "Move to", exact: true }).click();
       await column.getByRole('button', { name: 'Cancel', exact: true }).click();
     }
   } finally {
