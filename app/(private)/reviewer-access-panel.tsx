@@ -86,7 +86,7 @@ export function ReviewerAccessPanel({ boardId, initialReviewer }: { boardId: str
             <Input ref={inputRef} id="reviewer-account-id" value={draft} maxLength={128} disabled={busy} aria-invalid={Boolean(error) || undefined} aria-describedby={error ? "reviewer-id-error" : "reviewer-id-help"} onChange={(event) => { setDraft(event.target.value); setError(""); }} />
             <Button variant="default" className="button-small" type="submit" disabled={busy}>{busy ? "Granting…" : "Grant access"}</Button>
           </div>
-          <span id="reviewer-id-help">Ask your reviewer for the ID shown in their Cadence workspace.</span>
+          <span id="reviewer-id-help">Ask your reviewer to open Boards, expand Your reviewer ID below their boards and choose Copy reviewer ID. Paste it here, then send them the board link.</span>
         </>}
         {reviewer && <div className="grid gap-2">
           <Button type="button" variant="outline" className="justify-self-start" onClick={() => void copyInvite()}>Copy reviewer link</Button>

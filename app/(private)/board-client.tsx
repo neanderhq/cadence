@@ -51,6 +51,8 @@ export type BoardView = { id: string; name: string; columns: BoardColumnView[] }
 
 type BoardMode = "board" | "calendar" | "archive";
 type Props = {
+  viewerId: string;
+  workspaceName?: string;
   initialBoard: BoardView;
   initialArchivedCards: ArchivedCardView[];
   initialArchivedCount?: number;
@@ -193,7 +195,7 @@ const boardKeyboardCoordinates: KeyboardCoordinateGetter = (event, args) => {
 };
 
 export function BoardClient({
-  initialBoard, initialArchivedCards, initialArchivedCount = 0, initialLabels = [], labelPagination: initialLabelPagination,
+  viewerId, workspaceName, initialBoard, initialArchivedCards, initialArchivedCount = 0, initialLabels = [], labelPagination: initialLabelPagination,
   userName, userEmail, initialReviewer, initialView = "board", pagination: initialPagination,
 }: Props) {
   const board = initialBoard;
@@ -757,7 +759,7 @@ export function BoardClient({
 
       <section className="board-heading">
         <div className="min-w-0">
-          <p className="eyebrow">Marketing workspace</p>
+          <p className="eyebrow break-words">{workspaceName || "Your workspace"}</p>
           {editingTitle && !archiveView ? <>
             <Input ref={titleInput} autoFocus aria-label="Board name" defaultValue={boardName} maxLength={120}
               className="mb-2 font-semibold" readOnly={saving} aria-invalid={Boolean(titleError)}
@@ -775,8 +777,17 @@ export function BoardClient({
             onKeyDown={event => { if (!archiveView && !busy && event.key === "Enter") setEditingTitle(true); }}>
             {archiveView ? "Archive" : boardName}
           </h1>}
-          <p className="board-summary">{archiveView ? `${archivedCards.length} archived ${archivedCards.length === 1 ? "card" : "cards"}` :
-            `${columns.length} ${columns.length === 1 ? "list" : "lists"} · ${matchingCardCount} matching ${matchingCardCount === 1 ? "card" : "cards"}`}</p>
+          {view === "calendar" ? <button type="button" className="text-sm font-medium hover:underline" onClick={() => {
+            if (savedSearch) savedSearch.current = null;
+            if (pageBacked) {
+              router.push(`/boards/${board.id}?due=no-date`);
+            } else {
+              clearFilters();
+              setDueFilter("no-date");
+              setView("board");
+            }
+          }}>View unscheduled cards</button> : <p className="board-summary">{archiveView ? `${archivedCards.length} archived ${archivedCards.length === 1 ? "card" : "cards"}` :
+            `${columns.length} ${columns.length === 1 ? "list" : "lists"} · ${matchingCardCount} matching ${matchingCardCount === 1 ? "card" : "cards"}`}</p>}
         </div>
         <div className="board-heading-actions">
           {view === "board" && <>
@@ -818,7 +829,7 @@ export function BoardClient({
           <div className="archive-card-content"><h2>{card.title}</h2><p>{card.listName} <span>·</span> Archived {card.archivedAt ? new Intl.DateTimeFormat("en-US", { timeZone: "UTC" }).format(new Date(card.archivedAt)) : "date unavailable"}</p>{card.description && <p className="archive-description">{card.description}</p>}</div>
           <div className="archive-card-actions"><Button variant="default" className="button-small" type="button" disabled={busy} onClick={() => void restoreCard(card)}>{busy ? "Saving…" : "Restore"}</Button><Button variant="ghost" className="button-quiet danger-text text-destructive hover:text-destructive" type="button" disabled={busy} onClick={(event) => { deleteFocusRef.current = event.currentTarget; setError(""); setDeleteTarget({ kind: "card", value: card }); }}>Delete permanently</Button></div>
         </article>)}
-      </section> : view === "calendar" ? <TabsContent value="calendar" className="contents"><BoardCalendar columns={columns} headingRef={calendarHeadingRef} selectedMonth={pagination?.month}
+      </section> : view === "calendar" ? <TabsContent value="calendar" className="contents"><BoardCalendar monthTotal={pagination?.month ? pagination.total : undefined} columns={columns} headingRef={calendarHeadingRef} selectedMonth={pagination?.month}
         onMonthChange={pageBacked ? (month) => navigateBoard("calendar", { month }) : undefined} onOpen={(id, trigger) => {
         calendarTriggerRef.current = trigger;
         setActiveCardId(id);
@@ -887,7 +898,7 @@ export function BoardClient({
         onPageChange={searchedPage ? page => navigateBoard("board", { page }) : undefined} />}
       <footer className="board-footer"><span>{view === "board" && (draggingCardId ? "Drop the card into another list or position." : "Drag a card to reorder it, or use Move to.")}</span><Button asChild variant="link"><Link href="/"><ArrowLeft aria-hidden="true" />All boards</Link></Button></footer>
 
-      {activeCardId && <CardDetail key={activeCardId} boardId={board.id} cardId={activeCardId} columns={columns} absoluteOrdering={absoluteMoveControls} onClose={() => setActiveCardId(null)} onRestoreFocus={() => restoreCardFocus(activeCardId)} onCardChange={updateCardFront} onMove={moveCard} onBriefCopied={openCopiedBrief} />}
+      {activeCardId && <CardDetail viewerId={viewerId} key={activeCardId} boardId={board.id} cardId={activeCardId} columns={columns} absoluteOrdering={absoluteMoveControls} onClose={() => setActiveCardId(null)} onRestoreFocus={() => restoreCardFocus(activeCardId)} onCardChange={updateCardFront} onMove={moveCard} onBriefCopied={openCopiedBrief} />}
       <ConfirmDelete onRestoreFocus={() => { (deleteFocusRef.current?.isConnected ? deleteFocusRef.current : boardHeadingRef.current)?.focus(); }} open={Boolean(deleteTarget)} title={deleteTarget ? `Delete “${deleteTarget.kind === "list" ? deleteTarget.value.name : deleteTarget.value.title}”?` : "Delete?"} description={deleteTarget?.kind === "list" ? "This permanently deletes the list and all its active cards, including cards on other pages. This cannot be undone." : "This permanently deletes this card and all of its details. This cannot be undone."} busy={busy} error={error} onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget?.kind === "list") void deleteList(deleteTarget.value); else if (deleteTarget) void permanentlyDeleteCard(deleteTarget.value); }} />
     </main></Tabs>
   );

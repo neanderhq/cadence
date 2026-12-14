@@ -14,7 +14,7 @@ import type { BoardView } from "./board-client";
 import { CardDetail } from "./card-detail";
 import { BoardPagination, type BoardPaginationState } from "./board-pagination";
 
-export function ReviewerBoard({ board, pagination, userName, userEmail }: { userName?: string; userEmail?: string; board: BoardView; pagination?: BoardPaginationState }) {
+export function ReviewerBoard({ viewerId, board, pagination, userName, userEmail }: { viewerId: string; userName?: string; userEmail?: string; board: BoardView; pagination?: BoardPaginationState }) {
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -45,6 +45,6 @@ export function ReviewerBoard({ board, pagination, userName, userEmail }: { user
     </section>
     {pagination && <BoardPagination {...pagination} />}
     <footer className="board-footer"><Button asChild variant="link"><Link href="/"><ArrowLeft aria-hidden="true" />Back to workspace</Link></Button></footer>
-    {activeCardId && <CardDetail key={activeCardId} cardId={activeCardId} boardId={board.id} columns={board.columns} reviewOnly onClose={closeCard} onRestoreFocus={() => triggerRef.current?.focus()} />}
+    {activeCardId && <CardDetail viewerId={viewerId} key={activeCardId} cardId={activeCardId} boardId={board.id} columns={board.columns} reviewOnly onClose={closeCard} onRestoreFocus={() => triggerRef.current?.focus()} />}
   </main>;
 }

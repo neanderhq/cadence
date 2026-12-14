@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import type { CardPageFilter } from "../../server/board-card-page";
 
-export type BoardPaginationState = { page: number; pageCount: number } & CardPageFilter;
+export type BoardPaginationState = { page: number; pageCount: number; total?: number } & CardPageFilter;
 
 export function BoardPagination({ page, pageCount, month, labelIds, due, view = "board", onPageChange }:
   BoardPaginationState & { view?: string; onPageChange?: (page: number) => void }) {

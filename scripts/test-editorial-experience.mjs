@@ -203,7 +203,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await request(signedOut, 'GET', sourceApi, 401);
     const guest = await newPage(signedOut);
     await guest.goto(boardUrl);
-    await expect(guest).toHaveURL(origin + '/login');
+    await expect(guest).toHaveURL(origin + '/login?returnTo=' + encodeURIComponent(new URL(boardUrl).pathname));
     console.log('editorial-calendar: passed, including 375px agenda and keyboard focus.');
 
     stage = 'reuse-content-brief';

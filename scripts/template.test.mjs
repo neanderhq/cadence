@@ -60,8 +60,8 @@ test('board and card reads share an authorized snapshot and reviewer comment wri
   t.mock.method(Module.prototype, 'require', function (specifier) {
     const filename = this.filename?.split('?')[0];
     if (filename?.endsWith('/server/api.ts') && specifier === './auth') return auth;
-    if (filename?.endsWith('/boards/[boardId]/page.tsx')) {
-      if (specifier === '../../../../server/auth') return auth;
+    if (filename?.endsWith('/(private)/require-session.ts')) {
+      if (specifier === '../../server/auth') return auth;
       if (specifier === 'next/headers') return { headers: async () => new Headers() };
     }
     return originalRequire.apply(this, arguments);
@@ -107,6 +107,11 @@ test('board and card reads share an authorized snapshot and reviewer comment wri
     const card = [cardId, listId, 'Fictional brief', '', 0, null, state.archived, null];
     const boardRead = tables[0] === 'boards';
 
+    if (boardRead && table === 'workspaces') {
+      assert.equal(userId, ownerId);
+      assertWhere(text, params, '"workspaces"."owner_id" = ?', [ownerId]);
+      return [['Juniper Studio']];
+    }
     if (tables.length === 1) {
       assert.ok(table === 'cards' || table === 'boards', 'authorize before reading protected data');
       const join = text.match(/left join "board_reviewers" on \("board_reviewers"\."board_id" = "boards"\."id" and "board_reviewers"\."reviewer_id" = \$(\d+)\)/);
@@ -313,14 +318,15 @@ test('board and card reads share an authorized snapshot and reviewer comment wri
   userId = ownerId;
   startRead({ granted: false });
   const { props: ownerSnapshot } = await readBoard();
+  assert.equal(ownerSnapshot.workspaceName, 'Juniper Studio');
   assert.deepEqual(ownerSnapshot.initialReviewer, { id: reviewerId, name: 'Reviewer' });
   assert.equal(ownerSnapshot.initialBoard.columns[0].cards[0].commentCount, 1);
-  assertTransaction('boards', 'lists', 'labels', 'cards', 'cards', 'card_labels', 'checklist_items', 'comments', 'cards', 'board_reviewers');
+  assertTransaction('boards', 'lists', 'labels', 'cards', 'cards', 'card_labels', 'checklist_items', 'comments', 'cards', 'workspaces', 'board_reviewers');
 
   const { props: ownerAfterRevocation } = await readBoard();
   assert.equal(ownerAfterRevocation.initialReviewer, null);
   assert.equal(ownerAfterRevocation.initialBoard.columns[0].cards[0].commentCount, 2);
-  assertTransaction('boards', 'lists', 'labels', 'cards', 'cards', 'card_labels', 'checklist_items', 'comments', 'cards', 'board_reviewers');
+  assertTransaction('boards', 'lists', 'labels', 'cards', 'cards', 'card_labels', 'checklist_items', 'comments', 'cards', 'workspaces', 'board_reviewers');
 
   userId = reviewerId;
   const writeComment = () => postComment(new Request(`https://snapshot.invalid/api/cards/${cardId}/comments`, {
@@ -350,5 +356,15 @@ test('board and card reads share an authorized snapshot and reviewer comment wri
     const denied = await writeComment();
     assert.equal(denied.status, 404);
     assert.deepEqual(commentWrite, ['begin', 'cards', ...locks, 'rollback']);
+  }
+});
+
+test('login restores only board paths and supported view state', () => {
+  const { boardReturn } = requireTsx('../lib/board-return.ts', import.meta.url);
+  const path = '/boards/f5d92126-4de0-480e-9f4d-d41d8584452d';
+  assert.equal(boardReturn(path + '?view=calendar&month=2026-12&other=discard'), path + '?view=calendar&month=2026-12');
+  assert.equal(boardReturn(path + '?due=no-date&page=2'), path + '?page=2&due=no-date');
+  for (const value of [null, '//example.invalid', 'https://example.invalid', '/login', path + '/extra']) {
+    assert.equal(boardReturn(value), '/');
   }
 });

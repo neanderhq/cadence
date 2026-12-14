@@ -52,7 +52,34 @@ export function CardCommentList({ comments, reviewOnly, saving, onDelete }: {
 
 export type BriefCopyResult = { card: BoardCardView; listId: string; position: number };
 
+// Keep unsubmitted text in this tab only. A card can be opened by different accounts.
+const temporaryDrafts = new Map<string, string>();
+
+function useCardDraft(key: string) {
+  const [text, setText] = useState("");
+  useLayoutEffect(() => {
+    if (temporaryDrafts.has(key)) {
+      setText(temporaryDrafts.get(key) ?? "");
+      return;
+    }
+    try { setText(sessionStorage.getItem(key) ?? ""); }
+    catch { setText(""); }
+  }, [key]);
+  function update(value: string) {
+    setText(value);
+    try {
+      if (value) sessionStorage.setItem(key, value);
+      else sessionStorage.removeItem(key);
+      temporaryDrafts.delete(key);
+    } catch {
+      temporaryDrafts.set(key, value);
+    }
+  }
+  return [text, update] as const;
+}
+
 type Props = {
+  viewerId: string;
   boardId: string;
   cardId: string;
   columns: BoardColumnView[];
@@ -65,7 +92,7 @@ type Props = {
   onMove?: (cardId: string, listId: string, position: number) => Promise<void>;
 };
 
-export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, onCardChange, onMove, onBriefCopied, reviewOnly = false, absoluteOrdering = false }: Props) {
+export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRestoreFocus, onCardChange, onMove, onBriefCopied, reviewOnly = false, absoluteOrdering = false }: Props) {
   const [card, setCard] = useState<DetailCard | null>(null);
   const [titleDraft, setTitleDraft] = useState("");
   const [descriptionDraft, setDescriptionDraft] = useState("");
@@ -82,8 +109,9 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
   const tagRef = useRef<HTMLInputElement>(null);
   const [newLabelName, setNewLabelName] = useState("");
   const [newLabelColor, setNewLabelColor] = useState("#52765c");
-  const [newItem, setNewItem] = useState("");
-  const [newComment, setNewComment] = useState("");
+  const draftKey = `cadence-draft:${viewerId}:${cardId}`;
+  const [newItem, setNewItem] = useCardDraft(draftKey + ":item");
+  const [newComment, setNewComment] = useCardDraft(draftKey + ":comment");
   const [selectedList, setSelectedList] = useState("");
   const [selectedPosition, setSelectedPosition] = useState<number | null>(null);
   const [movement, setMovement] = useState<DetailCard["movement"]>();
@@ -485,7 +513,7 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
 
             </>}
             {loading && <Skeleton className="h-6 w-64 max-w-full" />}
-            {!loading && card && <SaveStatus loading={false} saving={saving || pendingTextCount > 0} dirty={dirty} failed={Boolean(error || textErrors.title || textErrors.description)} reviewOnly={reviewOnly} />}
+            {!loading && card && <SaveStatus draft={Boolean(newComment || newItem)} loading={false} saving={saving || pendingTextCount > 0} dirty={dirty} failed={Boolean(error || textErrors.title || textErrors.description)} reviewOnly={reviewOnly} />}
           </div>
           {card && !reviewOnly && !card.archived && <DropdownMenu>
             <DropdownMenuTrigger asChild>

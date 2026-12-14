@@ -1,14 +1,13 @@
 import { and, eq, or } from "drizzle-orm";
-import { headers } from "next/headers";
-import { notFound, redirect } from "next/navigation";
+import { requireSession } from "../../require-session";
+import { notFound } from "next/navigation";
 import { BoardClient } from "../../board-client";
 import { labelQueryLengthLimit } from "../../../../lib/board-filters";
 import { ReviewerBoard } from "../../reviewer-board";
 import { boardReviewer } from "../../../../server/reviewer-access";
 import { labelsPerPage, loadBoardPageData, type CardPageFilter } from "../../../../server/board-card-page";
-import { getAuth } from "../../../../server/auth";
 import { withReadSnapshot, type ReadDatabase } from "../../../../server/db";
-import { boardReviewers, boards } from "../../../../server/schema";
+import { boardReviewers, boards, workspaces } from "../../../../server/schema";
 
 type Context = {
   params: Promise<{ boardId: string }>;
@@ -18,9 +17,12 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 
 export default async function BoardPage({ params, searchParams }: Context) {
   const { boardId } = await params;
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(await searchParams)) {
+    if (typeof value === "string") query.set(key, value);
+  }
+  const session = await requireSession(`/boards/${boardId}?${query}`);
   if (!uuid.test(boardId)) notFound();
-  const session = await getAuth().api.getSession({ headers: await headers() });
-  if (!session) redirect("/login");
 
   const { page: rawPage, view, month, labels: labelQuery, due: dueQuery, labelPage: rawLabelPage } = await searchParams;
   const parsedPage = typeof rawPage === "string" && /^\d+$/.test(rawPage) ? Number(rawPage) : 1;
@@ -49,10 +51,11 @@ async function readBoard(db: ReadDatabase, boardId: string, userId: string, user
   const isOwner = board.ownerId === userId;
   const data = await loadBoardPageData(db, board.id, isOwner, requestedPage, criteria, labelPage, initialView === "archive");
   const boardView = { id: board.id, name: board.name, columns: data.columns };
-  if (!isOwner) return <ReviewerBoard userName={userName} userEmail={userEmail} key={data.pagination.page} board={boardView} pagination={data.pagination} />;
+  if (!isOwner) return <ReviewerBoard viewerId={userId} userName={userName} userEmail={userEmail} key={data.pagination.page} board={boardView} pagination={data.pagination} />;
 
   const { month, labelIds, due } = data.pagination;
-  return <BoardClient userName={userName} userEmail={userEmail} key={JSON.stringify([board.id, initialView, requestedPage, month, labelIds, due])} initialBoard={boardView} initialArchivedCards={data.archivedCards}
+  const [workspace] = await db.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.ownerId, userId));
+  return <BoardClient viewerId={userId} workspaceName={workspace?.name} userName={userName} userEmail={userEmail} key={JSON.stringify([board.id, initialView, requestedPage, month, labelIds, due])} initialBoard={boardView} initialArchivedCards={data.archivedCards}
     initialArchivedCount={data.archivedCount} initialLabels={data.labels} labelPagination={data.labelPagination}
     initialReviewer={await boardReviewer(board.id, db)} initialView={initialView} pagination={data.pagination} />;
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { boardReturn } from "../../lib/board-return";
+
 export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
@@ -14,7 +16,8 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   }
 
   if (response.status === 401) {
-    window.location.assign("/login?expired=1");
+    const target = boardReturn(window.location.pathname + window.location.search);
+    window.location.assign("/login?expired=1" + (target === "/" ? "" : "&returnTo=" + encodeURIComponent(target)));
     throw new Error("Your session expired. Please sign in again.");
   }
 
