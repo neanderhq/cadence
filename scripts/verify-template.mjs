@@ -239,6 +239,8 @@ try {
   await expect(dialog.getByLabel('Title', { exact: true })).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: /, edit title$/ })).toHaveText(card.title);
   await dialog.getByRole('button', { name: /, edit title$/ }).click();
+  await expect(dialog.getByLabel('Title', { exact: true })).toHaveCount(0);
+  await dialog.getByRole('button', { name: /, edit title$/ }).dblclick();
   const updatedTitle = `${card.title} — edited`;
   await dialog.getByLabel('Title', { exact: true }).fill(updatedTitle);
   const saved = page.waitForResponse(response => response.url().endsWith(`/api/cards/${card.id}`) && response.request().method() === 'PATCH');
