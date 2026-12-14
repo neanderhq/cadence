@@ -142,8 +142,8 @@ html { min-height: 100%; }
 .board-page { display: flex; width: 100%; min-width: 0; min-height: 100dvh; flex-direction: column; padding: 0 24px; background: var(--background); }
 .board-topbar { flex: 0 0 auto; margin-inline: -24px; padding-inline: 24px; border-color: var(--border); background: var(--background); }
 .board-topbar [data-slot="button"] { box-shadow: none; }
-.board-heading-actions [data-slot="tabs-list"] { height: 36px; padding: 0; }
-.board-heading-actions [data-slot="tabs-trigger"] { height: 36px; border-color: transparent; box-shadow: none; }
+.board-heading-actions [data-slot="tabs-list"] { height: 36px; padding: 2px; gap: 2px; }
+.board-heading-actions [data-slot="tabs-trigger"] { height: 32px; border-color: transparent; }
 .board-breadcrumbs { display: flex; align-items: center; gap: .85rem; }
 .breadcrumb-divider { color: var(--muted-foreground); }
 .breadcrumb-current { color: var(--muted-foreground); font-size: 0.875rem; font-weight: 500; }
@@ -499,3 +499,16 @@ main.auth-page { display: grid; gap: 28px; width: min(100% - 2rem, 440px); margi
 
 body:has(main.auth-page) { background: #f5f5f5; }
 .auth-card { background: #fff; }
+
+.board-heading:has([aria-label="Board view"]) { display: grid; grid-template-columns: minmax(0, 1fr) 610px; }
+.board-heading-actions [data-slot="tabs-list"] { margin-left: auto; }
+.board-heading-actions [data-slot="tabs-trigger"][data-state="active"] { background: var(--background); color: var(--foreground); box-shadow: 0 1px 3px rgb(0 0 0 / 16%), 0 0 0 1px rgb(0 0 0 / 4%); }
+@media (max-width: 1100px) {
+  .board-heading:has([aria-label="Board view"]) { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+}
+@media (max-width: 660px) {
+  .board-heading-actions:has([data-slot="tabs-list"]) { display: grid; grid-template-columns: 1fr auto; }
+  .board-heading-actions [data-slot="tabs-list"] { grid-area: 1 / 2; }
+  .board-heading-actions .board-summary { grid-area: 1 / 1; white-space: normal; line-height: 18px; }
+  .board-heading-actions > button { justify-self: start; }
+}

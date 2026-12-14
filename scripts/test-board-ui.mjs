@@ -150,13 +150,15 @@ try {
   await reset();
   assert.equal((await page.locator('.board-topbar').boundingBox()).x, 0);
   assert.equal((await page.locator('.board-topbar').boundingBox()).width, 1440);
-  const controls = page.locator('.topbar [data-slot="button"], .board-heading-actions [data-slot="button"], [data-slot="tabs-trigger"], .board-filters input, .board-filters [data-slot="select-trigger"], #labels-filter-trigger');
+  const controls = page.locator('.topbar [data-slot="button"], .board-heading-actions [data-slot="button"], [data-slot="tabs-list"], .board-filters input, .board-filters [data-slot="select-trigger"], #labels-filter-trigger');
   for (const control of await controls.all()) assert.equal(Math.round((await control.boundingBox()).height), 36, await control.evaluate((element) => element.outerHTML.slice(0, 350)));
   for (const control of await page.locator('.topbar [data-slot="button"], .board-filters input, .board-filters [data-slot="select-trigger"], #labels-filter-trigger').all()) assert.ok(['oklch(1 0 0)', 'rgba(0, 0, 0, 0)'].includes(await control.evaluate((element) => getComputedStyle(element).backgroundColor)));
   await button(page, 'Account menu').click();
   await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeVisible();
   await page.keyboard.press('Escape');
-  assert.equal(await page.getByRole('tab', { name: 'Board', exact: true }).evaluate((element) => getComputedStyle(element).getPropertyValue('--tw-shadow')), '0 0 #0000');
+  const switcher = page.getByRole('tablist', { name: 'Board view' });
+  await expect(switcher).toHaveCSS('padding', '2px');
+  await expect(page.getByRole('tab', { name: 'Board', exact: true })).not.toHaveCSS('box-shadow', 'none');
   assert.equal(await page.getByRole('tab', { name: 'Board', exact: true }).evaluate((element) => getComputedStyle(element).borderTopWidth), '0px');
   assert.equal(await column('Ideas').evaluate((element) => getComputedStyle(element).borderTopWidth), '0px');
   await button(page, 'Actions for Ideas').click();

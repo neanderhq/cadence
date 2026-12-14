@@ -711,12 +711,12 @@ export function BoardClient({
         <div><p className="eyebrow">Marketing workspace</p><h1 ref={boardHeadingRef} tabIndex={-1}>{archiveView ? "Archive" : board.name}</h1><p>{archiveView ? "Archived cards stay here until they are restored or permanently deleted." : "Plan the work, make room for good ideas, and keep every story moving."}</p></div>
         <div className="board-heading-actions">
           {view !== "calendar" && <span className="board-summary">{archiveView ? `${archivedCards.length} archived ${archivedCards.length === 1 ? "card" : "cards"}` : `${columns.length} ${columns.length === 1 ? "list" : "lists"} · ${matchingCardCount} matching ${matchingCardCount === 1 ? "card" : "cards"}`}</span>}
-          {!archiveView && <TabsList aria-label="Board view" className="p-0">
-            <TabsTrigger value="board" className="h-9 border-0 group-data-[variant=default]/tabs-list:data-[state=active]:shadow-none"><LayoutList aria-hidden="true" />Board</TabsTrigger>
-            <TabsTrigger value="calendar" className="h-9 border-0 group-data-[variant=default]/tabs-list:data-[state=active]:shadow-none"><CalendarDays aria-hidden="true" />Calendar</TabsTrigger>
-          </TabsList>}
           {view === "board" && <Button variant="default" className="button-primary" type="button" disabled={busy} onClick={() => setShowAddList((visible) => !visible)}><Plus aria-hidden="true" />Add a list</Button>}
           {view !== "calendar" && <Button variant="outline" className="button-small" type="button" onClick={() => selectView(archiveView ? "board" : "archive")}>{archiveView ? <><ArrowLeft aria-hidden="true" />Back to board</> : paged ? "Archive" : `Archive (${(searchedPage?.archivedCount ?? initialArchivedCount) + archivedCards.length})`}</Button>}
+          {!archiveView && <TabsList aria-label="Board view" className="shrink-0 p-[2px]">
+            <TabsTrigger value="board" className="h-full border-0"><LayoutList aria-hidden="true" />Board</TabsTrigger>
+            <TabsTrigger value="calendar" className="h-full border-0"><CalendarDays aria-hidden="true" />Calendar</TabsTrigger>
+          </TabsList>}
         </div>
       </section>
 
