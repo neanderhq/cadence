@@ -166,7 +166,15 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
     assert.deepEqual(guest.viewportSize(), phone);
     assert.ok(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await screen(guest, 'first-reviewer-phone');
+    const cardUrl = guest.url();
+    assert.ok(new URL(cardUrl).searchParams.get('card'));
     await guest.reload();
+    await expect(guest).toHaveURL(cardUrl);
+    await expect(drawer(guest).getByRole('heading', { name: title, exact: true })).toBeVisible();
+    await expect(drawer(guest).getByText(comment, { exact: true })).toBeVisible();
+    await guest.goBack();
+    await expect(guest).toHaveURL(boardUrl);
+    await expect(drawer(guest)).toHaveCount(0);
     await guest.getByRole('button', { name: new RegExp(title) }).tap();
     await expect(drawer(guest).getByText(comment, { exact: true })).toBeVisible();
     await screen(guest, 'first-reopened');
