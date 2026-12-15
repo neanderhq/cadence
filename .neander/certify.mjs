@@ -51,7 +51,8 @@ async function mailbox(path) {
   return response.json();
 }
 
-// The inbox is shared, so accept only a verification action for this tenant's new account.
+// Other certification runs share this inbox. Identity Platform action links name their tenant
+// and API key, so accept only this tenant's verification code.
 async function verificationCode(seen) {
   const deadline = Date.now() + 150_000;
   while (Date.now() < deadline) {
@@ -59,13 +60,13 @@ async function verificationCode(seen) {
       if (seen.has(listed.id)) continue;
       seen.add(listed.id);
       const message = await mailbox(`/messages/${encodeURIComponent(listed.id)}`);
-      if (!message.to.some(item => item.address.toLowerCase() === email.toLowerCase())) continue;
-      for (const raw of message.text?.match(/https:\/\/[^\s<>"]+/g) || []) {
+      // The default Identity Platform email may have no plain-text part.
+      const content = [message.text ?? '', ...(message.html ?? [])].join('\n');
+      for (const raw of content.match(/https:\/\/[^\s<>"']+/g) || []) {
         const outer = URL.parse(raw.replaceAll('&amp;', '&'));
         const action = outer && (URL.parse(outer.searchParams.get('link') ?? '') ?? outer);
         if (action?.searchParams.get('mode') !== 'verifyEmail' || !action.searchParams.get('oobCode')) continue;
-        const tenant = action.searchParams.get('tenantId');
-        if (tenant && tenant !== config.tenantId) continue;
+        if (action.searchParams.get('tenantId') !== config.tenantId || action.searchParams.get('apiKey') !== config.apiKey) continue;
         return action.searchParams.get('oobCode');
       }
     }
