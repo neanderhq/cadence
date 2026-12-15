@@ -1,8 +1,12 @@
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { handleApi, notFound, ownedCard, ownedLabel, pathId, readJson, requiredText } from "../../../../../server/api";
 import { getDb } from "../../../../../server/db";
 import { withReadableCard } from "../../../../../server/reviewer-access";
 import { cardLabels, labels } from "../../../../../server/schema";
+
+import { labelsPerPage } from "../../../../../lib/board-filters";
+import { labelPage } from "../../../../../lib/label-pages";
+import { labelPageNumber } from "../../../../../server/label-page";
 
 type Context = { params: Promise<{ cardId: string }> };
 
@@ -10,10 +14,14 @@ export function GET(request: Request, { params }: Context) {
   return handleApi(request, async (userId) => {
     const { cardId } = await params;
     return withReadableCard(userId, cardId, async (db, { card, boardId }) => {
+      const search = new URL(request.url).searchParams;
+      const page = labelPageNumber(search);
       const assigned = await db.select({ id: labels.id, boardId: labels.boardId, name: labels.name, color: labels.color })
         .from(cardLabels).innerJoin(labels, eq(cardLabels.labelId, labels.id))
-        .where(and(eq(cardLabels.cardId, card.id), eq(labels.boardId, boardId)));
-      return Response.json(assigned);
+        .where(and(eq(cardLabels.cardId, card.id), eq(labels.boardId, boardId)))
+        .orderBy(asc(cardLabels.labelId)).limit(labelsPerPage + 1).offset((page - 1) * labelsPerPage);
+      const result = labelPage(assigned);
+      return Response.json(search.has("page") ? result : result.labels);
     });
   });
 }

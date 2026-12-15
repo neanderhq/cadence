@@ -17,6 +17,11 @@ test('board card pages contain bounded card and count rows', async () => {
   let displayedIds;
   const db = drizzle({ client: {
     async query({ text }, params) {
+      if (text.includes('join lateral')) {
+        assert.match(text, /from "card_labels".+where \("card_labels"\."card_id" = "cards"\."id" and "labels"\."board_id" = \$1\) order by "card_labels"\."label_id" asc limit \$2/);
+        assert.deepEqual(params, [boardId, 20, ...displayedIds]);
+        return { rows: [] };
+      }
       if (text.includes('from "cards"')) {
         assert.match(text, /"lists"\."board_id" = \$1/);
         assert.equal(params[0], boardId);
@@ -32,7 +37,6 @@ test('board card pages contain bounded card and count rows', async () => {
         ]) };
       }
       assert.deepEqual(params, displayedIds);
-      if (text.includes('from "card_labels"')) return { rows: [] };
 
       const table = text.includes('from "checklist_items"') ? 'checklist_items' : 'comments';
       assert.ok(text.includes(`from "${table}" where "${table}"."card_id" in (`));

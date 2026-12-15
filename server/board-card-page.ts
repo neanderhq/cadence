@@ -106,9 +106,14 @@ export async function loadBoardCardPage(db: ReadDatabase, boardId: string, reque
   if (!rows.length) return { page, pageCount, total, cards: [] };
 
   const ids = rows.map((card) => card.id);
+  const preview = db.select({ id: labels.id, name: labels.name, color: labels.color })
+    .from(cardLabels).innerJoin(labels, eq(cardLabels.labelId, labels.id))
+    .where(and(eq(cardLabels.cardId, cards.id), eq(labels.boardId, boardId)))
+    .orderBy(asc(cardLabels.labelId)).limit(labelsPerPage).as("preview");
   const [labelRows, checklistRows, commentRows] = await Promise.all([
-    db.select({ cardId: cardLabels.cardId, id: labels.id, name: labels.name, color: labels.color })
-      .from(cardLabels).innerJoin(labels, eq(cardLabels.labelId, labels.id)).where(inArray(cardLabels.cardId, ids)),
+    db.select({ cardId: cards.id, id: preview.id, name: preview.name, color: preview.color })
+      .from(cards).innerJoinLateral(preview, sql`true`).where(inArray(cards.id, ids))
+      .orderBy(asc(preview.id)),
     db.select({
       cardId: checklistItems.cardId,
       total: count(),

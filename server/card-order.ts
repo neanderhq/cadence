@@ -1,5 +1,7 @@
 import { and, asc, eq, or, sql } from "drizzle-orm";
 import type { CardMoveAnchor } from "@/lib/board-drag";
+import { labelsPerPage } from "../lib/board-filters";
+import { cardLabelLimit } from "../lib/label-pages";
 import { ApiError } from "./api";
 import { maintainCopyRequests, scrubLegacyCopyRequests } from "./brief-copy-retries";
 import { clearedCopyRequestId, copyRequestFingerprint, copyRequestState, usesLegacyCopyRetryFormat } from "./brief-copy-state.mjs";
@@ -145,12 +147,16 @@ export async function copyBoardCard(userId: string, sourceId: string, destinatio
         throw new ApiError(400, "You can have up to 500 cards per list.");
       }
 
+      const sourceLabels = await transaction.select({ labelId: cardLabels.labelId }).from(cardLabels)
+        .innerJoin(labels, eq(cardLabels.labelId, labels.id))
+        .where(and(eq(cardLabels.cardId, sourceId), eq(labels.boardId, source.boardId)))
+        .orderBy(asc(cardLabels.labelId)).limit(cardLabelLimit + 1);
+      if (sourceLabels.length > cardLabelLimit) {
+        throw new ApiError(409, "Remove labels from this card until it has at most 50 labels, then copy it again.");
+      }
       const [created] = await transaction.insert(cards).values({
         listId: destinationId, title, description: source.description, position: order.active.length,
       }).returning();
-      const sourceLabels = await transaction.select({ labelId: labels.id }).from(cardLabels)
-        .innerJoin(labels, eq(cardLabels.labelId, labels.id))
-        .where(and(eq(cardLabels.cardId, sourceId), eq(labels.boardId, source.boardId)));
       if (sourceLabels.length) {
         await transaction.insert(cardLabels).values(sourceLabels.map(({ labelId }) => ({ cardId: created.id, labelId })));
       }
@@ -170,7 +176,9 @@ export async function copyBoardCard(userId: string, sourceId: string, destinatio
     }
 
     const copyLabels = await transaction.select({ id: labels.id, name: labels.name, color: labels.color }).from(cardLabels)
-      .innerJoin(labels, eq(cardLabels.labelId, labels.id)).where(eq(cardLabels.cardId, copy.id)).orderBy(asc(labels.name), asc(labels.id));
+      .innerJoin(labels, eq(cardLabels.labelId, labels.id))
+      .where(and(eq(cardLabels.cardId, copy.id), eq(labels.boardId, source.boardId)))
+      .orderBy(asc(cardLabels.labelId)).limit(labelsPerPage);
     const copyItems = await transaction.select({ done: checklistItems.done }).from(checklistItems).where(eq(checklistItems.cardId, copy.id));
     const [copyComments] = await transaction.select({ count: sql<number>`count(*)::integer` }).from(comments).where(eq(comments.cardId, copy.id));
     return {

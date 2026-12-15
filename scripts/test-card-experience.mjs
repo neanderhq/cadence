@@ -34,8 +34,24 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await page.goto(boardPath);
     await page.getByRole("button", { name: "Prior fixture A", exact: true }).click();
     const detail = page.getByRole("dialog");
-    await detail.getByRole("textbox", { name: "Find or create label" }).fill("Fresh label");
-    await detail.getByRole("button", { name: "Create label", exact: true }).click();
+    const picker = detail.getByRole("textbox", { name: "Find or create label" });
+    const lookupPath = (url) => url.pathname === boardApi + "/labels/search";
+    const freshLookup = (request) => lookupPath(new URL(request.url())) && request.postDataJSON().query === "Fresh label";
+    const releaseLookup = Promise.withResolvers();
+    await page.route(lookupPath, async route => {
+      if (freshLookup(route.request())) await releaseLookup.promise;
+      await route.continue();
+    });
+    try {
+      const lookup = page.waitForRequest(freshLookup);
+      await picker.fill("Fresh label");
+      await picker.press("Enter");
+      await lookup;
+      await expect(picker).toHaveAttribute("readonly", "");
+    } finally {
+      releaseLookup.resolve();
+      await page.unroute(lookupPath);
+    }
     await expect(detail.getByRole("button", { name: "Remove Fresh label", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(detail).toHaveCount(0);
@@ -111,10 +127,11 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     const due = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString();
     const { rows: [deadline] } = await db.query("INSERT INTO cards (list_id,title,position,due_date) VALUES ($1,$2,105,$3) RETURNING id",
       [later.id, "Hidden deadline", due]);
-    const { rows: [label] } = await db.query("INSERT INTO labels(board_id,name,color) VALUES ($1,'Later only','#2563eb') RETURNING id",[board.id]);
+    const { rows: [label] } = await db.query(
+      "INSERT INTO labels(id,board_id,name,color) VALUES ('ffffffff-ffff-4fff-bfff-ffffffffffff',$1,'Later only','#2563eb') RETURNING id", [board.id]);
     await db.query(`INSERT INTO labels(board_id,name,color)
       SELECT $1,'Catalog label '||lpad(i::text,2,'0'),'#2563eb' FROM generate_series(1,25) i`,[board.id]);
-    await db.query("INSERT INTO card_labels(card_id,label_id) VALUES($1,$2)",[deadline.id,label.id]);
+    await db.query("INSERT INTO card_labels(card_id,label_id) SELECT $1,id FROM labels WHERE board_id=$2", [deadline.id, board.id]);
     const hiddenDeadline = page.locator(".task-card-open").filter({ hasText: "Hidden deadline" });
     await page.goto(boardPath);
     await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
@@ -149,6 +166,10 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     const appended = await db.query("SELECT position FROM cards WHERE list_id=$1 AND title=$2", [primary.id, "Appended after the first page"]);
     assert.ok(appended.rows[0].position > beforeAppend.rows[0].position);
 
+    await page.goto(boardPath + "?page=2");
+    await expect(hiddenDeadline).toBeVisible();
+    await expect(page.locator("#card-" + deadline.id).getByText("Later only", { exact: true })).toHaveCount(0);
+    await expect(page.locator(".task-card-open").filter({ hasText: "Fixture card 104" })).toBeVisible();
     await page.getByRole("button", { name: /All labels/ }).click();
     await expect(page.getByRole("menuitemcheckbox")).toHaveCount(20);
     await expect(page.getByRole("menuitemcheckbox",{name:"Later only"})).toHaveCount(0);
@@ -163,6 +184,9 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await hiddenDeadline.click();
     const filteredDrawer = page.getByRole("dialog");
     const removeLabel = filteredDrawer.getByRole("button", {name:"Remove Later only",exact:true});
+    await expect(removeLabel).toHaveCount(0);
+    await filteredDrawer.getByRole("button", { name: "Next assigned labels", exact: true }).click();
+    await expect(removeLabel).toBeVisible();
     const labelMutation = `**/api/cards/${deadline.id}/labels`;
     const arrived = Promise.withResolvers(), release = Promise.withResolvers();
     await page.route(labelMutation,async route => {
