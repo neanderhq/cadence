@@ -8,14 +8,15 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useRef } from "react";
+import { useCardLink } from "./use-card-link";
 import { AccountMenu } from "../sign-out-button";
 import type { BoardView } from "./board-client";
 import { CardDetail } from "./card-detail";
 import { BoardPagination, type BoardPaginationState } from "./board-pagination";
 
-export function ReviewerBoard({ viewerId, board, pagination, userName, userEmail }: { viewerId: string; userName?: string; userEmail?: string; board: BoardView; pagination?: BoardPaginationState }) {
-  const [activeCardId, setActiveCardId] = useState<string | null>(null);
+export function ReviewerBoard({ workspaceName, viewerId, board, pagination, userName, userEmail }: { workspaceName?: string; viewerId: string; userName?: string; userEmail?: string; board: BoardView; pagination?: BoardPaginationState }) {
+  const [activeCardId, setActiveCardId] = useCardLink(board.id);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   function closeCard() {
@@ -25,7 +26,7 @@ export function ReviewerBoard({ viewerId, board, pagination, userName, userEmail
   return <main className="app-main board-page reviewer-board">
     <header className="topbar board-topbar">
       <Link href="/" className="brand"><CadenceLogo /><span>Cadence</span></Link>
-      <AccountMenu userName={userName} userEmail={userEmail} />
+      <AccountMenu reviewerId={viewerId} workspaceName={workspaceName} userName={userName} userEmail={userEmail} />
     </header>
     <section className="board-heading">
       <div><p className="eyebrow">Shared with you</p><h1>{board.name}</h1><p>You can read active cards and leave comments.</p></div>
