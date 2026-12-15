@@ -215,9 +215,21 @@ test('managed sign-in requires a verified address before claiming email or issui
 
   email = 'legacy@example.invalid';
   uid = 'verified-legacy';
-  queries.push(...begin, [/^select .* from "user" where lower/, [row('legacy-owner', null, false)]],
-    [/^update "user"/, [row('legacy-owner', 'cadence-test/' + uid, true)]], session('legacy-owner'), [/^commit$/]);
-  assert.equal((await (await exchange()).json()).user.id, 'legacy-owner');
+  queries.push(...begin, [emailLookup, [row('legacy-owner', null, false)]], [/^rollback$/]);
+  const denied = await exchange();
+  assert.equal(denied.status, 409);
+  assert.equal(denied.headers.get('set-cookie'), null);
+  assert.equal(queries.length, 0);
+
+  const approvedIdentity = 'cadence-test/' + uid;
+  const approvedProfile = row('legacy-owner', approvedIdentity, false);
+  queries.push(...locks, [linkedLookup, [approvedProfile]], [emailLookup, [approvedProfile]],
+    [/^update "user" set "email_verified" = \$1/, [row('legacy-owner', approvedIdentity, true)]],
+    [/^delete from "session"/], session('legacy-owner'), [/^commit$/]);
+  const recovered = await exchange();
+  assert.equal(recovered.status, 200);
+  assert.equal((await recovered.json()).user.id, 'legacy-owner');
+  assert.match(recovered.headers.get('set-cookie'), /^cadence\.cadence-test\.session=/);
   assert.equal(queries.length, 0);
 
   email = 'recovery@example.invalid';

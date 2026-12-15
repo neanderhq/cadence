@@ -131,7 +131,7 @@ export function AuthForm({ mode, expired = false }: Props) {
           <div className="auth-secondary">
             {reset ? <Button variant="secondary" disabled={busy} onClick={backToForm}>Back to sign in</Button> :
             <Button asChild variant="secondary" size="lg"><Link href={(isSignup ? "/login" : "/signup") + suffix}>{isSignup ? "Back to sign in" : "Create an account"}</Link></Button>}
-            {isSignup && <p className="text-sm text-muted-foreground">Returning from the previous sign-in system? Use the same email to reconnect your boards after verification.</p>}
+            {isSignup && <p className="text-sm text-muted-foreground">If you used the previous sign-in system, contact a maintainer to recover your workspace.</p>}
           </div></>}
         </CardContent>
       </Card>
