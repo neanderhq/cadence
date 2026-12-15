@@ -36,23 +36,27 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     const detail = page.getByRole("dialog");
     const picker = detail.getByRole("textbox", { name: "Find or create label" });
     const lookupPath = (url) => url.pathname === boardApi + "/labels/search";
-    const freshLookup = (request) => lookupPath(new URL(request.url())) && request.postDataJSON().query === "Fresh label";
-    const releaseLookup = Promise.withResolvers();
-    await page.route(lookupPath, async route => {
-      if (freshLookup(route.request())) await releaseLookup.promise;
-      await route.continue();
+    const releaseSuggestion = Promise.withResolvers();
+    let pendingSuggestion;
+    await page.route(lookupPath, route => {
+      const request = route.request();
+      // Hold the debounced lookup and let the lookup from Enter reach the app.
+      if (!pendingSuggestion && request.method() === "POST" && request.postDataJSON()?.query === "Fresh label") {
+        pendingSuggestion = releaseSuggestion.promise.then(() => route.continue());
+        return pendingSuggestion;
+      }
+      return route.continue();
     });
     try {
-      const lookup = page.waitForRequest(freshLookup);
       await picker.fill("Fresh label");
+      await expect.poll(() => Boolean(pendingSuggestion)).toBe(true);
       await picker.press("Enter");
-      await lookup;
-      await expect(picker).toHaveAttribute("readonly", "");
+      await expect(detail.getByRole("button", { name: "Remove Fresh label", exact: true })).toBeVisible();
     } finally {
-      releaseLookup.resolve();
-      await page.unroute(lookupPath);
+      releaseSuggestion.resolve();
+      await pendingSuggestion;
+      await page.unrouteAll({ behavior: "wait" });
     }
-    await expect(detail.getByRole("button", { name: "Remove Fresh label", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(detail).toHaveCount(0);
     await page.getByRole("button", { name: /All labels/ }).click();
@@ -188,23 +192,25 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await filteredDrawer.getByRole("button", { name: "Next assigned labels", exact: true }).click();
     await expect(removeLabel).toBeVisible();
     const labelMutation = `**/api/cards/${deadline.id}/labels`;
-    const arrived = Promise.withResolvers(), release = Promise.withResolvers();
-    await page.route(labelMutation,async route => {
-      if(route.request().method()==="DELETE") {
-        arrived.resolve();
-        await release.promise;
+    const releaseRemoval = Promise.withResolvers();
+    let pendingRemoval;
+    await page.route(labelMutation, route => {
+      if (route.request().method() === "DELETE") {
+        pendingRemoval = releaseRemoval.promise.then(() => route.continue());
+        return pendingRemoval;
       }
-      await route.continue();
+      return route.continue();
     });
     try {
       await removeLabel.click();
-      await arrived.promise;
+      await expect.poll(() => Boolean(pendingRemoval)).toBe(true);
       await expect(hiddenDeadline).toHaveCount(1);
     } finally {
-      release.resolve();
+      releaseRemoval.resolve();
+      await pendingRemoval;
+      await page.unrouteAll({ behavior: "wait" });
     }
     await expect(hiddenDeadline).toHaveCount(0);
-    await page.unroute(labelMutation);
     await page.keyboard.press("Escape");
     await db.query("INSERT INTO card_labels(card_id,label_id) VALUES($1,$2)",[deadline.id,label.id]);
     await page.locator("#board-filters").getByRole("button", { name: "Clear filters", exact:true }).click();

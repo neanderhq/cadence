@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -43,11 +43,35 @@ test('copy maintenance preserves retries without delaying authenticated reads', 
     t.mock.method(Date, 'now', () => now);
     const db = getDb();
     client = db.$client;
-    await migrate(db, { migrationsFolder: 'drizzle' });
+    const legacyMigrations = join(directory, 'legacy-migrations');
+    await cp('drizzle', legacyMigrations, { recursive: true });
+    const journalPath = join(legacyMigrations, 'meta', '_journal.json');
+    const journal = JSON.parse(await readFile(journalPath, 'utf8'));
+    const capacityMigration = journal.entries.findIndex(({ tag }) => tag === '0005_label_capacity');
+    assert.ok(capacityMigration > 0);
+    journal.entries = journal.entries.slice(0, capacityMigration);
+    await writeFile(journalPath, JSON.stringify(journal));
+    await migrate(db, { migrationsFolder: legacyMigrations });
 
     const owner = 'brief-copy-fixture';
     await client.query('INSERT INTO "user" (id, name, email) VALUES ($1, $2, $3)',
       [owner, 'Fixture Editor', 'fixture-editor@example.test']);
+    // Seed old data before the capacity migration. Both triggers stay active during the copy request.
+    const { rows: [legacyBoard] } = await client.query(
+      "INSERT INTO boards (owner_id, name) VALUES ($1, 'Legacy label fixture') RETURNING id", [owner]);
+    const { rows: [legacySourceList, legacyDestination] } = await client.query(
+      "INSERT INTO lists (board_id, name) VALUES ($1, 'Old briefs'), ($1, 'New briefs') RETURNING id", [legacyBoard.id]);
+    const { rows: [oversizedSource] } = await client.query(
+      "INSERT INTO cards (list_id, title, position) VALUES ($1, 'Legacy brief with labels', 0) RETURNING id", [legacySourceList.id]);
+    await client.query(`
+      WITH legacy_labels AS (
+        INSERT INTO labels (board_id, name, color)
+        SELECT $1, 'Legacy label ' || n, '#336699' FROM generate_series(1, 51) n RETURNING id
+      )
+      INSERT INTO card_labels (card_id, label_id) SELECT $2, id FROM legacy_labels
+    `, [legacyBoard.id, oversizedSource.id]);
+    await migrate(db, { migrationsFolder: 'drizzle' });
+
     const { rows: [board] } = await client.query('INSERT INTO boards (owner_id, name) VALUES ($1, $2) RETURNING id',
       [owner, 'Fixture Board']);
     const { rows: [list] } = await client.query('INSERT INTO lists (board_id, name) VALUES ($1, $2) RETURNING id',
@@ -230,6 +254,26 @@ test('copy maintenance preserves retries without delaying authenticated reads', 
     assert.deepEqual(await getMarker(), { source_id: clearedCopyRequestId, destination_id: clearedCopyRequestId, title: expiredCopyRequestState, copy_id: null });
     assert.equal((await replay(expired)).status, 409);
     assert.equal(await cardCount(), beforeExpiryRetry);
+
+    await t.test('copy rejects an oversized legacy card before writing a destination or retry', async () => {
+      const { rows: [assignments] } = await client.query(
+        'SELECT count(*)::int AS count FROM card_labels WHERE card_id=$1', [oversizedSource.id]);
+      assert.equal(assignments.count, 51);
+      const requestId = randomUUID();
+      const path = '/api/cards/' + oversizedSource.id + '/copy';
+      const response = await copyCard(apiRequest(path, 'POST', {
+        requestId, title: 'Copy of legacy brief', listId: legacyDestination.id,
+      }), { params: Promise.resolve({ cardId: oversizedSource.id }) });
+      assert.equal(response.status, 409);
+      assert.deepEqual(await response.json(), {
+        error: 'Remove labels from this card until it has at most 50 labels, then copy it again.',
+      });
+      const { rows: destinationCards } = await client.query('SELECT id FROM cards WHERE list_id=$1', [legacyDestination.id]);
+      const { rows: retryRecords } = await client.query(
+        'SELECT request_id FROM brief_copies WHERE board_id=$1 AND request_id=$2', [legacyBoard.id, requestId]);
+      assert.deepEqual(destinationCards, []);
+      assert.deepEqual(retryRecords, []);
+    });
 
     await t.test('label capacity serializes concurrent writes and scopes paged reads', async () => {
       const { GET: getCatalog, POST: createLabel } = requireTsx('../app/api/boards/[boardId]/labels/route.ts', import.meta.url);
