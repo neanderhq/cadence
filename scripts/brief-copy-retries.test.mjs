@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -43,11 +43,35 @@ test('copy maintenance preserves retries without delaying authenticated reads', 
     t.mock.method(Date, 'now', () => now);
     const db = getDb();
     client = db.$client;
-    await migrate(db, { migrationsFolder: 'drizzle' });
+    const legacyMigrations = join(directory, 'legacy-migrations');
+    await cp('drizzle', legacyMigrations, { recursive: true });
+    const journalPath = join(legacyMigrations, 'meta', '_journal.json');
+    const journal = JSON.parse(await readFile(journalPath, 'utf8'));
+    const capacityMigration = journal.entries.findIndex(({ tag }) => tag === '0005_label_capacity');
+    assert.ok(capacityMigration > 0);
+    journal.entries = journal.entries.slice(0, capacityMigration);
+    await writeFile(journalPath, JSON.stringify(journal));
+    await migrate(db, { migrationsFolder: legacyMigrations });
 
     const owner = 'brief-copy-fixture';
     await client.query('INSERT INTO "user" (id, name, email) VALUES ($1, $2, $3)',
       [owner, 'Fixture Editor', 'fixture-editor@example.test']);
+    // Seed old data before the capacity migration. Both triggers stay active during the copy request.
+    const { rows: [legacyBoard] } = await client.query(
+      "INSERT INTO boards (owner_id, name) VALUES ($1, 'Legacy label fixture') RETURNING id", [owner]);
+    const { rows: [legacySourceList, legacyDestination] } = await client.query(
+      "INSERT INTO lists (board_id, name) VALUES ($1, 'Old briefs'), ($1, 'New briefs') RETURNING id", [legacyBoard.id]);
+    const { rows: [oversizedSource] } = await client.query(
+      "INSERT INTO cards (list_id, title, position) VALUES ($1, 'Legacy brief with labels', 0) RETURNING id", [legacySourceList.id]);
+    await client.query(`
+      WITH legacy_labels AS (
+        INSERT INTO labels (board_id, name, color)
+        SELECT $1, 'Legacy label ' || n, '#336699' FROM generate_series(1, 51) n RETURNING id
+      )
+      INSERT INTO card_labels (card_id, label_id) SELECT $2, id FROM legacy_labels
+    `, [legacyBoard.id, oversizedSource.id]);
+    await migrate(db, { migrationsFolder: 'drizzle' });
+
     const { rows: [board] } = await client.query('INSERT INTO boards (owner_id, name) VALUES ($1, $2) RETURNING id',
       [owner, 'Fixture Board']);
     const { rows: [list] } = await client.query('INSERT INTO lists (board_id, name) VALUES ($1, $2) RETURNING id',
@@ -73,8 +97,8 @@ test('copy maintenance preserves retries without delaying authenticated reads', 
     }
     const { sessionCookieName, sessionId, tenantAuth } = requireTsx('../server/auth.ts', import.meta.url);
     const { GET: getMe } = requireTsx('../app/api/me/route.ts', import.meta.url);
-    t.mock.method(Object.getPrototypeOf(tenantAuth()), 'getUser', async () => ({
-      disabled: false, email: 'fixture-editor@example.test', emailVerified: true,
+    t.mock.method(Object.getPrototypeOf(tenantAuth()), 'getUser', async (uid) => ({
+      disabled: false, email: uid === owner ? 'fixture-editor@example.test' : 'fixture-reviewer@example.test', emailVerified: true,
     }));
     const lease = sessionId('fixture-session');
     await client.query('UPDATE "user" SET native_identity=$2,email_verified=true WHERE id=$1',[owner,'fixture/'+owner]);
@@ -150,8 +174,8 @@ test('copy maintenance preserves retries without delaying authenticated reads', 
       `, [board.id, requestId, source.id, listId, title, copyId]);
     }
     const origin = 'http://127.0.0.1:3000';
-    const apiRequest = (path, method, data) => new Request(origin + path, {
-      method, headers: { origin, 'content-type': 'application/json', cookie: sessionCookieName()+'=fixture-session' },
+    const apiRequest = (path, method, data, cookie = 'fixture-session') => new Request(origin + path, {
+      method, headers: { origin, 'content-type': 'application/json', cookie: sessionCookieName()+'='+cookie },
       body: data === undefined ? undefined : JSON.stringify(data),
     });
     assert.equal((await deleteCard(apiRequest('/api/cards/' + deletedCard.id, 'DELETE'),
@@ -230,6 +254,166 @@ test('copy maintenance preserves retries without delaying authenticated reads', 
     assert.deepEqual(await getMarker(), { source_id: clearedCopyRequestId, destination_id: clearedCopyRequestId, title: expiredCopyRequestState, copy_id: null });
     assert.equal((await replay(expired)).status, 409);
     assert.equal(await cardCount(), beforeExpiryRetry);
+
+    await t.test('copy rejects an oversized legacy card before writing a destination or retry', async () => {
+      const { rows: [assignments] } = await client.query(
+        'SELECT count(*)::int AS count FROM card_labels WHERE card_id=$1', [oversizedSource.id]);
+      assert.equal(assignments.count, 51);
+      const requestId = randomUUID();
+      const path = '/api/cards/' + oversizedSource.id + '/copy';
+      const response = await copyCard(apiRequest(path, 'POST', {
+        requestId, title: 'Copy of legacy brief', listId: legacyDestination.id,
+      }), { params: Promise.resolve({ cardId: oversizedSource.id }) });
+      assert.equal(response.status, 409);
+      assert.deepEqual(await response.json(), {
+        error: 'Remove labels from this card until it has at most 50 labels, then copy it again.',
+      });
+      const { rows: destinationCards } = await client.query('SELECT id FROM cards WHERE list_id=$1', [legacyDestination.id]);
+      const { rows: retryRecords } = await client.query(
+        'SELECT request_id FROM brief_copies WHERE board_id=$1 AND request_id=$2', [legacyBoard.id, requestId]);
+      assert.deepEqual(destinationCards, []);
+      assert.deepEqual(retryRecords, []);
+    });
+
+    await t.test('label capacity serializes concurrent writes and scopes paged reads', async () => {
+      const { GET: getCatalog, POST: createLabel } = requireTsx('../app/api/boards/[boardId]/labels/route.ts', import.meta.url);
+      const { POST: searchCatalog } = requireTsx('../app/api/boards/[boardId]/labels/search/route.ts', import.meta.url);
+      const { GET: getAssignments, POST: assignLabel } = requireTsx('../app/api/cards/[cardId]/labels/route.ts', import.meta.url);
+      const { POST: getBoardPage } = requireTsx('../app/api/boards/[boardId]/card-page/route.ts', import.meta.url);
+      const { loadBoardPageData } = requireTsx('../server/board-card-page.ts', import.meta.url);
+      const { withReadSnapshot } = requireTsx('../server/db.ts', import.meta.url);
+      const context = (ids) => ({ params: Promise.resolve(ids) });
+      const boardContext = context({ boardId: board.id });
+      const cardContext = context({ cardId: source.id });
+      const catalogPath = '/api/boards/' + board.id + '/labels';
+      const assignmentPath = '/api/cards/' + source.id + '/labels';
+      const color = '#336699';
+
+      // Hold the parent row until both route calls have reached their insert.
+      async function raceAtCapacity(lockSql, parentId, insertPrefix, writes) {
+        const blocker = await client.connect();
+        let pending;
+        let waiting = 0;
+        try {
+          await blocker.query('BEGIN');
+          await blocker.query(lockSql, [parentId]);
+          pending = Promise.all(writes.map(write => write()));
+          for (let attempt = 0; attempt < 100; attempt++) {
+            const { rows: [row] } = await client.query(`
+              SELECT count(*)::int AS waiting FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock'
+                AND starts_with(query, $1)
+            `, [insertPrefix]);
+            waiting = row.waiting;
+            if (waiting === 2) break;
+            await delay(10);
+          }
+        } finally {
+          await blocker.query('ROLLBACK');
+          blocker.release();
+        }
+        const responses = await pending;
+        assert.equal(waiting, 2);
+        assert.deepEqual(responses.map(response => response.status).sort(), [201, 409]);
+      }
+
+      const { rows: [otherBoard] } = await client.query(
+        "INSERT INTO boards (owner_id, name) VALUES ($1, 'Catalog capacity fixture') RETURNING id", [owner]);
+      await client.query(`
+        INSERT INTO labels (board_id, name, color)
+        SELECT $1, 'Catalog fixture ' || n, $2 FROM generate_series(1, 249) n
+      `, [otherBoard.id, color]);
+      await raceAtCapacity('SELECT id FROM boards WHERE id=$1 FOR NO KEY UPDATE', otherBoard.id,
+        'insert into "labels"', ['Catalog race A', 'Catalog race B'].map(name => () =>
+          createLabel(apiRequest('/api/boards/' + otherBoard.id + '/labels', 'POST', { name, color }),
+            context({ boardId: otherBoard.id }))));
+      const catalogCount = async (id) => (await client.query(
+        'SELECT count(*)::int AS count FROM labels WHERE board_id=$1', [id])).rows[0].count;
+      assert.equal(await catalogCount(otherBoard.id), 250);
+
+      const { rows: candidates } = await client.query(`
+        INSERT INTO labels (board_id, name, color)
+        SELECT $1, 'Assignment fixture ' || n, $2 FROM generate_series(1, 51) n RETURNING id
+      `, [board.id, color]);
+      await client.query('INSERT INTO card_labels (card_id, label_id) SELECT $1, unnest($2::uuid[])',
+        [source.id, candidates.slice(0, 49).map(({ id }) => id)]);
+      await raceAtCapacity('SELECT id FROM cards WHERE id=$1 FOR NO KEY UPDATE', source.id,
+        'insert into "card_labels"', candidates.slice(49).map(({ id }) => () =>
+          assignLabel(apiRequest(assignmentPath, 'POST', { labelId: id }), cardContext)));
+      const assignmentCount = async (id) => (await client.query(
+        'SELECT count(*)::int AS count FROM card_labels WHERE card_id=$1', [id])).rows[0].count;
+      assert.equal(await assignmentCount(source.id), 50);
+      assert.equal((await assignLabel(apiRequest(assignmentPath, 'POST', { labelId: candidates[0].id }), cardContext)).status, 201);
+      const before = await catalogCount(board.id);
+      assert.ok(before < 250);
+      const rejected = await createLabel(apiRequest(catalogPath, 'POST',
+        { cardId: source.id, name: 'Rejected atomic fixture', color }), boardContext);
+      assert.equal(rejected.status, 409);
+      assert.equal(await catalogCount(board.id), before);
+      assert.equal(await assignmentCount(source.id), 50);
+
+      const reviewer = 'label-fixture-reviewer';
+      const reviewerCookie = 'reviewer-fixture-session';
+      const reviewerLease = sessionId(reviewerCookie);
+      await client.query(`
+        INSERT INTO "user" (id, name, email, email_verified, native_identity)
+        VALUES ($1, 'Fixture Reviewer', 'fixture-reviewer@example.test', true, $2)
+      `, [reviewer, 'fixture/' + reviewer]);
+      await client.query(`INSERT INTO session (id, token, user_id, expires_at, updated_at)
+        VALUES ($1, $1, $2, now()+interval '10 minutes', now())`, [reviewerLease, reviewer]);
+      await client.query('INSERT INTO board_reviewers (board_id, reviewer_id) VALUES ($1, $2)', [board.id, reviewer]);
+      const readPage = async (get, path, params, cookie) => {
+        const response = await get(apiRequest(path, 'GET', undefined, cookie), params);
+        assert.equal(response.status, 200);
+        return response.json();
+      };
+      const catalog = await readPage(getCatalog, catalogPath + '?page=1', boardContext);
+      assert.equal(catalog.labels.length, 20);
+      assert.equal(catalog.hasNext, true);
+      assert.ok(catalog.labels.every(label => label.boardId === board.id));
+      const last = await readPage(getCatalog, catalogPath + '?page=3', boardContext);
+      assert.equal(last.labels.length, 11);
+      assert.equal(last.hasNext, false);
+      const search = (query, cookie) => searchCatalog(apiRequest(catalogPath + '/search?page=1', 'POST', { query }, cookie), boardContext);
+      const match = await search('assignment fixture 1');
+      assert.equal(match.status, 200);
+      assert.equal((await match.json()).exact.name, 'Assignment fixture 1');
+      const outOfScope = await search('Catalog fixture');
+      assert.equal(outOfScope.status, 200);
+      assert.deepEqual((await outOfScope.json()).labels, []);
+      assert.equal((await search('Assignment fixture', reviewerCookie)).status, 404);
+      assert.equal((await getCatalog(apiRequest(catalogPath, 'GET', undefined, reviewerCookie), boardContext)).status, 404);
+      const first = await readPage(getAssignments, assignmentPath + '?page=1', cardContext);
+      const second = await readPage(getAssignments, assignmentPath + '?page=2', cardContext, reviewerCookie);
+      assert.equal(first.labels.length, 20);
+      assert.equal(second.labels.length, 20);
+      assert.equal(first.hasNext && second.hasNext, true);
+      assert.ok(second.labels.every(label => label.boardId === board.id && !first.labels.some(item => item.id === label.id)));
+
+      const omitted = second.labels[0].id;
+      const response = await getBoardPage(apiRequest('/api/boards/' + board.id + '/card-page',
+        'POST', { labelIds: [omitted] }), boardContext);
+      assert.equal(response.status, 200);
+      const { columns } = await response.json();
+      const cards = columns.flatMap(column => column.cards);
+      assert.deepEqual(cards.map(card => card.id), [source.id]);
+      assert.deepEqual(cards[0].labels.map(label => label.id), first.labels.map(label => label.id));
+      const reviewerBoard = await withReadSnapshot(db => loadBoardPageData(db, board.id, false, 1, {}, 1));
+      assert.deepEqual(reviewerBoard.labels, []);
+      assert.deepEqual(reviewerBoard.columns.flatMap(column => column.cards).find(card => card.id === source.id).labels, cards[0].labels);
+      await client.query('DELETE FROM board_reviewers WHERE board_id=$1', [board.id]);
+      assert.equal((await getAssignments(apiRequest(assignmentPath, 'GET', undefined, reviewerCookie), cardContext)).status, 404);
+
+      const copyRequest = { requestId: randomUUID(), title: 'Copy at label capacity', listId: list.id };
+      const copiedResponse = await replay(copyRequest);
+      assert.equal(copiedResponse.status, 201);
+      const { card } = await copiedResponse.json();
+      assert.equal(await assignmentCount(card.id), 50);
+      assert.equal(card.labels.length, 20);
+      const replayed = await replay(copyRequest);
+      assert.equal(replayed.status, 200);
+      assert.deepEqual((await replayed.json()).card.labels, card.labels);
+    });
   } finally {
     if (previousUrl === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = previousUrl;

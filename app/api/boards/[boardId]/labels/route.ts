@@ -1,7 +1,8 @@
-import { asc, eq } from "drizzle-orm";
 import { ApiError, handleApi, notFound, ownedBoard, ownedCard, pathId, readJson, requiredText } from "../../../../../server/api";
 import { getDb } from "../../../../../server/db";
 import { cardLabels, labels } from "../../../../../server/schema";
+
+import { labelPageNumber, loadLabelCatalog } from "../../../../../server/label-page";
 
 type Context = { params: Promise<{ boardId: string }> };
 
@@ -16,8 +17,10 @@ export function GET(request: Request, { params }: Context) {
   return handleApi(request, async (userId) => {
     const { boardId } = await params;
     const board = await ownedBoard(userId, boardId);
-    return Response.json(await getDb().select().from(labels).where(eq(labels.boardId, board.id))
-      .orderBy(asc(labels.name), asc(labels.id)));
+    const search = new URL(request.url).searchParams;
+    const page = labelPageNumber(search);
+    const { labels, hasNext } = await loadLabelCatalog(board.id, page);
+    return Response.json(search.has("page") ? { labels, hasNext } : labels);
   });
 }
 

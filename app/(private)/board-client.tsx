@@ -597,7 +597,8 @@ export function BoardClient({
     }
   }
 
-  function updateCardFront(cardId: string, updates: Partial<BoardCardView> & { archived?: boolean }, catalogChanged = false) {
+  function updateCardFront(cardId: string, updates: Partial<BoardCardView> & { archived?: boolean }, createdLabel?: BoardCardView["labels"][number]) {
+    const catalogChanged = Boolean(createdLabel);
     const localQuery = searchText.trim();
     const changesFilter = updates.title !== undefined || updates.description !== undefined
       || updates.dueDate !== undefined || updates.labels !== undefined;
@@ -606,10 +607,9 @@ export function BoardClient({
       loadSearchedPage(pending);
     } else if (catalogChanged && !pageBacked && view === "board" && (localQuery || selectedLabelIds.length || dueFilter)) {
       loadSearchedPage({ query: localQuery, labelIds: selectedLabelIds, due: dueFilter || undefined, labelPage: labelPagination?.page });
-    } else if (catalogChanged && !pageBacked && updates.labels && boardLabels.length < labelsPerPage) {
+    } else if (createdLabel && !pageBacked && boardLabels.length < labelsPerPage) {
       // Keep new labels available when Back restores the pre-drawer server snapshot.
-      const added = updates.labels.filter(label => !boardLabels.some(existing => existing.id === label.id));
-      setCreatedLabels(current => [...current, ...added]);
+      setCreatedLabels(current => [...current, createdLabel]);
     } else if (catalogChanged && labelPagination && !searchedPage) startPageLoad(() => router.refresh());
     else if (catalogChanged || updates.archived || (filteredPage && changesFilter)) refreshPage();
     if (updates.archived) {
@@ -697,7 +697,8 @@ export function BoardClient({
     ...column,
     cards: column.cards.filter((card) => {
       const matchesText = pageBacked || !normalizedSearch || `${card.title} ${card.description}`.toLocaleLowerCase().includes(normalizedSearch);
-      const matchesLabels = selectedLabelIds.length === 0 || selectedLabelIds.some((id) => card.labels.some((label) => label.id === id));
+      const matchesLabels = pageBacked || selectedLabelIds.length === 0 ||
+        selectedLabelIds.some((id) => card.labels.some((label) => label.id === id));
       return matchesText && matchesLabels && matchesDueFilter(card);
     }),
   }));

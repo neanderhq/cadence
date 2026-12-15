@@ -26,6 +26,13 @@ export async function handleApi(
     if (error instanceof ApiError) {
       return Response.json({ error: error.message }, { status: error.status });
     }
+    // Drizzle wraps PostgreSQL errors from queries in a cause.
+    const databaseError = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+    if (databaseError instanceof Error && "code" in databaseError && databaseError.code === "23514"
+        && "constraint" in databaseError &&
+        (databaseError.constraint === "cadence_board_label_capacity" || databaseError.constraint === "cadence_card_label_capacity")) {
+      return Response.json({ error: databaseError.message }, { status: 409 });
+    }
     console.error("Cadence API request failed.", { method: request.method });
     return Response.json({ error: "The server couldn’t complete this request. Please try again." }, { status: 500 });
   }
