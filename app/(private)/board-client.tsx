@@ -28,7 +28,7 @@ import { AccountMenu } from "../sign-out-button";
 import { apiRequest } from "./client-api";
 import { BoardCalendar } from "./board-calendar";
 import { BoardPagination, type BoardPaginationState } from "./board-pagination";
-import { labelSelectionLimit } from "../../lib/board-filters";
+import { labelsPerPage, labelSelectionLimit } from "../../lib/board-filters";
 import type { BoardPageData, CardPageFilter } from "../../server/board-card-page";
 import { CardDetail, type BriefCopyResult } from "./card-detail";
 import { ReviewerAccessPanel } from "./reviewer-access-panel";
@@ -217,6 +217,7 @@ export function BoardClient({
   }
   const [view, setView] = useState<BoardMode>(initialView);
   const archiveView = view === "archive";
+  const [createdLabels, setCreatedLabels] = useState<BoardCardView["labels"]>([]);
   const [searchedPage, setSearchedPage] = useState<Pick<BoardPageData, "pagination" | "labelPagination" | "labels" | "archivedCount"> | null>(null);
   const searchRequest = useRef(0);
   const pendingSearch = useRef<BoardSearchCriteria | null>(null);
@@ -605,6 +606,10 @@ export function BoardClient({
       loadSearchedPage(pending);
     } else if (catalogChanged && !pageBacked && view === "board" && (localQuery || selectedLabelIds.length || dueFilter)) {
       loadSearchedPage({ query: localQuery, labelIds: selectedLabelIds, due: dueFilter || undefined, labelPage: labelPagination?.page });
+    } else if (catalogChanged && !pageBacked && updates.labels && boardLabels.length < labelsPerPage) {
+      // Keep new labels available when Back restores the pre-drawer server snapshot.
+      const added = updates.labels.filter(label => !boardLabels.some(existing => existing.id === label.id));
+      setCreatedLabels(current => [...current, ...added]);
     } else if (catalogChanged && labelPagination && !searchedPage) startPageLoad(() => router.refresh());
     else if (catalogChanged || updates.archived || (filteredPage && changesFilter)) refreshPage();
     if (updates.archived) {
@@ -685,8 +690,8 @@ export function BoardClient({
   }
 
   const boardCards = columns.flatMap((column) => column.cards);
-  const boardLabels = labelPagination ? searchedPage?.labels ?? initialLabels
-    : Array.from(new Map([...initialLabels, ...boardCards.flatMap((card) => card.labels)].map((label) => [label.id, label])).values());
+  const boardLabels = labelPagination && pageBacked ? searchedPage?.labels ?? initialLabels
+    : Array.from(new Map([...initialLabels, ...createdLabels, ...boardCards.flatMap((card) => card.labels)].map((label) => [label.id, label])).values());
   const normalizedSearch = (pageBacked ? pagination?.query ?? "" : searchText.trim()).toLocaleLowerCase();
   const filteredColumns = columns.map((column) => ({
     ...column,

@@ -4,7 +4,8 @@ import type { ReadDatabase } from "./db";
 import { cardLabels, cards, checklistItems, comments, labels, lists } from "./schema";
 
 const PAGE_SIZE = 100;
-export const labelsPerPage = 20;
+import { labelsPerPage } from "../lib/board-filters";
+export { labelsPerPage };
 
 export type CardPageFilter = { query?: string; month?: string; labelIds?: string[]; due?: "overdue" | "week" | "no-date" };
 
