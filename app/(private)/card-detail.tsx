@@ -162,6 +162,9 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
       reviewOnly ? Promise.resolve([]) : apiRequest<BoardLabel[]>(`/api/boards/${boardId}/labels`),
     ]).then(([loadedCard, loadedItems, loadedComments, loadedLabels, allLabels]) => {
       if (!active) return;
+      if (!columns.some(list => list.id === loadedCard.listId) || loadedCard.archived) {
+        throw new Error("Card unavailable. Check your account or ask the person who shared the link.");
+      }
       setCard(loadedCard);
       savedText.current = { title: loadedCard.title, description: loadedCard.description };
       setTitleDraft(loadedCard.title);
@@ -291,6 +294,21 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
     let timer = window.setTimeout(expire, 6000);
     return () => window.clearTimeout(timer);
   }, [removal]);
+
+  const closeFromHistory = useEffectEvent(() => { void requestClose(); });
+  useEffect(() => {
+    const close = () => closeFromHistory();
+    window.addEventListener("cadence:close-card", close);
+    return () => window.removeEventListener("cadence:close-card", close);
+  }, []);
+
+  const [linkStatus, setLinkStatus] = useState("");
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(`${location.origin}/boards/${boardId}?card=${cardId}`);
+      setLinkStatus("Link copied · Access unchanged");
+    } catch { setLinkStatus("Copy the link from your address bar."); }
+  }
 
   async function requestClose() {
     if (closingRef.current || savingRef.current) return;
@@ -554,6 +572,7 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
             {loading && <Skeleton className="h-6 w-64 max-w-full" />}
             {!loading && card && <SaveStatus draft={Boolean(newComment || newItem)} loading={false} saving={saving || pendingTextCount > 0} dirty={dirty || !!removal} failed={Boolean(error || textErrors.title || textErrors.description)} reviewOnly={reviewOnly} />}
           </div>
+          {card && reviewOnly && <Button size="sm" variant="outline" onClick={copyLink}>Copy card link</Button>}
           {card && !reviewOnly && !card.archived && <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button ref={actionsRef} variant="ghost" size="icon" aria-label="More actions" disabled={saving || closing}><MoreHorizontal /></Button>
@@ -571,12 +590,14 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
               setCopying(true);
             }}>
               <DropdownMenuItem onSelect={() => { editingFromMenu.current = true; }}><Pencil />Edit title</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void copyLink()}><Copy />Copy card link</DropdownMenuItem>
               <DropdownMenuItem disabled={copying || !!removal} onSelect={() => { openingCopy.current = true; }}><Copy />Duplicate</DropdownMenuItem>
               <DropdownMenuItem disabled={!!pendingTextCount || dirty || !!removal} onSelect={() => void saveCardField("archived", true)}><Archive />Archive</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>}
           <Button variant="ghost" size="icon" ref={closeRef} className="icon-button shrink-0" type="button" onClick={() => void requestClose()} aria-label="Close card details"><X aria-hidden="true" /></Button>
         </header>
+        {linkStatus && <p role="status" className="px-5 py-2 text-sm text-muted-foreground">{linkStatus}</p>}
         {removal && <div className="flex shrink-0 items-center justify-between bg-secondary px-5 py-2 text-sm" role="status">
           <span>{removal.kind} removed</span>
           <Button variant="outline" size="sm" onClick={() => setRemoval(null)}>Undo</Button>

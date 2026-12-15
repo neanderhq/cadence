@@ -31,7 +31,7 @@ const covers = [
   "linear-gradient(125deg, #c1b5ff, #f5b8d8 55%, #ffdcaf)",
 ];
 
-export type DashboardBoard = { id: string; name: string; listCount: number; example?: boolean; cardCount: number };
+export type DashboardBoard = { id: string; name: string; listCount: number; example?: boolean; archivedCount?: number; cardCount: number };
 type Props = { initialWorkspaceName: string | null; initialBoards: DashboardBoard[]; userName: string; userEmail: string; reviewerId: string; sharedBoards: { owner: string; id: string; name: string }[] };
 
 export function DashboardClient({ initialWorkspaceName, initialBoards, userName, userEmail, reviewerId, sharedBoards }: Props) {
@@ -132,7 +132,7 @@ export function DashboardClient({ initialWorkspaceName, initialBoards, userName,
     <main className="app-main workspace-page">
         <header className="topbar">
           <Link href="/" className="brand"><CadenceLogo /><span>Cadence</span></Link>
-          <div className="topbar-actions"><AccountMenu onRename={workspaceName ? () => setRenamingWorkspace(true) : undefined} userName={userName} userEmail={userEmail} /></div>
+          <div className="topbar-actions"><AccountMenu workspaceName={workspaceName ?? undefined} reviewerId={reviewerId} onRename={workspaceName ? () => setRenamingWorkspace(true) : undefined} userName={userName} userEmail={userEmail} /></div>
         </header>
 
       <div className="app-shell">
@@ -229,7 +229,7 @@ export function DashboardClient({ initialWorkspaceName, initialBoards, userName,
           </CollapsibleContent></Collapsible>
       </div>
       <footer className="workspace-footer"><span>Small steps make great stories.</span><span>Cadence · Private by design</span></footer>
-      <ConfirmDelete onRestoreFocus={() => { (deleteFocusRef.current?.isConnected ? deleteFocusRef.current : document.getElementById("boards-heading"))?.focus(); }} open={Boolean(deleteTarget)} title={`Delete “${deleteTarget?.name ?? "board"}”?`} description="This permanently deletes this board and all of its lists and cards. This cannot be undone." busy={busy} error={error} onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget) void deleteBoard(deleteTarget); }} />
+      <ConfirmDelete onRestoreFocus={() => { (deleteFocusRef.current?.isConnected ? deleteFocusRef.current : document.getElementById("boards-heading"))?.focus(); }} open={Boolean(deleteTarget)} title={`Delete “${deleteTarget?.name ?? "board"}”?`} description={`This permanently deletes ${deleteTarget?.listCount ?? 0} lists, ${deleteTarget?.cardCount ?? 0} active cards and ${deleteTarget?.archivedCount ?? 0} archived cards. This cannot be undone.`} busy={busy} error={error} onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget) void deleteBoard(deleteTarget); }} />
     </main>
   );
 }

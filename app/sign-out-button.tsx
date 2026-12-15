@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { authClient } from "./auth-client";
 
-export function AccountMenu({ userName = "Account", userEmail, onRename }: { userName?: string; userEmail?: string; onRename?: () => void }) {
+export function AccountMenu({ userName = "Account", userEmail, onRename, workspaceName, reviewerId }: { workspaceName?: string; reviewerId?: string; userName?: string; userEmail?: string; onRename?: () => void }) {
   const router = useRouter();
   const [error, setError] = useState("");
 
@@ -27,6 +27,8 @@ export function AccountMenu({ userName = "Account", userEmail, onRename }: { use
     }
   }
 
+  const [help, setHelp] = useState(false);
+  const [copyStatus, setCopyStatus] = useState("");
   const [dark, setDark] = useState(false);
   useEffect(() => {
     const enabled = localStorage.getItem("cadence-theme") === "dark";
@@ -46,12 +48,26 @@ export function AccountMenu({ userName = "Account", userEmail, onRename }: { use
         <span className="grid size-8 place-items-center rounded-full text-xs font-semibold" style={avatarColor(userName)} aria-hidden="true">{initials(userName)}</span>
         <ChevronDown className="size-4 text-muted-foreground" aria-hidden="true" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-60">
+      <DropdownMenuContent align="end" className="w-72 max-w-[calc(100vw-2rem)]">
         <DropdownMenuLabel>
           <span className="block truncate text-sm font-semibold">{userName}</span>
           {userEmail && <span className="block truncate text-xs font-normal text-muted-foreground">{userEmail}</span>}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        <DropdownMenuLabel className="break-words">Workspace · {workspaceName || "Unnamed"}</DropdownMenuLabel>
+        {!onRename && <DropdownMenuItem asChild><a href="/">Manage workspace</a></DropdownMenuItem>}
+        {reviewerId && <DropdownMenuItem className="flex-col items-start gap-1" onSelect={async event => {
+          event.preventDefault();
+          try {
+            await navigator.clipboard.writeText(reviewerId);
+            setCopyStatus("Reviewer ID copied");
+          } catch { setCopyStatus("Select the ID below to copy it"); }
+        }}>
+          <span aria-live="polite">{copyStatus || "Copy reviewer ID"}</span>
+          <span className="select-text break-all text-xs text-muted-foreground">{reviewerId}</span>
+        </DropdownMenuItem>}
+        <DropdownMenuItem onSelect={event => { event.preventDefault(); setHelp(!help); }} aria-expanded={help}>Sharing help</DropdownMenuItem>
+        {help && <p className="px-2 pb-2 text-xs text-muted-foreground">Send your reviewer ID to the board owner. They can grant access under Reviewer access. A card link alone does not grant permission.</p>}
         {onRename && <DropdownMenuItem onSelect={onRename}>Rename workspace</DropdownMenuItem>}
         <DropdownMenuItem onSelect={(event) => { event.preventDefault(); toggleTheme(); }}>
           {dark ? <Sun /> : <Moon />}{dark ? "Light theme" : "Dark theme"}

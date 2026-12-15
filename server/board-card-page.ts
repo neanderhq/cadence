@@ -4,7 +4,8 @@ import type { ReadDatabase } from "./db";
 import { cardLabels, cards, checklistItems, comments, labels, lists } from "./schema";
 
 const PAGE_SIZE = 100;
-export const labelsPerPage = 20;
+import { labelsPerPage } from "../lib/board-filters";
+export { labelsPerPage };
 
 export type CardPageFilter = { query?: string; month?: string; labelIds?: string[]; due?: "overdue" | "week" | "no-date" };
 
@@ -21,8 +22,10 @@ export async function loadBoardPageData(db: ReadDatabase, boardId: string, isOwn
   const display: CardPageFilter = isOwner ? { ...criteria, labelIds: selectedLabels.map(label => label.id) } : {};
   const archivedOnly = isOwner && archiveView;
   const { page, pageCount, total, cards:pageCards } = await loadBoardCardPage(db, boardId, requestedPage, display, archivedOnly);
-  const archivedCount = archivedOnly ? total : isOwner ? (await db.select({total:count()}).from(cards)
-    .innerJoin(lists,eq(lists.id,cards.listId)).where(and(eq(lists.boardId,boardId),eq(cards.archived,true))))[0].total : 0;
+  const archiveRows = isOwner && !archivedOnly ? await db.select({listId: cards.listId, total:count()}).from(cards)
+    .innerJoin(lists,eq(lists.id,cards.listId)).where(and(eq(lists.boardId,boardId),eq(cards.archived,true))).groupBy(cards.listId) : [];
+  const archivedByList = new Map(archiveRows.map(row => [row.listId, row.total]));
+  const archivedCount = archivedOnly ? total : archiveRows.reduce((sum, row) => sum + row.total, 0);
   const filtered = Boolean(display.query || display.month || display.labelIds?.length || display.due);
   const serverOrdering = isOwner && !archivedOnly && (pageCount>1 || filtered);
   const activeTotals = serverOrdering ? await db.select({ listId:cards.listId, total:count() }).from(cards)
@@ -38,6 +41,7 @@ export async function loadBoardPageData(db: ReadDatabase, boardId: string, isOwn
   const totalsByList=new Map(activeTotals.map(row=>[row.listId,row.total]));
   const columns: BoardColumnView[] = boardLists.map((list) => ({
     id: list.id, name: list.name, position: list.position, cards: [],
+    archivedCount: archivedByList.get(list.id) ?? 0,
     activeCount: serverOrdering ? totalsByList.get(list.id)??0 : undefined,
   }));
   const columnsById = new Map(columns.map((column) => [column.id, column]));
@@ -60,7 +64,7 @@ export async function loadBoardPageData(db: ReadDatabase, boardId: string, isOwn
   return {
     columns, archivedCards, archivedCount, labels: visibleLabels,
     labelPagination: { page: labelPage, hasNext: boardLabels.length > labelsPerPage },
-    pagination: { page, pageCount, total, ...display },
+    pagination: { page, pageCount, pageSize: PAGE_SIZE, total, ...display },
   };
 }
 

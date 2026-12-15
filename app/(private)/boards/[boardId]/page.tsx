@@ -51,10 +51,10 @@ async function readBoard(db: ReadDatabase, boardId: string, userId: string, user
   const isOwner = board.ownerId === userId;
   const data = await loadBoardPageData(db, board.id, isOwner, requestedPage, criteria, labelPage, initialView === "archive");
   const boardView = { id: board.id, name: board.name, columns: data.columns };
-  if (!isOwner) return <ReviewerBoard viewerId={userId} userName={userName} userEmail={userEmail} key={data.pagination.page} board={boardView} pagination={data.pagination} />;
+  const [workspace] = await db.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.ownerId, userId));
+  if (!isOwner) return <ReviewerBoard workspaceName={workspace?.name} viewerId={userId} userName={userName} userEmail={userEmail} key={data.pagination.page} board={boardView} pagination={data.pagination} />;
 
   const { month, labelIds, due } = data.pagination;
-  const [workspace] = await db.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.ownerId, userId));
   return <BoardClient viewerId={userId} workspaceName={workspace?.name} userName={userName} userEmail={userEmail} key={JSON.stringify([board.id, initialView, requestedPage, month, labelIds, due])} initialBoard={boardView} initialArchivedCards={data.archivedCards}
     initialArchivedCount={data.archivedCount} initialLabels={data.labels} labelPagination={data.labelPagination}
     initialReviewer={await boardReviewer(board.id, db)} initialView={initialView} pagination={data.pagination} />;

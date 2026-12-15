@@ -108,9 +108,8 @@ test('board and card reads share an authorized snapshot and reviewer comment wri
     const boardRead = tables[0] === 'boards';
 
     if (boardRead && table === 'workspaces') {
-      assert.equal(userId, ownerId);
-      assertWhere(text, params, '"workspaces"."owner_id" = ?', [ownerId]);
-      return [['Juniper Studio']];
+      assertWhere(text, params, '"workspaces"."owner_id" = ?', [userId]);
+      return [[userId === ownerId ? 'Juniper Studio' : 'Reviewer studio']];
     }
     if (tables.length === 1) {
       assert.ok(table === 'cards' || table === 'boards', 'authorize before reading protected data');
@@ -142,6 +141,11 @@ test('board and card reads share an authorized snapshot and reviewer comment wri
       return [[listId, boardId, 'List', 0]];
     }
     if (table === 'cards') {
+      if (text.includes('group by "cards"."list_id"')) {
+        assert.equal(userId, ownerId);
+        assertWhere(text.replace(/ group by .*/, ''), params, '("lists"."board_id" = ? and "cards"."archived" = ?)', [boardId, true]);
+        return state.archived ? [[listId, 1]] : [];
+      }
       const counting = text.startsWith('select count(*)');
       const archiveCount = userId === ownerId && counting && tables.filter(name => name === 'cards').length > 1;
       assertWhere(text, params, '("lists"."board_id" = ? and "cards"."archived" = ?)', [boardId, archiveCount]);
@@ -297,18 +301,19 @@ test('board and card reads share an authorized snapshot and reviewer comment wri
     }
 
     startRead(change);
-    const { props: { board } } = await readBoard();
+    const { props: { board, workspaceName } } = await readBoard();
+    assert.equal(workspaceName, 'Reviewer studio');
     const [card] = board.columns[0].cards;
     assert.equal(card.id, cardId);
     assert.deepEqual(card.labels.map((label) => label.name), ['Existing']);
     assert.equal(card.checklistTotal, 1);
     assert.equal(card.commentCount, 1);
-    assertTransaction('boards', 'lists', 'cards', 'cards', 'card_labels', 'checklist_items', 'comments');
+    assertTransaction('boards', 'lists', 'cards', 'cards', 'card_labels', 'checklist_items', 'comments', 'workspaces');
 
     if (change.archived) {
       const { props } = await readBoard();
       assert.deepEqual(props.board.columns[0].cards, []);
-      assertTransaction('boards', 'lists', 'cards', 'cards');
+      assertTransaction('boards', 'lists', 'cards', 'cards', 'workspaces');
     } else {
       await assert.rejects(readBoard(), { digest: /^(NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND)$/ });
       assertTransaction('boards');
@@ -363,6 +368,9 @@ test('login restores only board paths and supported view state', () => {
   const { boardReturn } = requireTsx('../lib/board-return.ts', import.meta.url);
   const path = '/boards/f5d92126-4de0-480e-9f4d-d41d8584452d';
   assert.equal(boardReturn(path + '?view=calendar&month=2026-12&other=discard'), path + '?view=calendar&month=2026-12');
+  const card = path.split('/').pop();
+  assert.equal(boardReturn(path + '?card=' + card), path + '?card=' + card);
+  assert.equal(boardReturn(path + '?card=wrong'), path);
   assert.equal(boardReturn(path + '?due=no-date&page=2'), path + '?page=2&due=no-date');
   for (const value of [null, '//example.invalid', 'https://example.invalid', '/login', path + '/extra']) {
     assert.equal(boardReturn(value), '/');

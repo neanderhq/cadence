@@ -442,7 +442,7 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await page.goto(boardPath);
     await page.getByRole("button",{name:"Actions for Planning"}).click();
     await page.getByRole("menuitem",{name:"Delete list"}).click();
-    await page.getByRole("alertdialog").getByRole("button",{name:"Delete",exact:true}).click();
+    await page.getByRole("alertdialog").getByRole("button",{name:"Delete forever",exact:true}).click();
     await expect(page.getByRole("navigation",{name:"Card pages"})).toHaveCount(0);
     await expect(hiddenDeadline).toBeVisible();
 

@@ -11,6 +11,7 @@ export default function BoardNotFound() {
         <p className="eyebrow">Private workspace</p>
         <h1>Board not found</h1>
         <p>This board may have been deleted, or it isn’t part of your workspace.</p>
+        <p>Check that you’re signed in with the right account. To switch accounts, sign out from your account menu on the boards page. You can also ask the person who shared the link to check your access.</p>
         <Button asChild><Link href="/">Back to your boards</Link></Button>
       </Card>
     </main>

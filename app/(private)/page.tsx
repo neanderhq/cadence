@@ -1,6 +1,6 @@
 import sample from "../../.neander/sample-data.json";
 import { user } from "../../server/auth-schema";
-import { and, count, eq, inArray } from "drizzle-orm";
+import { count, eq, inArray } from "drizzle-orm";
 import { requireSession } from "./require-session";
 import { DashboardClient, type DashboardBoard } from "./dashboard-client";
 import { getDb } from "../../server/db";
@@ -13,16 +13,17 @@ export default async function HomePage() {
     .orderBy(boards.position, boards.id);
   const boardIds = ownedBoards.map((board) => board.id);
   let listCounts: { boardId: string; count: number }[] = [];
-  let cardCounts: { boardId: string; count: number }[] = [];
+  let cardCounts: { archived: boolean; boardId: string; count: number }[] = [];
   if (boardIds.length) {
     listCounts = await getDb().select({ boardId: lists.boardId, count: count() }).from(lists)
       .where(inArray(lists.boardId, boardIds)).groupBy(lists.boardId);
-    cardCounts = await getDb().select({ boardId: lists.boardId, count: count() }).from(cards)
-      .innerJoin(lists, eq(cards.listId, lists.id)).where(and(inArray(lists.boardId, boardIds), eq(cards.archived, false))).groupBy(lists.boardId);
+    cardCounts = await getDb().select({ archived: cards.archived, boardId: lists.boardId, count: count() }).from(cards)
+      .innerJoin(lists, eq(cards.listId, lists.id)).where(inArray(lists.boardId, boardIds)).groupBy(lists.boardId, cards.archived);
   }
   const countByBoard = (rows: { boardId: string; count: number }[]) => new Map(rows.map((row) => [row.boardId, row.count]));
   const listsByBoard = countByBoard(listCounts);
-  const cardsByBoard = countByBoard(cardCounts);
+  const cardsByBoard = countByBoard(cardCounts.filter(row => !row.archived));
+  const archivedByBoard = countByBoard(cardCounts.filter(row => row.archived));
   // Older boards have no seed flag. Require the original content, not just a matching name.
   const candidate = ownedBoards.find(board => board.position === 0 && board.name === "Marketing Content Calendar");
   const titles = candidate ? await getDb().select({ title: cards.title }).from(cards)
@@ -34,6 +35,7 @@ export default async function HomePage() {
     id: board.id, example: board.id === exampleId,
     name: board.name,
     listCount: listsByBoard.get(board.id) ?? 0,
+    archivedCount: archivedByBoard.get(board.id) ?? 0,
     cardCount: cardsByBoard.get(board.id) ?? 0,
   }));
 

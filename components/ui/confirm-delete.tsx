@@ -7,13 +7,14 @@ type Props = {
   title: string;
   description: string;
   busy: boolean;
+  confirmDisabled?: boolean;
   error?: string;
   onCancel: () => void;
   onConfirm: () => void;
   onRestoreFocus?: () => void;
 };
 
-export function ConfirmDelete({ open, title, description, busy, error, onCancel, onConfirm, onRestoreFocus }: Props) {
+export function ConfirmDelete({ open, title, description, busy, confirmDisabled, error, onCancel, onConfirm, onRestoreFocus }: Props) {
   return <AlertDialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen && !busy) onCancel(); }}>
     <AlertDialogContent className="confirmation-dialog" onEscapeKeyDown={(event) => { if (busy) event.preventDefault(); }} onCloseAutoFocus={onRestoreFocus ? (event) => { event.preventDefault(); onRestoreFocus(); } : undefined}>
       <AlertDialogHeader>
@@ -23,7 +24,7 @@ export function ConfirmDelete({ open, title, description, busy, error, onCancel,
       {error && <p className="field-error" role="alert">{error}</p>}
       <AlertDialogFooter>
         <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-        <AlertDialogAction variant="destructive" disabled={busy} onClick={(event) => { event.preventDefault(); onConfirm(); }}>{busy ? "Deleting…" : "Delete"}</AlertDialogAction>
+        <AlertDialogAction variant="destructive" disabled={busy || confirmDisabled} onClick={(event) => { event.preventDefault(); onConfirm(); }}>{busy ? "Deleting…" : "Delete forever"}</AlertDialogAction>
       </AlertDialogFooter>
     </AlertDialogContent>
   </AlertDialog>;
