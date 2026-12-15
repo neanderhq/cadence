@@ -202,7 +202,10 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
     const old = account('Legacy editor');
     const oldId = 'legacy-' + randomUUID();
     await db.query('INSERT INTO "user" (id, name, email) VALUES ($1, $2, $3)', [oldId, old.name, old.email]);
-    await db.query('INSERT INTO boards (owner_id,name) VALUES ($1,$2)', [oldId, 'Historical launch']);
+    const { rows: [historicalBoard] } = await db.query(
+      'INSERT INTO boards (owner_id,name) VALUES ($1,$2) RETURNING id', [oldId, 'Historical launch'],
+    );
+    const historicalPath = '/boards/' + historicalBoard.id;
     const legacy = await unrelated.newPage();
     await signup(legacy, old, true);
     const system = await unrelated.request.post(origin + '/api/auth/managed', { headers: { origin: 'https://example.invalid' }, data: { idToken: 'invalid' } });
@@ -211,10 +214,42 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
     await redeemVerification(unrelated, old.email);
     await legacy.goto(origin + '/login');
     await fillCredentials(legacy, old);
+    const waitForExchange = () => legacy.waitForResponse(response =>
+      response.url() === origin + '/api/auth/managed' && response.request().method() === 'POST');
+    const denial = waitForExchange();
     await button(legacy, 'Sign in').click();
-    await expect(legacy.getByRole('link', { name: /Historical launch/ })).toBeVisible();
-    assert.equal((await db.query('SELECT owner_id FROM boards WHERE name=$1', ['Historical launch'])).rows[0].owner_id, oldId);
-    console.log('Company first use passed with keyboard setup, 375px review, persisted content, revocation and native legacy email verification.');
+    const denied = await denial;
+    await assertStatus(denied, 409);
+    assert.equal(await denied.headerValue('set-cookie'), null);
+    await expect(legacy.locator('main').getByRole('alert')).toContainText('This email is already associated');
+    await expect(legacy).toHaveURL(origin + '/login');
+    await assertStatus(await req(unrelated, 'GET', '/api' + historicalPath), 401);
+    const { rows: [unbound] } = await db.query(`SELECT native_identity,
+      (SELECT count(*)::int FROM session WHERE user_id=$1) AS sessions FROM "user" WHERE id=$1`, [oldId]);
+    assert.deepEqual(unbound, { native_identity: null, sessions: 0 });
+
+    // Approve the fixture UID for the historical profile created by this test.
+    const returningEditor = await fixture.auth.getUserByEmail(old.email);
+    assert.equal(returningEditor.emailVerified, true);
+    const identity = fixture.environment.NEANDER_AUTH_TENANT_ID + '/' + returningEditor.uid;
+    const approved = await db.query(
+      'UPDATE "user" SET native_identity=$1 WHERE id=$2 AND email=$3 AND native_identity IS NULL',
+      [identity, oldId, old.email],
+    );
+    assert.equal(approved.rowCount, 1);
+    const recovery = waitForExchange();
+    await button(legacy, 'Sign in').click();
+    const restored = await recovery;
+    await assertStatus(restored, 200);
+    assert.equal((await restored.json()).user.id, oldId);
+    await expect(legacy).toHaveURL(origin + '/');
+    const historicalLink = legacy.getByRole('link', { name: /Historical launch/ });
+    await expect(historicalLink).toHaveAttribute('href', historicalPath);
+    await historicalLink.click();
+    await expect(legacy.getByRole('heading', { name: 'Historical launch', exact: true })).toBeVisible();
+    await assertStatus(await req(unrelated, 'GET', '/api' + historicalPath), 200);
+    assert.equal((await db.query('SELECT owner_id FROM boards WHERE id=$1', [historicalBoard.id])).rows[0].owner_id, oldId);
+    console.log('Company first use passed with keyboard setup, 375px review, persisted content, revocation and approved historical recovery.');
   } finally {
     for (const context of contexts) await context.close();
     if (evidence && videos.reviewer && videos.owner) {

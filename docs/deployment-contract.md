@@ -14,6 +14,32 @@ Application database code consumes the injected PostgreSQL `DATABASE_URL` and ho
 
 The shipped database blocks work with local PostgreSQL for development/validation and separately provisioned Neon for production. Keep local URLs in ignored `.env.local`; never copy local credentials into deployment settings. An application with additional restrictions requiring Neon-only/TLS connections in every nonlocal environment needs a compatible validation database; do not silently remove those restrictions or invent a bypass flag to pass validation.
 
+## Historical account recovery
+
+An authorized maintainer must approve an association between the historical
+Cadence user ID and the exact UID in the configured Auth tenant. Deploy the
+guarded exchange to all revisions serving sign-in before approving bindings.
+
+1. Identify the historical user ID in trusted migration records and verify
+   that the requester controlled that profile before migration. Use independent
+   proof such as control of the original identity recorded in a trusted export.
+   Leave the profile unbound when proof is unavailable.
+2. Establish a managed credential that the verified owner controls exclusively.
+   Verify a fresh tenant sign-in and check that the exact UID is enabled and has
+   a verified email matching the historical profile. Require independent proof
+   of historical ownership even if the email is verified.
+3. Record the approved user ID and tenant UID in the restricted maintenance
+   record. In one database transaction, acquire the same advisory locks as the
+   exchange, in order. Use `hashtextextended` with seed 5 for `tenantId/uid` and
+   seed 4 for the trimmed, lowercased email. Require a single profile for that
+   normalized email and an unused tenant UID. Update the row matching the local
+   user ID, expected email and null `native_identity`. Set `native_identity`
+   to `tenantId/uid`, clear `email_verified`, update `updated_at` and delete the
+   user's local sessions. Commit only if exactly one profile was updated and
+   preserve the user ID and its board ownership.
+4. Have the owner sign in normally and confirm access to the original board.
+   Keep credentials and sessions out of the approval record.
+
 ## Before handing the app back
 
 - Keep `root_probe` on a public, unauthenticated route. Auth examples use `/api/health` so protecting `/` does not break readiness.
