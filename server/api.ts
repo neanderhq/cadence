@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { getAuth } from "./auth";
-import { getDb } from "./db";
+import { getDb, type ReadDatabase } from "./db";
 import { boards, cards, checklistItems, comments, labels, lists } from "./schema";
 
 const maxJsonBytes = 64 * 1024;
@@ -166,9 +166,9 @@ export function optionalDate(body: Record<string, unknown>, key: string, label: 
   return date;
 }
 
-export async function ownedBoard(userId: string, rawId: string) {
+export async function ownedBoard(userId: string, rawId: string, db?: ReadDatabase) {
   const id = pathId(rawId);
-  const [board] = await getDb().select({ id: boards.id }).from(boards)
+  const [board] = await (db ?? getDb()).select({ id: boards.id }).from(boards)
     .where(and(eq(boards.id, id), eq(boards.ownerId, userId))).limit(1);
   if (!board) throw new ApiError(404, "Resource not found.");
   return board;

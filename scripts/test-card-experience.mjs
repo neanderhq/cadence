@@ -1,6 +1,60 @@
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
 
+async function verifyLegacyDrawerLabels(page, boardPath, db, boardId, listId) {
+  const { rows: [source] } = await db.query(
+    "INSERT INTO cards(list_id,title,position) VALUES ($1,'Legacy label assignments',2) RETURNING id", [listId]);
+  const { rows: [destination] } = await db.query(
+    "INSERT INTO cards(list_id,title,position) VALUES ($1,'Legacy label destination',3) RETURNING id", [listId]);
+  const copyTitle = 'Legacy assignments copied within capacity';
+  try {
+    await db.query(`
+      INSERT INTO labels(board_id,name,color)
+      SELECT $1,'Legacy picker label '||lpad(i::text,3,'0'),'#2563eb' FROM generate_series(1,500) i
+    `, [boardId]);
+    const { rows: [lateLabel] } = await db.query(
+      "INSERT INTO labels(board_id,name,color) VALUES ($1,'ZZZ legacy catalog label','#2563eb') RETURNING id", [boardId]);
+    const { rows: legacyAssignments } = await db.query(
+      "SELECT id,name FROM labels WHERE board_id=$1 AND name LIKE 'Legacy picker label %' ORDER BY id LIMIT 21", [boardId]);
+    await db.query("INSERT INTO card_labels(card_id,label_id) SELECT $1,unnest($2::uuid[])",
+      [source.id, legacyAssignments.map(label => label.id)]);
+
+    await page.goto(boardPath);
+    const drawer = page.getByRole('dialog');
+    await page.getByRole('button', { name: 'Legacy label destination', exact: true }).click();
+    await drawer.getByRole('textbox', { name: 'New label name' }).fill('zzz legacy catalog');
+    await drawer.getByRole('button', { name: 'ZZZ legacy catalog label', exact: true }).click();
+    await expect(drawer.getByTitle('Remove ZZZ legacy catalog label')).toBeVisible();
+    const { rows: attached } = await db.query("SELECT label_id FROM card_labels WHERE card_id=$1", [destination.id]);
+    assert.deepEqual(attached.map(row => row.label_id), [lateLabel.id]);
+    await drawer.getByRole('button', { name: 'Close card details' }).click();
+
+    await page.getByRole('button', { name: 'Legacy label assignments', exact: true }).click();
+    const laterLabel = legacyAssignments.at(-1);
+    const removeLater = drawer.getByTitle('Remove ' + laterLabel.name, { exact: true });
+    const more = drawer.getByRole('button', { name: 'More assigned labels' });
+    await expect(more).toBeVisible();
+    await expect(removeLater).toHaveCount(0);
+    await more.click();
+    await removeLater.click();
+    await drawer.getByRole('button', { name: 'More actions', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Duplicate' }).click();
+    await drawer.getByLabel('Brief title', { exact: true }).fill(copyTitle);
+    await drawer.getByRole('button', { name: 'Create brief', exact: true }).click();
+    await expect(drawer).toHaveAccessibleName(copyTitle);
+    const { rows: copied } = await db.query(`
+      SELECT cl.label_id FROM card_labels cl JOIN cards c ON c.id=cl.card_id
+      WHERE c.list_id=$1 AND c.title=$2 ORDER BY cl.label_id
+    `, [listId, copyTitle]);
+    assert.deepEqual(copied.map(row => row.label_id), legacyAssignments.slice(0, 20).map(label => label.id));
+    await drawer.getByRole('button', { name: 'Close card details' }).click();
+  } finally {
+    await db.query("DELETE FROM cards WHERE list_id=$1 AND (id=ANY($2::uuid[]) OR title=$3)",
+      [listId, [source.id, destination.id], copyTitle]);
+    await db.query("DELETE FROM labels WHERE board_id=$1 AND (name LIKE 'Legacy picker label %' OR name='ZZZ legacy catalog label')", [boardId]);
+  }
+}
+
 export async function verifyPagedBoard(context, origin, db, readAppLogs) {
   const headers = { origin };
   const post = async (path, data) => {
@@ -45,6 +99,7 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await expect(page.locator(".task-card-open")).toHaveCount(1);
     await expect(page.getByRole("button", {name:"Prior fixture A",exact:true})).toBeVisible();
     await db.query("DELETE FROM labels WHERE board_id=$1 AND name='Fresh label'", [board.id]);
+    await verifyLegacyDrawerLabels(page, boardPath, db, board.id, earlier.id);
     const {rows: archivedBeforeActive}=await db.query(`
       INSERT INTO cards (list_id,title,position,archived,archived_at)
       SELECT $1,'Earlier archived card ' || position,position,true,now()

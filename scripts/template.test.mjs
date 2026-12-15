@@ -68,6 +68,7 @@ test('board and card reads share an authorized snapshot and reviewer comment wri
   });
 
   const { getDb } = unregister.require('../server/db.ts', import.meta.url);
+  const { cardLabelLimit } = unregister.require('../server/label-limits.ts', import.meta.url);
   const { default: BoardPage } = unregister.require('../app/(private)/boards/[boardId]/page.tsx', import.meta.url);
   const { POST: postComment } = unregister.require('../app/api/cards/[cardId]/comments/route.ts', import.meta.url);
   const routes = [
@@ -102,7 +103,8 @@ test('board and card reads share an authorized snapshot and reviewer comment wri
   }
 
   function queryRows(text, params, state, tables) {
-    const table = text.match(/ from "([^"]+)"/)?.[1];
+    const lateralLabels = text.includes('from "cards" inner join lateral (select') && text.includes('from "card_labels"');
+    const table = lateralLabels ? 'card_labels' : text.match(/ from "([^"]+)"/)?.[1];
     tables.push(table);
     const card = [cardId, listId, 'Fictional brief', '', 0, null, state.archived, null];
     const boardRead = tables[0] === 'boards';
@@ -151,7 +153,11 @@ test('board and card reads share an authorized snapshot and reviewer comment wri
       assertWhere(text, params, '"labels"."board_id" = ?', [boardId]);
       return [];
     }
-    if (table === 'card_labels' && !boardRead) {
+    if (table === 'card_labels' && boardRead) {
+      assert.match(text, /"card_labels"\."card_id" = "cards"\."id" and "labels"\."board_id" = \$1/);
+      assert.match(text, /order by "card_labels"\."label_id" asc limit \$2\) "assigned_labels" on true where "cards"\."id" in \(\$3\)/);
+      assert.deepEqual(params, [boardId, cardLabelLimit, cardId]);
+    } else if (table === 'card_labels') {
       assertWhere(text, params, '("card_labels"."card_id" = ? and "labels"."board_id" = ?)', [cardId, boardId]);
     } else if (boardRead) {
       assertWhere(text, params, `"${table}"."card_id" in (?)`, [cardId]);

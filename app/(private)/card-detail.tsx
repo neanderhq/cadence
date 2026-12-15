@@ -26,7 +26,13 @@ type DetailCard = BoardCardView & { description: string; listId: string; archive
 type ChecklistItem = { id: string; text: string; done: boolean; position: number };
 type CardComment = { id: string; authorId: string; authorName: string; text: string; createdAt: string };
 type BoardLabel = { id: string; name: string; color: string };
+type LabelPage = { labels: BoardLabel[]; next: string | null };
+type CatalogPage = LabelPage & { exact: BoardLabel | null };
 type TextField = "title" | "description";
+
+function readAssignedLabels(cardId: string, after = "") {
+  return apiRequest<LabelPage>(`/api/cards/${cardId}/labels?after=${encodeURIComponent(after)}`);
+}
 
 export function CardCommentList({ comments, reviewOnly, saving, onDelete }: {
   comments: CardComment[];
@@ -73,8 +79,11 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
   const [items, setItems] = useState<ChecklistItem[]>([]);
   const [itemDrafts, setItemDrafts] = useState<Record<string, string>>({});
   const [comments, setComments] = useState<CardComment[]>([]);
-  const [assignedLabels, setAssignedLabels] = useState<BoardLabel[]>([]);
-  const [boardLabels, setBoardLabels] = useState<BoardLabel[]>([]);
+  const [assignedPage, setAssignedPage] = useState<LabelPage>({ labels: [], next: null });
+  const [assignedCursors, setAssignedCursors] = useState([""]);
+  const [catalogPage, setCatalogPage] = useState<CatalogPage | null>(null);
+  const [catalogAfter, setCatalogAfter] = useState<string>();
+  const [catalogError, setCatalogError] = useState("");
   const [copying, setCopying] = useState(false);
   const openingCopy = useRef(false);
   const actionsRef = useRef<HTMLButtonElement>(null);
@@ -103,6 +112,17 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
   const failedText = useRef(new Set<TextField>());
   const closeRef = useRef<HTMLButtonElement>(null);
   const titleRef = useRef<HTMLTextAreaElement>(null);
+  const assignedLabels = assignedPage.labels;
+  const query = newLabelName.trim();
+
+  function changeLabelQuery(value: string) {
+    if (value.trim() !== query || catalogAfter) {
+      setCatalogPage(null);
+      setCatalogError("");
+      setCatalogAfter(undefined);
+    }
+    setNewLabelName(value);
+  }
 
   function startSaving() {
     if (savingRef.current) return false;
@@ -125,9 +145,8 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
       apiRequest<DetailCard>(`/api/cards/${cardId}`),
       apiRequest<ChecklistItem[]>(`/api/cards/${cardId}/checklist`),
       apiRequest<CardComment[]>(`/api/cards/${cardId}/comments`),
-      apiRequest<BoardLabel[]>(`/api/cards/${cardId}/labels`),
-      reviewOnly ? Promise.resolve([]) : apiRequest<BoardLabel[]>(`/api/boards/${boardId}/labels`),
-    ]).then(([loadedCard, loadedItems, loadedComments, loadedLabels, allLabels]) => {
+      readAssignedLabels(cardId),
+    ]).then(([loadedCard, loadedItems, loadedComments, loadedLabels]) => {
       if (!active) return;
       setCard(loadedCard);
       savedText.current = { title: loadedCard.title, description: loadedCard.description };
@@ -136,8 +155,8 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
       setItems(loadedItems);
       setItemDrafts({});
       setComments(loadedComments);
-      setAssignedLabels(loadedLabels);
-      setBoardLabels(allLabels);
+      setAssignedPage(loadedLabels);
+      setAssignedCursors([""]);
       setSelectedList(loadedCard.listId);
       setSelectedPosition(null);
       setLoading(false);
@@ -148,6 +167,28 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
     });
     return () => { active = false; };
   }, [boardId, cardId, reviewOnly]);
+
+  useEffect(() => {
+    if (reviewOnly) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      apiRequest<CatalogPage>(`/api/boards/${boardId}/labels/search`, {
+        method: "POST",
+        body: JSON.stringify({ query: query || undefined, after: catalogAfter }),
+        signal: controller.signal,
+      }).then((page) => {
+        if (!controller.signal.aborted) setCatalogPage(page);
+      }).catch((requestError) => {
+        if (!controller.signal.aborted) {
+          setCatalogError(requestError instanceof Error ? requestError.message : "We couldn’t load labels.");
+        }
+      });
+    }, query && !catalogAfter ? 150 : 0);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [boardId, catalogAfter, query, reviewOnly]);
 
   useEffect(() => {
     let active = true;
@@ -263,21 +304,51 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
     }
   }
 
-  async function toggleLabel(label: BoardLabel) {
+  async function loadAssignedPage(cursors: string[]) {
     if (!startSaving()) return;
-    const assigned = assignedLabels.some((item) => item.id === label.id);
-    const previous = assignedLabels;
-    const next = assigned ? previous.filter((item) => item.id !== label.id) : [...previous, label];
-    setAssignedLabels(next);
+    try {
+      setAssignedPage(await readAssignedLabels(cardId, cursors.at(-1)));
+      setAssignedCursors(cursors);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "We couldn’t load assigned labels.");
+    } finally {
+      finishSaving();
+    }
+  }
+
+  async function refreshAssignedLabels(catalogChanged = false) {
+    const after = assignedCursors.at(-1);
+    const first = await readAssignedLabels(cardId);
+    onCardChange?.(cardId, { labels: first.labels }, catalogChanged);
+    const current = after ? await readAssignedLabels(cardId, after) : first;
+    if (after && !current.labels.length) {
+      setAssignedCursors([""]);
+      setAssignedPage(first);
+    } else {
+      setAssignedPage(current);
+    }
+  }
+
+  async function changeAssignment(label: BoardLabel, method: "DELETE" | "POST") {
+    if (!startSaving()) return;
+    const removing = method === "DELETE";
+    if (removing) setAssignedPage({ ...assignedPage, labels: assignedLabels.filter((item) => item.id !== label.id) });
     try {
       await apiRequest(`/api/cards/${cardId}/labels`, {
-        method: assigned ? "DELETE" : "POST",
+        method,
         body: JSON.stringify({ labelId: label.id }),
       });
-      onCardChange?.(cardId, { labels: next });
     } catch (requestError) {
-      setAssignedLabels(previous);
+      if (removing) setAssignedPage(assignedPage);
       setError(requestError instanceof Error ? requestError.message : "We couldn’t update labels.");
+      finishSaving();
+      return;
+    }
+    try {
+      if (!removing) changeLabelQuery("");
+      await refreshAssignedLabels();
+    } catch {
+      setError("Label saved. Reopen the card to refresh its labels.");
     } finally {
       finishSaving();
     }
@@ -287,19 +358,22 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
     event.preventDefault();
     if (!startSaving()) return;
     try {
-      const label = await apiRequest<BoardLabel>(`/api/boards/${boardId}/labels`, {
+      await apiRequest(`/api/boards/${boardId}/labels`, {
         method: "POST",
         body: JSON.stringify({ name: newLabelName, color: newLabelColor, cardId }),
       });
       // Dismiss the picker after creation so Escape closes the drawer.
       tagRef.current?.blur();
-      setBoardLabels((current) => [...current, label]);
-      setNewLabelName("");
-      const next = [...assignedLabels, label];
-      setAssignedLabels(next);
-      onCardChange?.(cardId, { labels: next }, true);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "We couldn’t create that label.");
+      finishSaving();
+      return;
+    }
+    try {
+      changeLabelQuery("");
+      await refreshAssignedLabels(true);
+    } catch {
+      setError("Label created. Reopen the card to refresh its labels.");
     } finally {
       finishSaving();
     }
@@ -431,17 +505,18 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
 
   const dirty = !reviewOnly && Boolean(card) && (titleDraft.trim() !== savedText.current.title || descriptionDraft.trim() !== savedText.current.description);
 
-  const query = newLabelName.trim().toLowerCase();
-  const matchingLabels = boardLabels.filter(label => label.name.toLowerCase().includes(query)
-    && !assignedLabels.some(item => item.id === label.id));
-  const existingLabel = boardLabels.find(label => label.name.toLowerCase() === query);
+  const existingLabel = catalogPage?.exact;
+  const exactAlreadyAssigned = assignedLabels.some(label => label.id === existingLabel?.id);
+  const matchingLabels = [...new Map(
+    [...(existingLabel ? [existingLabel] : []), ...(catalogPage?.labels ?? [])].map(label => [label.id, label]),
+  ).values()].filter(label => !assignedLabels.some(item => item.id === label.id));
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) void requestClose(); }}>
       <DialogContent className="card-dialog card-drawer inset-y-0 left-auto right-0 top-0 flex h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 gap-0 rounded-none p-0 data-[state=open]:animate-none data-[state=closed]:animate-none sm:w-[min(760px,100vw)] sm:max-w-none" aria-labelledby="card-dialog-title" showCloseButton={false}
         onOpenAutoFocus={(event) => { event.preventDefault(); closeRef.current?.focus(); }}
         onCloseAutoFocus={(event) => { event.preventDefault(); if (!document.getElementById("card-dialog-title")) onRestoreFocus?.(); }}
-        onEscapeKeyDown={(event) => { if (tagRef.current?.form?.contains(document.activeElement)) { event.preventDefault(); setNewLabelName(""); (document.activeElement as HTMLElement)?.blur(); return; } event.preventDefault(); void requestClose(); }}
+        onEscapeKeyDown={(event) => { if (tagRef.current?.form?.contains(document.activeElement)) { event.preventDefault(); changeLabelQuery(""); (document.activeElement as HTMLElement)?.blur(); return; } event.preventDefault(); void requestClose(); }}
         onInteractOutside={(event) => { event.preventDefault(); void requestClose(); }}>
         <DialogDescription className="sr-only">{reviewOnly ? "Read this card and leave comments." : "Read this card. Double-click its title or description to edit. Changes save automatically when you leave a field."}</DialogDescription>
         <header className="card-dialog-header">
@@ -563,33 +638,48 @@ export function CardDetail({ boardId, cardId, columns, onClose, onRestoreFocus, 
                 {assignedLabels.map(label => <Badge variant="secondary" key={label.id} className="max-w-full h-auto py-1 gap-1.5">
                   <span className="label-swatch shrink-0" style={{ backgroundColor: label.color }} />
                   <span className="truncate">{label.name}</span>
-                  {!reviewOnly && <button type="button" aria-label={label.name} aria-pressed="true" title={`Remove ${label.name}`} disabled={saving} onClick={() => void toggleLabel(label)}><X className="size-3.5" /></button>}
+                  {!reviewOnly && <button type="button" aria-label={label.name} aria-pressed="true" title={`Remove ${label.name}`} disabled={saving} onClick={() => void changeAssignment(label, "DELETE")}><X className="size-3.5" /></button>}
                 </Badge>)}
-                {reviewOnly ? !assignedLabels.length && "No labels." :
+                {reviewOnly ? !assignedLabels.length && assignedCursors.length === 1 && "No labels." :
                   <form className="tag-entry" onSubmit={event => {
                     event.preventDefault();
-                    if (!query || saving) return;
+                    if (!query || saving || !catalogPage) return;
                     if (!existingLabel) void createLabel(event);
-                    else if (matchingLabels.includes(existingLabel)) {
-                      void toggleLabel(existingLabel);
-                      setNewLabelName("");
+                    else if (!exactAlreadyAssigned) {
+                      void changeAssignment(existingLabel, "POST");
                     }
                   }}>
-                    <Input ref={tagRef} aria-label="New label name" placeholder="+ Add label" maxLength={80} readOnly={saving} value={newLabelName} onChange={event => setNewLabelName(event.target.value)} />
+                    <Input ref={tagRef} aria-label="New label name" placeholder="+ Add label" maxLength={80} readOnly={saving} value={newLabelName} onChange={event => changeLabelQuery(event.target.value)} />
                     <div className="tag-options shadow-md">
+                      {catalogError && <span role="alert" className="p-2">{catalogError}</span>}
+                      {!catalogPage && !catalogError && <span role="status" className="p-2">Loading labels…</span>}
                       {matchingLabels.map(label => <Button key={label.id} type="button" variant="ghost" size="sm" disabled={saving} onClick={() => {
                         tagRef.current?.focus();
-                        setNewLabelName("");
-                        void toggleLabel(label);
+                        void changeAssignment(label, "POST");
                       }}><span className="label-swatch" style={{ backgroundColor: label.color }} />{label.name}</Button>)}
-                      {query && !existingLabel && <div className="flex items-center">
+                      {query && catalogPage && !existingLabel && <div className="flex items-center">
                         <Input aria-label="New label color" className="size-8 p-1" type="color" value={newLabelColor} onChange={event => setNewLabelColor(event.target.value)} />
                         <Button size="sm" variant="ghost" type="submit" disabled={saving} onClick={() => tagRef.current?.focus()}><Plus />Create label</Button>
                       </div>}
-                      {existingLabel && !matchingLabels.includes(existingLabel) && <span className="text-muted-foreground p-2">Already added</span>}
+                      {exactAlreadyAssigned && <span className="text-muted-foreground p-2">Already added</span>}
+                      {catalogAfter && <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => {
+                        tagRef.current?.focus();
+                        changeLabelQuery(newLabelName);
+                      }}>First results</Button>}
+                      {catalogPage?.next && <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => {
+                        tagRef.current?.focus();
+                        setCatalogAfter(catalogPage.next ?? undefined);
+                        setCatalogPage(null);
+                      }}>More matching labels</Button>}
                     </div>
                   </form>}
               </div>
+              {(assignedPage.next || assignedCursors.length > 1) && <div className="flex flex-wrap gap-1">
+                {assignedCursors.length > 1 && <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => void loadAssignedPage(assignedCursors.slice(0, -1))}>Previous assigned labels</Button>}
+                {assignedPage.next && <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => {
+                  if (assignedPage.next) void loadAssignedPage([...assignedCursors, assignedPage.next]);
+                }}>More assigned labels</Button>}
+              </div>}
             </section>
             <section className="property-row" aria-labelledby="due-heading">
               <h3 id="due-heading">Due date</h3>

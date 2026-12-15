@@ -56,7 +56,16 @@ const handleRoute = async (route) => {
   if (path.endsWith('/reorder')) { orders.push(request.postDataJSON()); return json({}); }
   if (path.startsWith('/api/lists/') && path.endsWith('/cards')) return json(makeCard('created', request.postDataJSON().title), 201);
   if (path.endsWith('/checklist') || path.endsWith('/comments')) return json([]);
-  if (path.endsWith('/labels')) return json(path.includes('/boards/') ? [label, urgent] : details.get(path.split('/')[3])?.labels ?? []);
+  if (path.endsWith('/labels/search')) {
+    const { query = '' } = request.postDataJSON();
+    const catalog = [label, urgent];
+    return json({
+      labels: catalog.filter(item => item.name.toLowerCase().includes(query.toLowerCase())),
+      next: null,
+      exact: catalog.find(item => item.name.toLowerCase() === query.toLowerCase()) ?? null,
+    });
+  }
+  if (path.endsWith('/labels')) return json({ labels: details.get(path.split('/')[3])?.labels ?? [], next: null });
   if (path.startsWith('/api/cards/')) {
     const card = details.get(path.split('/')[3]);
     if (request.method() === 'PATCH') {

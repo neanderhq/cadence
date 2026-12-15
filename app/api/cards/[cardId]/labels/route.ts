@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { handleApi, notFound, ownedCard, ownedLabel, pathId, readJson, requiredText } from "../../../../../server/api";
 import { getDb } from "../../../../../server/db";
-import { checkCardLabelCapacity, readCardLabels } from "../../../../../server/label-limits";
+import { cardLabelLimit, checkCardLabelCapacity, labelPage, readCardLabels } from "../../../../../server/label-limits";
 import { withReadableCard } from "../../../../../server/reviewer-access";
 import { cardLabels } from "../../../../../server/schema";
 
@@ -10,8 +10,12 @@ type Context = { params: Promise<{ cardId: string }> };
 export function GET(request: Request, { params }: Context) {
   return handleApi(request, async (userId) => {
     const { cardId } = await params;
-    return withReadableCard(userId, cardId, async (db, { card, boardId }) =>
-      Response.json(await readCardLabels(db, card.id, boardId)));
+    const after = new URL(request.url).searchParams.get("after");
+    return withReadableCard(userId, cardId, async (db, { card, boardId }) => {
+      if (after === null) return Response.json(await readCardLabels(db, card.id, boardId));
+      const rows = await readCardLabels(db, card.id, boardId, cardLabelLimit + 1, after ? pathId(after) : undefined);
+      return Response.json(labelPage(rows, cardLabelLimit), { headers: { "Cache-Control": "no-store" } });
+    });
   });
 }
 

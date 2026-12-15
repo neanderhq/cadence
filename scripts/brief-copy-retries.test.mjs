@@ -236,7 +236,8 @@ test('copy maintenance preserves retries without delaying authenticated reads', 
       const { labelsPerPage, loadBoardPageData } = requireTsx('../server/board-card-page.ts', import.meta.url);
       const { labelSelectionLimit } = requireTsx('../lib/board-filters.ts', import.meta.url);
       const { GET: getCatalog, POST: createLabel } = requireTsx('../app/api/boards/[boardId]/labels/route.ts', import.meta.url);
-      const { GET: getAssigned, POST: assignLabel } = requireTsx('../app/api/cards/[cardId]/labels/route.ts', import.meta.url);
+      const { POST: searchCatalog } = requireTsx('../app/api/boards/[boardId]/labels/search/route.ts', import.meta.url);
+      const { GET: getAssigned, POST: assignLabel, DELETE: removeLabel } = requireTsx('../app/api/cards/[cardId]/labels/route.ts', import.meta.url);
       const { POST: getCardPage } = requireTsx('../app/api/boards/[boardId]/card-page/route.ts', import.meta.url);
       const reviewer = 'fixture-reviewer';
       const reviewerCookie = 'fixture-reviewer-session';
@@ -250,6 +251,9 @@ test('copy maintenance preserves retries without delaying authenticated reads', 
       const requestAssignment = labelId =>
         assignLabel(apiRequest(cardLabelsPath, 'POST', { labelId }), cardContext);
       const catalog = () => getCatalog(apiRequest(catalogPath, 'GET'), boardContext);
+      const search = (body, cookie) => searchCatalog(apiRequest(catalogPath + '/search', 'POST', body, cookie), boardContext);
+      const assignedPage = (after, cookie) =>
+        getAssigned(apiRequest(cardLabelsPath + '?after=' + after, 'GET', undefined, cookie), cardContext);
       const catalogCount = async () => (await client.query('SELECT count(*)::int AS count FROM labels WHERE board_id=$1',
         [board.id])).rows[0].count;
       const assignments = async cardId => (await client.query(
@@ -303,20 +307,46 @@ test('copy maintenance preserves retries without delaying authenticated reads', 
       const visibleCatalog = await overCatalogLimit.json();
       assert.equal(visibleCatalog.length, boardLabelLimit);
       assert.ok(visibleCatalog.every(label => label.boardId === board.id && label.id !== extraLabel.id));
+      const foundExtra = await search({ query: 'zzz fixture label' });
+      assert.equal(foundExtra.status, 200);
+      const result = await foundExtra.json();
+      assert.deepEqual(result.labels.map(label => label.id), [extraLabel.id]);
+      assert.equal(result.exact.id, extraLabel.id);
+      assert.equal(result.next, null);
+      const firstCatalogPage = await (await search({ query: 'fixture' })).json();
+      assert.equal(firstCatalogPage.labels.length, 20);
+      assert.ok(firstCatalogPage.next);
+      const nextCatalogPage = await (await search({ query: 'fixture', after: firstCatalogPage.next })).json();
+      assert.equal(nextCatalogPage.labels.length, 20);
+      assert.ok(nextCatalogPage.labels.every(label => label.boardId === board.id && label.id > firstCatalogPage.next));
+      assert.deepEqual((await (await search({ query: 'Other board label' })).json()).labels, []);
+      assert.equal((await search({ query: 'fixture', after: firstCatalogPage.next }, reviewerCookie)).status, 404);
+      assert.equal((await search({ after: 'invalid-cursor' })).status, 400);
       assert.equal((await requestLabel('Over-capacity fixture label')).status, 409);
       assert.equal((await requestAssignment(fixtureLabels.at(-1).id)).status, 409);
       assert.equal((await replay({ requestId: randomUUID(), title: 'Fixture copy above capacity', listId: list.id })).status, 409);
 
       const allAssignments = await assignments(source.id);
       assert.equal(allAssignments.length, cardLabelLimit + 1);
+      const cursor = allAssignments[cardLabelLimit - 1];
+      const omitted = allAssignments.at(-1);
       for (const cookie of [undefined, reviewerCookie]) {
         const response = await getAssigned(apiRequest(cardLabelsPath, 'GET', undefined, cookie), cardContext);
         assert.equal(response.status, 200);
         const assigned = await response.json();
         assert.deepEqual(assigned.map(label => label.id), allAssignments.slice(0, cardLabelLimit));
         assert.ok(assigned.every(label => label.boardId === board.id));
+        const first = await (await assignedPage('', cookie)).json();
+        assert.deepEqual(first.labels, assigned);
+        assert.equal(first.next, cursor);
+        const later = await assignedPage(first.next, cookie);
+        assert.equal(later.status, 200);
+        const last = await later.json();
+        assert.deepEqual(last.labels.map(label => label.id), [omitted]);
+        assert.equal(last.labels[0].boardId, board.id);
+        assert.equal(last.next, null);
       }
-      const omitted = allAssignments.at(-1);
+      assert.equal((await assignedPage('invalid-cursor')).status, 400);
       const selected = fixtureLabels.slice(-(labelSelectionLimit - 3)).map(label => label.id);
       const page = await getCardPage(apiRequest(cardPagePath, 'POST', {
         labelPage: 2, labelIds: [...selected, omitted, extraLabel.id, otherLabel.id],
@@ -337,9 +367,19 @@ test('copy maintenance preserves retries without delaying authenticated reads', 
       await client.query('UPDATE cards SET archived=true WHERE id=$1', [source.id]);
       assert.equal((await getAssigned(apiRequest(cardLabelsPath, 'GET', undefined, reviewerCookie), cardContext)).status, 404);
       assert.equal((await getAssigned(apiRequest(cardLabelsPath, 'GET'), cardContext)).status, 200);
+      assert.equal((await assignedPage(cursor, reviewerCookie)).status, 404);
+      assert.equal((await assignedPage(cursor)).status, 200);
       const reviewerData = await loadBoardPageData(db, board.id, false, 1, { labelIds: [otherLabel.id] }, 1);
       assert.deepEqual(reviewerData.labels, []);
       assert.ok(reviewerData.columns.flatMap(column => column.cards).every(card => card.id !== source.id));
+      await client.query('UPDATE cards SET archived=false WHERE id=$1', [source.id]);
+      await client.query('DELETE FROM board_reviewers WHERE board_id=$1 AND reviewer_id=$2', [board.id, reviewer]);
+      assert.equal((await assignedPage(cursor, reviewerCookie)).status, 404);
+
+      assert.equal((await removeLabel(apiRequest(cardLabelsPath, 'DELETE', { labelId: omitted }), cardContext)).status, 204);
+      const afterRemoval = await replay({ requestId: randomUUID(), title: 'Fixture copy after removing a legacy label', listId: list.id });
+      assert.equal(afterRemoval.status, 201);
+      assert.deepEqual(await assignments((await afterRemoval.json()).card.id), allAssignments.slice(0, cardLabelLimit));
     });
   } finally {
     if (previousUrl === undefined) delete process.env.DATABASE_URL;
