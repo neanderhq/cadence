@@ -127,11 +127,6 @@ function SortableCard({ card, column, columns, busy, onOpen, onMove, formatDueDa
         onClick={(event) => { if (!isInteractiveTarget(event.target, event.currentTarget) && !suppressOpen()) onOpen(); }}>
         <div className="task-card-topline">
           {card.labels.length > 0 && <div className="label-row">{card.labels.map((label) => <Badge variant="secondary" className="label-chip" key={label.id}><span className="label-filter-dot" style={{ backgroundColor: label.color }} />{label.name}</Badge>)}</div>}
-          <DialogTrigger asChild>
-            <Button variant="ghost" size="icon" className="card-move-trigger" type="button" aria-label={`Move to: ${card.title}`} title="Move to">
-              <MoreHorizontal aria-hidden="true" size={16} />
-            </Button>
-          </DialogTrigger>
         </div>
         <button ref={setActivatorNodeRef} type="button" {...attributes} id={CARD_TRIGGER_PREFIX + card.id} aria-roledescription="draggable card" className="task-card-content task-card-open task-card-open-button block w-full py-1 text-left"
           onKeyDown={(event) => { if (event.key !== "Enter") listeners?.onKeyDown?.(event); }}
@@ -142,6 +137,11 @@ function SortableCard({ card, column, columns, busy, onOpen, onMove, formatDueDa
             {card.commentCount > 0 && <span className="meta-count"><MessageSquare aria-hidden="true" size={14} /> <span aria-hidden="true">{card.commentCount}</span><span className="visually-hidden">{card.commentCount === 1 ? "1 comment" : `${card.commentCount} comments`}</span></span>}
           </span>}
         </button>
+          <DialogTrigger asChild>
+            <Button variant="ghost" size="icon" className="card-move-trigger" type="button" aria-describedby={CARD_TRIGGER_PREFIX + card.id} title="Move to">
+              <span className="visually-hidden">Move to</span><MoreHorizontal aria-hidden="true" size={16} />
+            </Button>
+          </DialogTrigger>
       </Card>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-sm">
         <DialogHeader>

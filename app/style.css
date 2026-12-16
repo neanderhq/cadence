@@ -271,11 +271,13 @@ html { min-height: 100%; }
 .card-drag-handle:active { cursor: grabbing; }
 .task-card-title { display: block; color: var(--foreground); font-size: 0.875rem; font-weight: 500; line-height: 1.5; overflow-wrap: anywhere; }
 .task-card:hover .task-card-title, .task-card-open:hover .task-card-title { text-decoration: underline; text-underline-offset: 4px; }
-.task-card .card-move-trigger { margin-left: auto; flex-shrink: 0; color: var(--muted-foreground); }
+.task-card-topline { padding-inline-end: 36px; min-height: 32px; }
+.task-card .card-move-trigger { position: absolute; inset-inline-end: 6px; top: 6px; flex-shrink: 0; color: var(--muted-foreground); }
 @media (hover: hover) and (pointer: fine) {
   .task-card:not(:hover, :focus-within) .card-move-trigger:not([data-state=open]) { opacity: 0; }
 }
 @media (pointer: coarse), (max-width: 640px) {
+  .task-card-topline { padding-inline-end: 44px; min-height: 40px; }
   .task-card .card-move-trigger { min-width: 44px; min-height: 44px; }
 }
 .card-move-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
