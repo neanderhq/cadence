@@ -137,9 +137,11 @@ function SortableCard({ card, column, columns, busy, onOpen, onMove, formatDueDa
             {card.commentCount > 0 && <span className="meta-count"><MessageSquare aria-hidden="true" size={14} /> <span aria-hidden="true">{card.commentCount}</span><span className="visually-hidden">{card.commentCount === 1 ? "1 comment" : `${card.commentCount} comments`}</span></span>}
           </span>}
         </button>
-        <div className="card-move-details">
-          <DialogTrigger asChild><Button variant="ghost" className="mt-1" type="button">Move to</Button></DialogTrigger>
-        </div>
+          <DialogTrigger asChild>
+            <Button variant="ghost" size="icon" className="card-move-trigger" type="button" aria-describedby={CARD_TRIGGER_PREFIX + card.id} title="Move to">
+              <span className="visually-hidden">Move to</span><MoreHorizontal aria-hidden="true" size={16} />
+            </Button>
+          </DialogTrigger>
       </Card>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-sm">
         <DialogHeader>
@@ -548,6 +550,8 @@ export function BoardClient({
     }
   }
 
+  const dragPointerY = useRef<number | null>(null);
+
   function proposedInsertion(event: DragOverEvent | DragEndEvent) {
     if (!event.over || event.active.data.current?.type !== "card") return null;
     if (event.active.id === event.over.id) return null;
@@ -555,7 +559,9 @@ export function BoardClient({
     const listId = event.over.data.current?.listId as string | undefined;
     if (!listId) return null;
     const activeRect = event.active.rect.current.translated;
-    const center = activeRect ? activeRect.top + activeRect.height / 2 : event.over.rect.top;
+    // A card grabbed near its bottom can straddle the target midpoint.
+    // Use the pointer for mouse and touch, and the translated center for keyboard moves.
+    const center = dragPointerY.current ?? (activeRect ? activeRect.top + activeRect.height / 2 : event.over.rect.top);
     let after = center > event.over.rect.top + event.over.rect.height / 2;
     const scopedInsertion = (overId: string | null, after: boolean): (CardInsertion & { anchor: CardMoveAnchor | "end" }) | null => {
       const slot = cardInsertion(columns, filteredColumns, cardId, listId, overId, after);
@@ -888,7 +894,10 @@ export function BoardClient({
         </div><Button variant="ghost" className="button-quiet" type="button" onClick={clearFilters}>Clear filters</Button></div>}
       <section className="board-scroll" aria-label={`${boardName} lists`}>
         {columns.length === 0 ? <div className="empty-board-state"><h2>No lists yet</h2><p>Add a list to start organizing your cards.</p><Button autoFocus variant="default" className="button-primary" type="button" disabled={busy} onClick={openListComposer}><Plus aria-hidden="true" />Add a list</Button>{addListForm}</div> : <div className="list-track">
-          <DndContext id={dndContextId} sensors={sensors} collisionDetection={boardCollision} onDragStart={(event) => { dragActive.current = true; setDraggingCardId(event.active.data.current?.type === "card" ? String(event.active.id) : null); }} onDragMove={(event) => setInsertion(proposedInsertion(event))} onDragOver={(event) => setInsertion(proposedInsertion(event))} onDragCancel={resetDrag} onDragEnd={finishDrag}>
+          <DndContext id={dndContextId} sensors={sensors} collisionDetection={(args) => {
+            dragPointerY.current = args.pointerCoordinates?.y ?? null;
+            return boardCollision(args);
+          }} onDragStart={(event) => { dragActive.current = true; setDraggingCardId(event.active.data.current?.type === "card" ? String(event.active.id) : null); }} onDragMove={(event) => setInsertion(proposedInsertion(event))} onDragOver={(event) => setInsertion(proposedInsertion(event))} onDragCancel={resetDrag} onDragEnd={finishDrag}>
             <SortableContext items={columns.map((column) => `column:${column.id}`)} strategy={horizontalListSortingStrategy}>
             {filteredColumns.map((column, index) => (
               <SortableColumn key={column.id} column={column} busy={busy}>

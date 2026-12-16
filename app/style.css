@@ -202,7 +202,7 @@ html { min-height: 100%; }
 .card-meta { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; margin-top: .7rem; color: var(--muted-foreground); font-size: 0.875rem; }
 .due-badge, .meta-count { display: inline-flex; align-items: center; gap: .25rem; }
 .due-badge { padding: .15rem .42rem; border-radius: var(--radius); color: var(--muted-foreground); background: var(--background); font-weight: 600; }
-.due-badge.is-overdue { color: var(--destructive-foreground); background: var(--destructive); }
+.due-badge.is-overdue { color: color-mix(in srgb, var(--destructive) 72%, var(--foreground)); background: color-mix(in srgb, var(--destructive) 10%, var(--background)); }
 .meta-count { color: var(--muted-foreground); }
 .add-card-form { display: grid; flex: 0 0 auto; gap: .5rem; margin-top: 0; padding: 12px 10px 10px; border-top: 1px solid var(--border); }
 
@@ -271,7 +271,15 @@ html { min-height: 100%; }
 .card-drag-handle:active { cursor: grabbing; }
 .task-card-title { display: block; color: var(--foreground); font-size: 0.875rem; font-weight: 500; line-height: 1.5; overflow-wrap: anywhere; }
 .task-card:hover .task-card-title, .task-card-open:hover .task-card-title { text-decoration: underline; text-underline-offset: 4px; }
-.card-move-details { margin-top: .18rem; border-top: 1px solid var(--border); }
+.task-card-topline { padding-inline-end: 36px; min-height: 32px; }
+.task-card .card-move-trigger { position: absolute; inset-inline-end: 6px; top: 6px; flex-shrink: 0; color: var(--muted-foreground); }
+@media (hover: hover) and (pointer: fine) {
+  .task-card:not(:hover, :focus-within) .card-move-trigger:not([data-state=open]) { opacity: 0; }
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .task-card-topline { padding-inline-end: 44px; min-height: 40px; }
+  .task-card .card-move-trigger { min-width: 44px; min-height: 44px; }
+}
 .card-move-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 .card-move-form label, .move-card-form label { display: grid; gap: .18rem; color: var(--muted-foreground); font-size: 0.875rem; font-weight: 600; }
 .card-move-form select, .move-card-form select { min-width: 0; }
@@ -542,4 +550,31 @@ body:has(main.auth-page) { background: #f5f5f5; }
   .filter-empty { flex-wrap: wrap; gap: .4rem; }
   .filter-chips { display: flex; gap: .3rem; min-width: 0; max-width: 100%; overflow-x: auto; }
   .filter-chips button { flex: none; max-width: 100%; }
+}
+
+/* Account form resilience for long addresses and narrow screens. */
+.auth-card :where(form, fieldset, [role="alert"], [role="status"], p, h1, label) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.auth-card :is(a, button):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+@media (max-width: 640px) {
+  .auth-card :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, select) {
+    min-height: 44px;
+    font-size: 16px;
+    max-width: 100%;
+  }
+  .auth-card :is(button, a):not([aria-label]) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    min-height: 44px;
+  }
+  .auth-card a:not([aria-label]):not([data-slot="button"]) {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+  }
 }
