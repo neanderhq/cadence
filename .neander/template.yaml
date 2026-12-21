@@ -1,7 +1,7 @@
 contract_version: 1
 minimum_neander_release: "2026.12.1796554755"
 id: content-board
-title: Cadence
+title: Content Calendar
 description: Plan editorial work on private boards, schedule deadlines on a calendar, reuse briefs, and collect feedback from a reviewer you choose.
 category: Marketing
 best_for: Marketing teams and creators planning campaigns and reviewing content
@@ -13,7 +13,7 @@ features:
   - Labels, due dates, and checklists
   - Board search, filters, and archive
 included:
-  - Cadence content planning workspace
+  - Content Calendar content planning workspace
   - Fictional marketing board with sample cards, labels, and checklists
   - PostgreSQL migrations for boards, brief copies, and reviewer grants
 thumbnail: .neander/thumbnail.png
