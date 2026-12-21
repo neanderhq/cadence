@@ -53,7 +53,7 @@ test('managed exchanges enforce admission and lease budgets while preserving sig
   let now = Date.now();
   const clock = t.mock.method(Date, 'now', () => now);
   const { POST, DELETE } = requireTsx('../app/api/auth/managed/route.ts', import.meta.url);
-  const { getAuth, tenantAuth } = requireTsx('../server/auth.ts', import.meta.url);
+  const { getAuth, sessionId, tenantAuth } = requireTsx('../server/auth.ts', import.meta.url);
   const { getDb } = requireTsx('../server/db.ts', import.meta.url);
   pool = getDb().$client;
   const native = Object.getPrototypeOf(tenantAuth());
@@ -98,7 +98,7 @@ test('managed exchanges enforce admission and lease budgets while preserving sig
   const signedIn = value => getAuth().api.getSession({ headers: new Headers({ cookie: value }) });
   const counts = async () => (await db.query(`SELECT
     (SELECT count(*)::int FROM session) AS leases,
-    (SELECT count(*)::int FROM verification) AS issuances`)).rows[0];
+    (SELECT count(*)::int FROM verification WHERE identifier LIKE 'cadence-session:%') AS issuances`)).rows[0];
 
   const repeated = await Promise.all(Array.from({ length: 4 }, () => exchange('first-fixture-token')));
   assert.deepEqual(repeated.map(response => response.status).sort(), [200, 409, 409, 409]);
@@ -249,4 +249,117 @@ test('managed exchanges enforce admission and lease budgets while preserving sig
   assert.ok(await signedIn(cookie(fresh)));
   assert.deepEqual(await counts(), { leases: 1, issuances: 1 });
   clock.mock.restore();
+
+  await t.test('live session validation coalesces provider calls and enforces shared budgets', async (t) => {
+    const { GET } = requireTsx('../app/api/me/route.ts', import.meta.url);
+    const { GET: getBoards } = requireTsx('../app/api/boards/route.ts', import.meta.url);
+    const fixtureEmail = uid => uid + '@example.invalid';
+    const lease = async (uid, suffix = '', createdAt = '2026-01-02') => {
+      const token = uid + suffix;
+      await db.query(`INSERT INTO "user" (id, name, email, email_verified, native_identity)
+        VALUES ($1, $1, $2, true, $3) ON CONFLICT DO NOTHING`, [uid, fixtureEmail(uid), 'fixture/' + uid]);
+      await db.query(`INSERT INTO session (id, token, user_id, created_at, expires_at)
+        VALUES ($1, $1, $2, $3::timestamp, '2099-01-01')`, [sessionId(token), uid, createdAt]);
+      return 'cadence.fixture.session=' + token;
+    };
+    const me = cookie => GET(new Request(origin + '/api/me', { headers: { cookie } }));
+    const editor = await lease('lookup-editor');
+    const olderLease = await lease('lookup-editor', '-old', '2026-01-01');
+    const independent = await lease('lookup-independent');
+    const held = Promise.withResolvers();
+    const editorEntered = Promise.withResolvers();
+    const allLeasesRead = Promise.withResolvers();
+    const burstSize = 12;
+    let burstLeasesRead = 0;
+    const query = pool.query.bind(pool);
+    const observeReads = t.mock.method(pool, 'query', async (statement, params) => {
+      const result = await query(statement, params);
+      if (params?.[0] === sessionId('lookup-editor-old') && ++burstLeasesRead === burstSize) allLeasesRead.resolve();
+      return result;
+    });
+    const defaultUser = uid => ({ email: fixtureEmail(uid), emailVerified: true, disabled: false });
+    let editorState = { tokensValidAfterTime: '2026-01-01T12:00:00Z' };
+    let holdEditor = true;
+    const getUser = uid => {
+      if (uid !== 'lookup-editor') return defaultUser(uid);
+      return { ...defaultUser(uid), ...editorState };
+    };
+    const lookup = t.mock.method(native, 'getUser', async uid => {
+      if (uid === 'lookup-editor' && holdEditor) {
+        editorEntered.resolve();
+        await held.promise;
+      }
+      return getUser(uid);
+    });
+
+    const firstLookup = me(editor);
+    let burst = [];
+    try {
+      await Promise.race([editorEntered.promise, firstLookup]);
+      burst = Array.from({ length: burstSize }, () => me(olderLease));
+      await allLeasesRead.promise;
+      assert.equal((await me(independent)).status, 200);
+      assert.equal(lookup.mock.calls.filter(call => call.arguments[0] === 'lookup-editor').length, 1);
+    } finally {
+      holdEditor = false;
+      held.resolve();
+      observeReads.mock.restore();
+    }
+    assert.equal((await firstLookup).status, 200);
+    assert.deepEqual((await Promise.all(burst)).map(response => response.status), Array(burstSize).fill(401));
+    assert.equal(lookup.mock.calls.filter(call => call.arguments[0] === 'lookup-editor').length, 1);
+
+    const budgetId = 'cadence-live-validation:fixture';
+    await db.query("UPDATE verification SET expires_at = '2099-01-01' WHERE id = $1", [budgetId]);
+    for (const state of [{ disabled: true }, { emailVerified: false }, { tokensValidAfterTime: '2026-01-03T00:00:00Z' }]) {
+      editorState = state;
+      assert.equal((await me(editor)).status, 401, 'Completed provider results are not reused');
+    }
+    editorState = {};
+    for (let call = 4; call < 32; call++) assert.equal((await me(editor)).status, 200);
+    const editorCalls = () => lookup.mock.calls.filter(call => call.arguments[0] === 'lookup-editor').length;
+    assert.equal(editorCalls(), 32);
+    const limited = await me(editor);
+    assert.equal(limited.status, 429);
+    assert.equal(limited.headers.get('retry-after'), '5');
+    assert.equal(editorCalls(), 32);
+    assert.equal((await me(independent)).status, 200);
+
+    const third = await lease('lookup-third');
+    await db.query(`UPDATE verification SET value = jsonb_set(value::jsonb, '{total}', '159')::text
+      WHERE id = $1`, [budgetId]);
+    const beforeTenantLimit = lookup.mock.callCount();
+    const finalAdmissions = await Promise.all([me(independent), me(third)]);
+    assert.deepEqual(finalAdmissions.map(response => response.status).sort(), [200, 429]);
+    assert.equal(lookup.mock.callCount(), beforeTenantLimit + 1);
+    const boards = await getBoards(new Request(origin + '/api/boards', { headers: { cookie: third } }));
+    assert.equal(boards.status, 429);
+    assert.equal(boards.headers.get('retry-after'), '5');
+
+    await db.query("UPDATE verification SET expires_at = now() - interval '1 second' WHERE id = $1", [budgetId]);
+    assert.equal((await me(editor)).status, 200, 'An elapsed window restores admission');
+
+    const slots = Array.from({ length: 8 }, (_, index) => 'lookup-held-' + index);
+    const cookies = await Promise.all(slots.map(uid => lease(uid)));
+    const allSlotsHeld = Promise.withResolvers();
+    const releaseSlots = Promise.withResolvers();
+    let slotsEntered = 0;
+    lookup.mock.mockImplementation(async uid => {
+      if (slots.includes(uid)) {
+        if (++slotsEntered === slots.length) allSlotsHeld.resolve();
+        await releaseSlots.promise;
+      }
+      return getUser(uid);
+    });
+    const pending = cookies.map(me);
+    try {
+      await Promise.race([allSlotsHeld.promise, ...pending]);
+      assert.equal(slotsEntered, slots.length);
+      assert.equal((await me(independent)).status, 429);
+    } finally {
+      releaseSlots.resolve();
+    }
+    assert.deepEqual((await Promise.all(pending)).map(response => response.status), Array(slots.length).fill(200));
+    assert.equal((await me(independent)).status, 200, 'Completed calls free their slots');
+  });
 });

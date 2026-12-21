@@ -48,6 +48,7 @@ test('managed sign-in requires a verified address before claiming email or issui
     async query(statement, parameters) {
       const text = typeof statement === 'string' ? statement : statement.text;
       try {
+        if (/^\s*insert into "verification" as budget/i.test(text)) return { rows: [{ id: 'fixture-budget' }] };
         if (/^(select .* from|insert into|delete from) "verification"/i.test(text) ||
             /^delete from "session".*(select .* from "session")/i.test(text)) return { rows: [] };
         const expected = queries.shift();
