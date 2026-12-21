@@ -240,7 +240,9 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
     const previous = card[field];
     setCard((current) => current ? { ...current, [field]: value } : current);
     try {
-      const saved = await apiRequest<DetailCard>(`/api/cards/${cardId}`, { method: "PATCH", body: JSON.stringify({ [field]: value }) });
+      const saved = await apiRequest<DetailCard>(`/api/cards/${cardId}`, {
+        method: "PATCH", body: JSON.stringify({ [field]: value }), retryBoardBusy: true,
+      });
       setCard((current) => current ? { ...current, [field]: saved[field] } : current);
       if (field === "dueDate") onCardChange?.(cardId, { dueDate: saved.dueDate });
       if (field === "archived") {
@@ -281,7 +283,9 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
     setTextErrors((current) => ({ ...current, [field]: undefined }));
     textQueue.current = textQueue.current.then(async () => {
       try {
-        const saved = await apiRequest<DetailCard>(`/api/cards/${cardId}`, { method: "PATCH", body: JSON.stringify({ [field]: value }) });
+        const saved = await apiRequest<DetailCard>(`/api/cards/${cardId}`, {
+          method: "PATCH", body: JSON.stringify({ [field]: value }), retryBoardBusy: true,
+        });
         savedText.current[field] = saved[field];
         failedText.current.delete(field);
         setCard((current) => current ? { ...current, [field]: saved[field] } : current);
@@ -359,7 +363,7 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
       await textQueue.current;
       if (failedText.current.has("description")) throw new Error("Save the description before copying the brief.");
       const result = await apiRequest<BriefCopyResult>(`/api/cards/${cardId}/copy`, {
-        method: "POST", body: JSON.stringify({ title, listId, requestId }),
+        method: "POST", body: JSON.stringify({ title, listId, requestId }), retryBoardBusy: true,
       });
       onBriefCopied?.(result);
     } finally {

@@ -538,7 +538,9 @@ export function BoardClient({
       const move = !pageBacked || !relative ? { listId: destinationId, position }
         : relative !== "end" ? { listId: destinationId, placement: relative.side, anchorId: relative.cardId }
         : { listId: destinationId, placement: "end" };
-      await apiRequest(`/api/cards/${cardId}/move`, { method: "POST", body: JSON.stringify(move) });
+      await apiRequest(`/api/cards/${cardId}/move`, {
+        method: "POST", body: JSON.stringify(move), retryBoardBusy: true,
+      });
       refreshPage();
     } catch (requestError) {
       setColumns(previous);
