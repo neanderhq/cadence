@@ -922,7 +922,7 @@ export async function verifyCardExperience(browser, context, origin, board, firs
       const [savedTitle, savedDate] = await Promise.all([
         page.waitForResponse(response => isOverlappingTitle(response.request())),
         dateResponse(200),
-        Promise.all([dateResponse(503), editor.getByLabel("Due date", { exact: true }).fill(deadline)])
+        Promise.all([dateResponse(503), editor.locator('input[aria-label="Due date"]').fill(deadline)])
           .then(() => releaseOverlappingTitle.resolve()),
       ]);
       assert.equal(savedTitle.status(), 200, await savedTitle.text());
