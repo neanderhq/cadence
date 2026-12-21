@@ -894,39 +894,39 @@ export async function verifyCardExperience(browser, context, origin, board, firs
     const releaseOverlappingTitle = Promise.withResolvers();
     const dateWrites = [];
     const overlap = async route => {
-      if (route.request().method() === "PATCH") {
-        const body = route.request().postDataJSON();
-        if (body.title === overlappingTitle) await releaseOverlappingTitle.promise;
-        if ("dueDate" in body) {
-          dateWrites.push(body.dueDate);
-          if (dateWrites.length === 1) {
-            await route.fulfill({
-              status: 503,
-              headers: { "Retry-After": "1", "X-Cadence-Board-Busy": "1" },
-              json: { error: "This board is busy. Try again shortly." },
-            });
-            return;
-          }
-        }
+      const request = route.request();
+      if (request.method() !== "PATCH") return route.fallback();
+      const body = request.postDataJSON();
+      if (body.title === overlappingTitle) {
+        await releaseOverlappingTitle.promise;
+        return route.fulfill({ response: await route.fetch() });
       }
-      await route.continue();
+      if (!("dueDate" in body)) return route.fallback();
+      dateWrites.push(body.dueDate);
+      if (dateWrites.length !== 1) return route.fallback();
+      return route.fulfill({
+        status: 503,
+        headers: { "Retry-After": "1", "X-Cadence-Board-Busy": "1" },
+        json: { error: "This board is busy. Try again shortly." },
+      });
     };
     await page.route(cardPath, overlap);
     try {
-      const pendingTitle = page.waitForRequest(isTitleWrite);
+      const isOverlappingTitle = request => isTitleWrite(request) && request.postDataJSON().title === overlappingTitle;
       await editor.getByRole('button', { name: /, edit title$/ }).dblclick();
       await editTitle.fill(overlappingTitle);
-      await editTitle.press("Tab");
-      await pendingTitle;
+      await Promise.all([page.waitForRequest(isOverlappingTitle), editTitle.press("Tab")]);
       const dateResponse = status => page.waitForResponse(response =>
         response.url() === cardPath && response.status() === status &&
         response.request().method() === "PATCH" && response.request().postDataJSON().dueDate === deadline);
-      const busy = dateResponse(503);
-      const saved = dateResponse(200);
-      await editor.getByLabel("Due date", { exact: true }).fill(deadline);
-      await busy;
-      releaseOverlappingTitle.resolve();
-      await saved;
+      const [savedTitle, savedDate] = await Promise.all([
+        page.waitForResponse(response => isOverlappingTitle(response.request())),
+        dateResponse(200),
+        Promise.all([dateResponse(503), editor.getByLabel("Due date", { exact: true }).fill(deadline)])
+          .then(() => releaseOverlappingTitle.resolve()),
+      ]);
+      assert.equal(savedTitle.status(), 200, await savedTitle.text());
+      await savedDate.finished();
       await expect(editor.getByRole("status")).toHaveText("All changes saved");
       assert.deepEqual(dateWrites, [deadline, deadline]);
       const persisted = await (await context.request.get(cardPath)).json();
@@ -934,7 +934,7 @@ export async function verifyCardExperience(browser, context, origin, board, firs
       assert.equal(persisted.dueDate.slice(0, 10), deadline);
     } finally {
       releaseOverlappingTitle.resolve();
-      await page.unroute(cardPath, overlap);
+      await page.unrouteAll({ behavior: "wait" });
     }
 
     const refuseTextWrites = async route => {
