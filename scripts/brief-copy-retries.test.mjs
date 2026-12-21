@@ -145,11 +145,18 @@ test('copy maintenance preserves retries without delaying authenticated reads', 
       assert.equal(row.copy_id, null);
       assert.match(row.title, /^\d{4}-\d\d-\d\dT[\d:.]+Z\|[0-9a-f]{64}$/);
     }
-    const results = await Promise.allSettled([submit(legacy), submit(current), submit(current)]);
-    for (const result of results) {
+    const requests = [legacy, current, current];
+    const results = await Promise.allSettled(requests.map(submit));
+    for (const [index, result] of results.entries()) {
       assert.equal(result.status, 'rejected');
-      assert.equal(result.reason.status, 409);
-      assert.match(result.reason.message, /earlier copy is no longer active/);
+      const checkDeletedCopy = { status: 409, message: /earlier copy is no longer active/ };
+      if (result.reason.status === 503) {
+        assert.equal(result.reason.headers['Retry-After'], '1');
+        await assert.rejects(submit(requests[index]), checkDeletedCopy);
+      } else {
+        assert.match(result.reason.message, checkDeletedCopy.message);
+        assert.equal(result.reason.status, checkDeletedCopy.status);
+      }
     }
     const { rows: remaining } = await client.query('SELECT id FROM cards WHERE list_id = $1', [list.id]);
     assert.deepEqual(remaining, [source]);

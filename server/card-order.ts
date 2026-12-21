@@ -3,16 +3,13 @@ import type { CardMoveAnchor } from "@/lib/board-drag";
 import { labelsPerPage } from "../lib/board-filters";
 import { cardLabelLimit } from "../lib/label-pages";
 import { ApiError } from "./api";
+import { lockBoard, type BoardTransaction } from "./board-lock";
 import { maintainCopyRequests, scrubLegacyCopyRequests } from "./brief-copy-retries";
 import { clearedCopyRequestId, copyRequestFingerprint, copyRequestState, usesLegacyCopyRetryFormat } from "./brief-copy-state.mjs";
 import { getDb } from "./db";
 import { boards, briefCopies, cardLabels, cards, checklistItems, comments, labels, lists } from "./schema";
 
-async function lockBoard(transaction: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0], boardId: string) {
-  await transaction.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${boardId}, 1))`);
-}
-
-async function orderedCardIds(transaction: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0], listId: string) {
+async function orderedCardIds(transaction: BoardTransaction, listId: string) {
   const rows = await transaction.select({ id: cards.id, archived: cards.archived }).from(cards)
     .where(eq(cards.listId, listId)).orderBy(asc(cards.position), asc(cards.id));
   return {
@@ -21,13 +18,13 @@ async function orderedCardIds(transaction: Parameters<Parameters<ReturnType<type
   };
 }
 
-async function persistOrder(transaction: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0], listId: string, cardIds: string[]) {
+async function persistOrder(transaction: BoardTransaction, listId: string, cardIds: string[]) {
   for (const [position, id] of cardIds.entries()) {
     await transaction.update(cards).set({ listId, position }).where(eq(cards.id, id));
   }
 }
 
-async function ownedBoardCard(transaction: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0], userId: string, cardId: string) {
+async function ownedBoardCard(transaction: BoardTransaction, userId: string, cardId: string) {
   const [card] = await transaction.select({ id: cards.id, listId: cards.listId, boardId: lists.boardId, archived: cards.archived })
     .from(cards).innerJoin(lists, eq(cards.listId, lists.id)).innerJoin(boards, eq(lists.boardId, boards.id))
     .where(and(eq(cards.id, cardId), eq(boards.ownerId, userId))).limit(1);
@@ -35,45 +32,64 @@ async function ownedBoardCard(transaction: Parameters<Parameters<ReturnType<type
   return card;
 }
 
-export async function moveBoardCard(userId: string, cardId: string, destinationListId: string | undefined, requestedPosition: number | undefined, anchor?: CardMoveAnchor) {
+function withOwnedBoardCard<T>(
+  userId: string,
+  cardId: string,
+  mutate: (transaction: BoardTransaction, card: Awaited<ReturnType<typeof ownedBoardCard>>) => Promise<T>,
+) {
   return getDb().transaction(async (transaction) => {
-    const currentCard = await ownedBoardCard(transaction, userId, cardId);
-    await lockBoard(transaction, currentCard.boardId);
-    const card = await ownedBoardCard(transaction, userId, cardId);
-    const targetListId = destinationListId ?? card.listId;
-    const [target] = await transaction.select({ id: lists.id, boardId: lists.boardId }).from(lists)
-      .innerJoin(boards, eq(lists.boardId, boards.id))
-      .where(and(eq(lists.id, targetListId), eq(boards.ownerId, userId))).limit(1);
-    if (!target || target.boardId !== card.boardId) throw new ApiError(404, "Resource not found.");
-
-    const sourceOrder = await orderedCardIds(transaction, card.listId);
-    const sourceIds = [...sourceOrder.active, ...sourceOrder.archived];
-    if (!sourceIds.includes(card.id)) throw new ApiError(404, "Resource not found.");
-    const sourceActive = sourceOrder.active.filter((id) => id !== card.id);
-    const sourceArchived = sourceOrder.archived.filter((id) => id !== card.id);
-
-    const changingLists = target.id !== card.listId;
-    const targetOrder = changingLists
-      ? await orderedCardIds(transaction, target.id)
-      : { active: sourceActive, archived: sourceArchived };
-    if (changingLists && targetOrder.active.length + targetOrder.archived.length >= 500) {
-      throw new ApiError(400, "You can have up to 500 cards per list.");
-    }
-    const destination = card.archived ? targetOrder.archived : targetOrder.active;
-    let position = requestedPosition ?? destination.length;
-    if (anchor) {
-      const index = destination.indexOf(anchor.cardId);
-      if (index === -1) throw new ApiError(409, "That card moved. Reload the board and try again.");
-      position = anchor.side === "before" ? index : index + 1;
-    }
-    destination.splice(Math.min(position, destination.length), 0, card.id);
-    if (changingLists) {
-      await persistOrder(transaction, card.listId, [...sourceActive, ...sourceArchived]);
-    }
-    await persistOrder(transaction, target.id, [...targetOrder.active, ...targetOrder.archived]);
-    const [updated] = await transaction.select().from(cards).where(eq(cards.id, card.id)).limit(1);
-    return updated;
+    const { boardId } = await ownedBoardCard(transaction, userId, cardId);
+    await lockBoard(transaction, boardId);
+    return mutate(transaction, await ownedBoardCard(transaction, userId, cardId));
   });
+}
+
+async function moveCard(
+  transaction: BoardTransaction,
+  userId: string,
+  card: Awaited<ReturnType<typeof ownedBoardCard>>,
+  destinationListId: string | undefined,
+  requestedPosition: number | undefined,
+  anchor?: CardMoveAnchor,
+) {
+  const targetListId = destinationListId ?? card.listId;
+  const [target] = await transaction.select({ id: lists.id, boardId: lists.boardId }).from(lists)
+    .innerJoin(boards, eq(lists.boardId, boards.id))
+    .where(and(eq(lists.id, targetListId), eq(boards.ownerId, userId))).limit(1);
+  if (!target || target.boardId !== card.boardId) throw new ApiError(404, "Resource not found.");
+
+  const sourceOrder = await orderedCardIds(transaction, card.listId);
+  const sourceIds = [...sourceOrder.active, ...sourceOrder.archived];
+  if (!sourceIds.includes(card.id)) throw new ApiError(404, "Resource not found.");
+  const sourceActive = sourceOrder.active.filter((id) => id !== card.id);
+  const sourceArchived = sourceOrder.archived.filter((id) => id !== card.id);
+
+  const changingLists = target.id !== card.listId;
+  const targetOrder = changingLists
+    ? await orderedCardIds(transaction, target.id)
+    : { active: sourceActive, archived: sourceArchived };
+  if (changingLists && targetOrder.active.length + targetOrder.archived.length >= 500) {
+    throw new ApiError(400, "You can have up to 500 cards per list.");
+  }
+  const destination = card.archived ? targetOrder.archived : targetOrder.active;
+  let position = requestedPosition ?? destination.length;
+  if (anchor) {
+    const index = destination.indexOf(anchor.cardId);
+    if (index === -1) throw new ApiError(409, "That card moved. Reload the board and try again.");
+    position = anchor.side === "before" ? index : index + 1;
+  }
+  destination.splice(Math.min(position, destination.length), 0, card.id);
+  if (changingLists) {
+    await persistOrder(transaction, card.listId, [...sourceActive, ...sourceArchived]);
+  }
+  await persistOrder(transaction, target.id, [...targetOrder.active, ...targetOrder.archived]);
+  const [updated] = await transaction.select().from(cards).where(eq(cards.id, card.id)).limit(1);
+  return updated;
+}
+
+export function moveBoardCard(userId: string, cardId: string, destinationListId: string | undefined, requestedPosition: number | undefined, anchor?: CardMoveAnchor) {
+  return withOwnedBoardCard(userId, cardId, (transaction, card) =>
+    moveCard(transaction, userId, card, destinationListId, requestedPosition, anchor));
 }
 
 export async function createBoardCard(userId: string, listId: string, values: { title: string; description: string; dueDate: Date | null; position?: number }) {
@@ -199,11 +215,8 @@ export async function copyBoardCard(userId: string, sourceId: string, destinatio
   });
 }
 
-export async function deleteBoardCard(userId: string, cardId: string) {
-  return getDb().transaction(async (transaction) => {
-    const currentCard = await ownedBoardCard(transaction, userId, cardId);
-    await lockBoard(transaction, currentCard.boardId);
-    const card = await ownedBoardCard(transaction, userId, cardId);
+export function deleteBoardCard(userId: string, cardId: string) {
+  return withOwnedBoardCard(userId, cardId, async (transaction, card) => {
     await scrubLegacyCopyRequests(transaction, Date.now(), and(eq(briefCopies.boardId, card.boardId),
       or(eq(briefCopies.copyId, card.id), eq(briefCopies.sourceId, card.id)))!);
     await transaction.delete(cards).where(eq(cards.id, card.id));
@@ -212,19 +225,40 @@ export async function deleteBoardCard(userId: string, cardId: string) {
   });
 }
 
-export async function restoreBoardCard(userId: string, cardId: string) {
-  return getDb().transaction(async (transaction) => {
-    const currentCard = await ownedBoardCard(transaction, userId, cardId);
-    await lockBoard(transaction, currentCard.boardId);
-    const card = await ownedBoardCard(transaction, userId, cardId);
-    if (!card.archived) throw new ApiError(400, "This card is not archived.");
-    const order = await orderedCardIds(transaction, card.listId);
-    const activeOrder = [...order.active, card.id];
-    await transaction.update(cards)
-      .set({ archived: false, archivedAt: null })
-      .where(eq(cards.id, card.id)).returning();
-    await persistOrder(transaction, card.listId, [...activeOrder, ...order.archived.filter((id) => id !== card.id)]);
+type CardChanges = {
+  title?: string;
+  description?: string;
+  dueDate?: Date | null;
+  archived?: boolean;
+  listId?: string;
+  position?: number;
+};
+
+export function updateBoardCard(userId: string, cardId: string, changes: CardChanges) {
+  return withOwnedBoardCard(userId, cardId, async (transaction, card) => {
+    const { title, description, dueDate, archived, listId, position } = changes;
+    const restoring = archived === false;
+    const moving = listId !== undefined || position !== undefined;
+    if (restoring && !card.archived) throw new ApiError(400, "This card is not archived.");
+    if ([title, description, dueDate, archived].some((value) => value !== undefined)) {
+      const archivedAt = archived === undefined ? undefined : archived ? new Date() : null;
+      await transaction.update(cards).set({ title, description, dueDate, archived, archivedAt })
+        .where(eq(cards.id, card.id));
+    }
+    if (moving) {
+      return moveCard(transaction, userId, { ...card, archived: archived ?? card.archived }, listId, position);
+    }
+    if (restoring) {
+      const order = await orderedCardIds(transaction, card.listId);
+      await persistOrder(transaction, card.listId, [
+        ...order.active.filter((id) => id !== card.id), card.id, ...order.archived,
+      ]);
+    }
     const [updated] = await transaction.select().from(cards).where(eq(cards.id, card.id)).limit(1);
     return updated;
   });
+}
+
+export function restoreBoardCard(userId: string, cardId: string) {
+  return updateBoardCard(userId, cardId, { archived: false });
 }

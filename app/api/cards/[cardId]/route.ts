@@ -1,7 +1,6 @@
 import { and, count, eq, sql } from "drizzle-orm";
 import { handleApi, optionalDate, optionalPosition, optionalText, ownedCard, pathId, readJson } from "../../../../server/api";
-import { deleteBoardCard, moveBoardCard, restoreBoardCard } from "../../../../server/card-order";
-import { getDb } from "../../../../server/db";
+import { deleteBoardCard, restoreBoardCard, updateBoardCard } from "../../../../server/card-order";
 import { withReadableCard } from "../../../../server/reviewer-access";
 import { cards, lists } from "../../../../server/schema";
 
@@ -43,27 +42,19 @@ export function PATCH(request: Request, { params }: Context) {
       listId = pathId(body.listId);
     }
     let archived: boolean | undefined;
-    let archivedAt: Date | null | undefined;
     if ("archived" in body) {
       if (typeof body.archived !== "boolean") {
         return Response.json({ error: "Archived must be true or false." }, { status: 400 });
       }
       archived = body.archived;
-      archivedAt = archived ? new Date() : null;
     }
-    const owned = await ownedCard(userId, validatedCardId);
     if ([title, description, position, dueDate, archived, listId].every((value) => value === undefined)) {
+      await ownedCard(userId, validatedCardId);
       return Response.json({ error: "Provide at least one valid card field to update." }, { status: 400 });
     }
-    let result = archived === false ? await restoreBoardCard(userId, owned.id) : undefined;
-    if ([title, description, dueDate].some((value) => value !== undefined) || archived === true) {
-      [result] = await getDb().update(cards).set({ title, description, dueDate, archived, archivedAt })
-        .where(eq(cards.id, owned.id)).returning();
-    }
-    const moved = listId !== undefined || position !== undefined
-      ? await moveBoardCard(userId, owned.id, listId, position)
-      : result;
-    return Response.json(moved);
+    return Response.json(await updateBoardCard(userId, validatedCardId, {
+      title, description, dueDate, archived, listId, position,
+    }));
   });
 }
 

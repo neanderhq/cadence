@@ -6,7 +6,7 @@ import { boards, cards, checklistItems, comments, labels, lists } from "./schema
 const maxJsonBytes = 64 * 1024;
 
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly headers?: HeadersInit) {
     super(message);
   }
 }
@@ -25,7 +25,7 @@ export async function handleApi(
   } catch (error) {
     if (error instanceof SessionValidationBusy) return error.toResponse();
     if (error instanceof ApiError) {
-      return Response.json({ error: error.message }, { status: error.status });
+      return Response.json({ error: error.message }, { status: error.status, headers: error.headers });
     }
     // Drizzle wraps PostgreSQL errors from queries in a cause.
     const databaseError = error instanceof Error && error.cause instanceof Error ? error.cause : error;
