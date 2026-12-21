@@ -258,8 +258,8 @@ test('managed exchanges enforce admission and lease budgets while preserving sig
       const token = uid + suffix;
       await db.query(`INSERT INTO "user" (id, name, email, email_verified, native_identity)
         VALUES ($1, $1, $2, true, $3) ON CONFLICT DO NOTHING`, [uid, fixtureEmail(uid), 'fixture/' + uid]);
-      await db.query(`INSERT INTO session (id, token, user_id, created_at, expires_at)
-        VALUES ($1, $1, $2, $3::timestamp, '2099-01-01')`, [sessionId(token), uid, createdAt]);
+      await db.query(`INSERT INTO session (id, token, user_id, created_at, updated_at, expires_at)
+        VALUES ($1, $1, $2, $3::timestamp, $3::timestamp, '2099-01-01')`, [sessionId(token), uid, createdAt]);
       return 'cadence.fixture.session=' + token;
     };
     const me = cookie => GET(new Request(origin + '/api/me', { headers: { cookie } }));
@@ -319,7 +319,7 @@ test('managed exchanges enforce admission and lease budgets while preserving sig
     for (let call = 4; call < 32; call++) assert.equal((await me(editor)).status, 200);
     const editorCalls = () => lookup.mock.calls.filter(call => call.arguments[0] === 'lookup-editor').length;
     assert.equal(editorCalls(), 32);
-    const limited = await me(editor);
+    const limited = await me(olderLease);
     assert.equal(limited.status, 429);
     assert.equal(limited.headers.get('retry-after'), '5');
     assert.equal(editorCalls(), 32);
@@ -340,7 +340,8 @@ test('managed exchanges enforce admission and lease budgets while preserving sig
     assert.equal((await me(editor)).status, 200, 'An elapsed window restores admission');
 
     const slots = Array.from({ length: 8 }, (_, index) => 'lookup-held-' + index);
-    const cookies = await Promise.all(slots.map(uid => lease(uid)));
+    const cookies = [];
+    for (const uid of slots) cookies.push(await lease(uid));
     const allSlotsHeld = Promise.withResolvers();
     const releaseSlots = Promise.withResolvers();
     let slotsEntered = 0;

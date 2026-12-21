@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { applicationDefault, getApps, initializeApp } from "firebase-admin/app";
-import { getAuth as firebaseAuth } from "firebase-admin/auth";
+import { getAuth as firebaseAuth, type UserRecord } from "firebase-admin/auth";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { session, user } from "./schema";
@@ -10,9 +10,8 @@ const maxAccountLookups = 32;
 const maxTenantLookups = 160;
 const maxPendingLookups = 8;
 
-type NativeUser = Awaited<ReturnType<ReturnType<typeof tenantAuth>["getUser"]>>;
 const processState = globalThis as typeof globalThis & {
-  cadencePendingSessionLookups?: Map<string, Promise<NativeUser>>;
+  cadencePendingSessionLookups?: Map<string, Promise<UserRecord | null>>;
 };
 const pendingLookups = processState.cadencePendingSessionLookups ??= new Map();
 
@@ -49,17 +48,17 @@ async function reserveLiveLookup(tenantId: string, uid: string) {
     WHERE ${expired} OR (${total} < ${maxTenantLookups} AND ${account} < ${maxAccountLookups})
     RETURNING id
   `);
-  if (!result.rows.length) throw new SessionValidationBusy();
+  return result.rows.length > 0;
 }
 
 async function lookupLiveIdentity(tenantId: string, identity: string) {
   const existing = pendingLookups.get(identity);
   if (existing) return existing;
-  if (pendingLookups.size >= maxPendingLookups) throw new SessionValidationBusy();
+  if (pendingLookups.size >= maxPendingLookups) return null;
 
   const uid = identity.slice(tenantId.length + 1);
   const lookup = reserveLiveLookup(tenantId, uid)
-    .then(() => tenantAuth().getUser(uid))
+    .then(admitted => admitted ? tenantAuth().getUser(uid) : null)
     .finally(() => pendingLookups.delete(identity));
   pendingLookups.set(identity, lookup);
   return lookup;
@@ -115,6 +114,7 @@ async function getSession({ headers }: { headers: Headers }) {
   if (!claim?.profile.emailVerified || !identity?.startsWith(tenantId + "/")) return null;
   try {
     const native = await lookupLiveIdentity(tenantId, identity);
+    if (!native) throw new SessionValidationBusy();
     if (native.disabled || !native.emailVerified || native.email?.trim().toLowerCase() !== claim.profile.email.trim().toLowerCase()
       || claim.lease.createdAt.getTime() < Date.parse(native.tokensValidAfterTime ?? "")) return null;
     return { user: claim.profile, session: claim.lease };
