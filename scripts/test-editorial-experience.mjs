@@ -303,7 +303,14 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await mobile.reload();
     assert.ok((await request(owner, 'GET', listApi, 200)).some((card) => card.title === 'Field guide phone brief'));
     const concurrent = { title: 'Field guide replay', listId: ready.id, requestId: randomUUID() };
-    const attempts = await Promise.all([0, 1].map(() => owner.request.post(origin + copyPath, { headers, data: concurrent })));
+    const submit = () => owner.request.post(origin + copyPath, { headers, data: concurrent });
+    const attempts = await Promise.all([submit(), submit()]);
+    for (const [index, response] of attempts.entries()) {
+      if (response.status() === 503) {
+        assert.equal(response.headers()['retry-after'], '1');
+        attempts[index] = await submit();
+      }
+    }
     assert.deepEqual(attempts.map((response) => response.status()).sort(), [200, 201]);
     assert.equal((await attempts[0].json()).card.id, (await attempts[1].json()).card.id);
     console.log('reuse-content-brief: passed, including concurrent replay, response loss, keyboard and 375px.');

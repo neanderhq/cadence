@@ -1,20 +1,17 @@
-import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, or } from "drizzle-orm";
 import { ApiError } from "./api";
+import { lockBoard, type BoardTransaction } from "./board-lock";
 import { scrubLegacyCopyRequests } from "./brief-copy-retries";
 import { getDb } from "./db";
 import { briefCopies, cards, lists } from "./schema";
 
-async function lockBoardLists(transaction: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0], boardId: string) {
-  await transaction.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${boardId}, 1))`);
-}
-
-async function currentListIds(transaction: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0], boardId: string) {
+async function currentListIds(transaction: BoardTransaction, boardId: string) {
   const rows = await transaction.select({ id: lists.id }).from(lists).where(eq(lists.boardId, boardId))
     .orderBy(asc(lists.position), asc(lists.id));
   return rows.map((row) => row.id);
 }
 
-async function persistOrder(transaction: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0], listIds: string[]) {
+async function persistOrder(transaction: BoardTransaction, listIds: string[]) {
   for (const [position, id] of listIds.entries()) {
     await transaction.update(lists).set({ position }).where(eq(lists.id, id));
   }
@@ -22,7 +19,7 @@ async function persistOrder(transaction: Parameters<Parameters<ReturnType<typeof
 
 export async function createBoardList(boardId: string, name: string, requestedPosition?: number) {
   return getDb().transaction(async (transaction) => {
-    await lockBoardLists(transaction, boardId);
+    await lockBoard(transaction, boardId);
     const listIds = await currentListIds(transaction, boardId);
     if (listIds.length >= 30) throw new ApiError(400, "You can have up to 30 lists per board.");
     const [created] = await transaction.insert(lists).values({
@@ -39,7 +36,7 @@ export async function createBoardList(boardId: string, name: string, requestedPo
 
 export async function reorderBoardLists(boardId: string, requestedIds: string[]) {
   return getDb().transaction(async (transaction) => {
-    await lockBoardLists(transaction, boardId);
+    await lockBoard(transaction, boardId);
     const currentIds = await currentListIds(transaction, boardId);
     if (requestedIds.length !== currentIds.length) {
       throw new ApiError(400, "List order must include every list on this board exactly once.");
@@ -55,7 +52,7 @@ export async function reorderBoardLists(boardId: string, requestedIds: string[])
 
 export async function moveBoardList(boardId: string, listId: string, position: number, name?: string) {
   return getDb().transaction(async (transaction) => {
-    await lockBoardLists(transaction, boardId);
+    await lockBoard(transaction, boardId);
     const listIds = await currentListIds(transaction, boardId);
     const currentIndex = listIds.indexOf(listId);
     if (currentIndex < 0) throw new ApiError(404, "Resource not found.");
@@ -71,7 +68,7 @@ export async function moveBoardList(boardId: string, listId: string, position: n
 
 export async function deleteBoardList(boardId: string, listId: string) {
   return getDb().transaction(async (transaction) => {
-    await lockBoardLists(transaction, boardId);
+    await lockBoard(transaction, boardId);
     const listIds = await currentListIds(transaction, boardId);
     const index = listIds.indexOf(listId);
     if (index < 0) throw new ApiError(404, "Resource not found.");
