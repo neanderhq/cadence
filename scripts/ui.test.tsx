@@ -24,6 +24,34 @@ import { PageLoader, WorkspaceSkeleton, BoardSkeleton, CardDetailSkeleton } from
 import RootLoading from "../app/loading";
 import WorkspaceLoading from "../app/(private)/loading";
 import BoardLoading from "../app/(private)/boards/[boardId]/loading";
+import { apiRequest } from "../app/(private)/client-api";
+
+test("card edits retry only an explicit board-busy response and retry it once", async t => {
+  const markedBusy = () => Response.json({ error: "This board is busy." }, {
+    status: 503, headers: { "Retry-After": "1", "X-Cadence-Board-Busy": "1" },
+  });
+  const otherBusy = Response.json({ error: "Service unavailable." }, {
+    status: 503, headers: { "Retry-After": "1" },
+  });
+  const options = { method: "PATCH", body: JSON.stringify({ dueDate: "2030-04-05" }), retryBoardBusy: true };
+  const path = "/api/cards/fixture";
+  const payload = { dueDate: "2030-04-05" };
+  const responses = [markedBusy(), Response.json(payload), otherBusy, markedBusy(), markedBusy(), markedBusy()];
+  const fetch = t.mock.method(globalThis, "fetch", async () => {
+    const response = responses.shift();
+    assert.ok(response);
+    return response;
+  });
+  assert.deepEqual(await apiRequest(path, options), payload);
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.deepEqual(fetch.mock.calls[0].arguments, fetch.mock.calls[1].arguments);
+  await assert.rejects(apiRequest(path, options), /Service unavailable/);
+  assert.equal(fetch.mock.callCount(), 3);
+  await assert.rejects(apiRequest(path, options), /This board is busy/);
+  assert.equal(fetch.mock.callCount(), 5);
+  await assert.rejects(apiRequest(path, { ...options, retryBoardBusy: false }), /This board is busy/);
+  assert.equal(fetch.mock.callCount(), 6);
+});
 
 test("Cadence branding uses the new logo across screens and matching icon files", () => {
   const logo = readFileSync(new URL("../public/cadence-logo.png", import.meta.url));

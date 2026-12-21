@@ -9,6 +9,9 @@ export async function lockBoard(transaction: BoardTransaction, boardId: string) 
     sql`SELECT pg_try_advisory_xact_lock(hashtextextended(${boardId}, 1)) AS locked`,
   );
   if (!result?.locked) {
-    throw new ApiError(503, "This board is busy. Try again shortly.", { "Retry-After": "1" });
+    throw new ApiError(503, "This board is busy. Try again shortly.", {
+      "Retry-After": "1",
+      "X-Cadence-Board-Busy": "1",
+    });
   }
 }

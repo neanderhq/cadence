@@ -108,6 +108,7 @@ test('board ordering with isolated PostgreSQL and authenticated route handlers',
       for (const response of writes) {
         assert.equal(response.status, 503, await response.text());
         assert.equal(response.headers.get('retry-after'), '1');
+        assert.equal(response.headers.get('x-cadence-board-busy'), '1');
       }
       assert.equal(read.status, 200);
       assert.equal((await read.json()).id, unrelated.id);
