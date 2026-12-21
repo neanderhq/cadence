@@ -2,12 +2,14 @@ import sample from "../../.neander/sample-data.json";
 import { user } from "../../server/auth-schema";
 import { count, eq, inArray } from "drizzle-orm";
 import { requireSession } from "./require-session";
+import { SessionValidationRetry } from "./session-validation-retry";
 import { DashboardClient, type DashboardBoard } from "./dashboard-client";
 import { getDb } from "../../server/db";
 import { boardReviewers, boards, cards, lists, workspaces } from "../../server/schema";
 
 export default async function HomePage() {
   const session = await requireSession();
+  if (!session) return <SessionValidationRetry />;
 
   const ownedBoards = await getDb().select().from(boards).where(eq(boards.ownerId, session.user.id))
     .orderBy(boards.position, boards.id);

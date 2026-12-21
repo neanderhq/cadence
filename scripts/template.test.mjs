@@ -55,8 +55,12 @@ test('board and card reads share an authorized snapshot and reviewer comment wri
   const reviewerId = 'reviewer';
   const ownerId = 'owner';
   let userId = reviewerId;
+  let validationBusy = false;
   const { SessionValidationBusy } = unregister.require('../server/auth.ts', import.meta.url);
-  const auth = { SessionValidationBusy, getAuth: () => ({ api: { getSession: async () => ({ user: { id: userId } }) } }) };
+  const auth = { SessionValidationBusy, getAuth: () => ({ api: { getSession: async () => {
+    if (validationBusy) throw new SessionValidationBusy();
+    return { user: { id: userId } };
+  } } }) };
   const originalRequire = Module.prototype.require;
   t.mock.method(Module.prototype, 'require', function (specifier) {
     const filename = this.filename?.split('?')[0];
@@ -69,6 +73,7 @@ test('board and card reads share an authorized snapshot and reviewer comment wri
   });
 
   const { getDb } = unregister.require('../server/db.ts', import.meta.url);
+  const { default: HomePage } = unregister.require('../app/(private)/page.tsx', import.meta.url);
   const { default: BoardPage } = unregister.require('../app/(private)/boards/[boardId]/page.tsx', import.meta.url);
   const { POST: postComment } = unregister.require('../app/api/cards/[cardId]/comments/route.ts', import.meta.url);
   const routes = [
@@ -280,6 +285,24 @@ test('board and card reads share an authorized snapshot and reviewer comment wri
   }
 
   const readBoard = () => BoardPage({ params: Promise.resolve({ boardId }), searchParams: Promise.resolve({}) });
+
+  await t.test('private pages offer a retry while session validation is busy', async () => {
+    validationBusy = true;
+    try {
+      for (const readPage of [HomePage, readBoard]) {
+        const markup = renderToStaticMarkup(await readPage());
+        assert.match(markup, /Session validation is busy/);
+        assert.match(markup, /<a href=""[^>]*>Try again<\/a>/);
+      }
+      assert.deepEqual(transactions, [], 'Busy validation gates private reads');
+    } finally {
+      validationBusy = false;
+    }
+    startRead(null);
+    const { props: { board } } = await readBoard();
+    assert.equal(board.id, boardId);
+    transactions.length = 0;
+  });
 
   const invalidCardId = 'invalid';
   for (const { name, GET } of routes) {

@@ -423,7 +423,7 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
       if (!(await drawer.isVisible())) await calendarCardButton.click();
       await expect(drawer).toBeVisible({ timeout: 500 });
     }).toPass({ timeout: 10_000 });
-    const calendarDueDate = drawer.getByLabel("Due date", { exact: true });
+    const calendarDueDate = drawer.locator('input[aria-label="Due date"]');
     await expect(calendarDueDate).toHaveValue(calendarDate);
     const [savedDate] = await Promise.all([
       page.waitForResponse(response =>
@@ -436,7 +436,7 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     assert.equal(updatedCalendarCard.date, nextCalendarDate);
     await expect(page.getByRole("navigation",{name:"Card pages"})).toHaveCount(0);
     await expect(drawer).toHaveAccessibleName("Last calendar card");
-    await expect(drawer.locator('input[aria-label="Due date"]')).toHaveValue(nextCalendarDate);
+    await expect(calendarDueDate).toHaveValue(nextCalendarDate);
     const undated = await post(`/api/lists/${later.id}/cards`, { title:"Undated calendar destination" });
     const {rows:[datedDestination]}=await db.query(
       "INSERT INTO cards(list_id,title,position,due_date) VALUES ($1,'Dated calendar destination',9000,$2) RETURNING id",
