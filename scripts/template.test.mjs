@@ -55,7 +55,8 @@ test('board and card reads share an authorized snapshot and reviewer comment wri
   const reviewerId = 'reviewer';
   const ownerId = 'owner';
   let userId = reviewerId;
-  const auth = { getAuth: () => ({ api: { getSession: async () => ({ user: { id: userId } }) } }) };
+  const { SessionValidationBusy } = unregister.require('../server/auth.ts', import.meta.url);
+  const auth = { SessionValidationBusy, getAuth: () => ({ api: { getSession: async () => ({ user: { id: userId } }) } }) };
   const originalRequire = Module.prototype.require;
   t.mock.method(Module.prototype, 'require', function (specifier) {
     const filename = this.filename?.split('?')[0];
