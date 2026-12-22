@@ -25,7 +25,7 @@ export function ReviewerBoard({ workspaceName, viewerId, board, pagination, user
 
   return <main className="app-main board-page reviewer-board">
     <header className="topbar board-topbar">
-      <Link href="/" className="brand"><CadenceLogo /><span>Content Calendar</span></Link>
+      <Link href="/" className="brand"><CadenceLogo /><span>Neander Content Calendar</span></Link>
       <AccountMenu reviewerId={viewerId} workspaceName={workspaceName} userName={userName} userEmail={userEmail} />
     </header>
     <section className="board-heading">

@@ -34,7 +34,7 @@ export function ReviewerAccessPanel({ boardId, initialReviewer }: { boardId: str
     const removing = Boolean(reviewer);
     const reviewerId = reviewer?.id ?? draft.trim();
     if (!reviewerId) {
-      setError("Enter the reviewer ID from their Content Calendar workspace.");
+      setError("Enter the reviewer ID from their Neander Content Calendar workspace.");
       inputRef.current?.focus();
       return;
     }
@@ -74,7 +74,7 @@ export function ReviewerAccessPanel({ boardId, initialReviewer }: { boardId: str
     <PopoverContent align="end" className="reviewer-access-panel w-[min(425px,calc(100vw-2rem))]" id="reviewer-access-panel" aria-labelledby="reviewer-access-heading" onOpenAutoFocus={(event) => { event.preventDefault(); (reviewer ? revokeRef : inputRef).current?.focus(); }} onEscapeKeyDown={(event) => { if (busy) event.preventDefault(); }} onInteractOutside={(event) => { if (busy) event.preventDefault(); }}>
       <div>
         <h2 id="reviewer-access-heading">Private reviewer access</h2>
-        <p>One Content Calendar account can read active cards and leave comments. You can revoke access anytime.</p>
+        <p>One Neander Content Calendar account can read active cards and leave comments. You can revoke access anytime.</p>
       </div>
       <form className="reviewer-access-form" onSubmit={(event) => void changeAccess(event)}>
         {reviewer ? <div className="reviewer-current">

@@ -36,7 +36,7 @@ async function requireActiveIdentity(
       throw new ApiError(401, "Sign in again.");
     }
     if (!current.emailVerified) {
-      throw new ApiError(428, "Verify your email before signing in to Content Calendar.");
+      throw new ApiError(428, "Verify your email before signing in to Neander Content Calendar.");
     }
     return current;
   } finally {
@@ -99,7 +99,7 @@ export async function POST(request: Request) {
     if (!native.email || !Number.isFinite(age) || age >= exchangeWindowMs) throw new ApiError(401, "Sign in again.");
     const email = native.email.trim().toLowerCase();
     if (!email.includes("@")) throw new ApiError(401, "Sign in again.");
-    if (native.email_verified !== true) throw new ApiError(428, "Verify your email before signing in to Content Calendar.");
+    if (native.email_verified !== true) throw new ApiError(428, "Verify your email before signing in to Neander Content Calendar.");
     const requestedName = typeof input.name === "string" ? input.name.trim() : "";
     const { tenantId } = authConfiguration();
     const nativeIdentity = tenantId + "/" + native.uid;
@@ -149,7 +149,7 @@ export async function POST(request: Request) {
         const canRetire = priorBinding && (!existing.emailVerified || await providerReleasedEmail(auth, tenantId, priorBinding, email));
         // Historical profiles require a maintainer-approved tenant UID binding.
         if (duplicate || (claimedByAnother && !canRetire)) {
-          throw new ApiError(409, "This email is already associated with another Content Calendar identity.");
+          throw new ApiError(409, "This email is already associated with another Neander Content Calendar identity.");
         }
         if (canRetire) {
           // Release the address while preserving the original native identity and workspace.
@@ -157,7 +157,7 @@ export async function POST(request: Request) {
             .where(and(eq(user.id, existing.id), eq(user.nativeIdentity, priorBinding),
               eq(user.emailVerified, existing.emailVerified), sql`lower(btrim(${user.email})) = ${email}`))
             .returning({ id: user.id });
-          if (!released) throw new ApiError(409, "This email is already associated with another Content Calendar identity.");
+          if (!released) throw new ApiError(409, "This email is already associated with another Neander Content Calendar identity.");
           await transaction.delete(session).where(eq(session.userId, released.id));
         }
         if (linked) {

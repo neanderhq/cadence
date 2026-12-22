@@ -1,12 +1,12 @@
-# Content Calendar
+# Neander Content Calendar
 
 A private content-planning board for marketing teams and creators.
 
-**Product inspiration:** Trello-inspired boards and cards for content planning, with its own Content Calendar branding.
+**Product inspiration:** Trello-inspired boards and cards for content planning, with its own Neander Content Calendar branding.
 
-**Neander library:** Content Calendar · **Category:** Marketing
+**Neander library:** Neander Content Calendar · **Category:** Marketing
 
-![Content Calendar with fictional sample data](.neander/thumbnail.png)
+![Neander Content Calendar with fictional sample data](.neander/thumbnail.png)
 
 ## What you can build
 
@@ -18,7 +18,7 @@ A private content-planning board for marketing teams and creators.
 
 ## How this fits into Neander
 
-This is the open-source app behind Neander’s **Content Calendar** starter. Neander
+This is the open-source app behind the **Neander Content Calendar** starter. Neander
 provisions its hosted PostgreSQL and managed authentication. Local tests use
 disposable PostgreSQL and the official Firebase Auth emulator.
 
@@ -87,7 +87,7 @@ credentials expire. Use fresh fictional identities in each development session.
 Create a fictional account. The development terminal prints the path to the
 local Auth emulator log. While the launcher is running, open that log and
 follow the email verification link for the fictional address you just entered.
-Return to Content Calendar and sign in to open your private sample board. Keep the
+Return to Neander Content Calendar and sign in to open your private sample board. Keep the
 emulator log local because it contains account action links.
 
 Name the workspace to organize it and the boards you create. A reviewer signs in
@@ -118,7 +118,7 @@ publishing tools or cloud credentials. Full template image/database verification
 and library publication are run manually by Neander maintainers in private CI.
 Merging a contribution does not automatically update the template library.
 
-For an existing installation with an older Content Calendar revision serving requests,
+For an existing installation with an older Neander Content Calendar revision serving requests,
 start the upgraded revision with `CADENCE_COPY_RETRY_COMPATIBILITY=legacy`.
 Both revisions can replay a copy committed during this transition. Retire
 the older revision and confirm that any rollback target can read the current
