@@ -13,7 +13,7 @@ features:
   - Labels, due dates, and checklists
   - Board search, filters, and archive
 included:
-  - Content Calendar content planning workspace
+  - Neander Content Calendar content planning workspace
   - Fictional marketing board with sample cards, labels, and checklists
   - PostgreSQL migrations for boards, brief copies, and reviewer grants
 thumbnail: .neander/thumbnail.png
