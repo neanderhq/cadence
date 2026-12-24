@@ -56,8 +56,10 @@ test("card edits retry only an explicit board-busy response and retry it once", 
 test("Cadence branding uses the new logo across screens and matching icon files", () => {
   const logo = readFileSync(new URL("../public/cadence-logo.png", import.meta.url));
   assert.equal(createHash("sha256").update(logo).digest("hex"), "f1048b21cd09cd61381fa4ebdf760a40be7da7e663d3dad34ce3d8fba6b61b0f");
+  const master = readFileSync(new URL("../public/product-mark.svg", import.meta.url), "utf8");
+  assert.ok(master.includes(logo.toString("base64")));
   const markup = renderToStaticMarkup(<CadenceLogo />);
-  assert.match(markup, /cadence-logo\.png/);
+  assert.match(markup, /product-mark\.svg/);
   assert.match(markup, /alt=""/);
   assert.match(markup, /aria-hidden="true"/);
   assert.match(markup, /width="28"/);
@@ -236,7 +238,7 @@ test("page loading shows the supplied logo without visible text or controls", ()
   const markup = renderToStaticMarkup(<PageLoader />);
   assert.match(markup, /role="status"/);
   assert.match(markup, /class="sr-only">Loading Cadence…/);
-  assert.match(markup, /cadence-logo\.png/);
+  assert.match(markup, /product-mark\.svg/);
   assert.match(markup, /class="page-loader-logo"/);
   assert.match(markup, /alt=""/);
   assert.match(markup, /aria-hidden="true"/);
