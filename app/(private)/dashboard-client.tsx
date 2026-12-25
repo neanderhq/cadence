@@ -131,7 +131,7 @@ export function DashboardClient({ initialWorkspaceName, initialBoards, userName,
   return (
     <main className="app-main workspace-page">
         <header className="topbar">
-          <Link href="/" className="brand"><CadenceLogo /><span>Cadence</span></Link>
+          <Link href="/" className="brand"><CadenceLogo /><span>Neander Content Calendar</span></Link>
           <div className="topbar-actions"><AccountMenu workspaceName={workspaceName ?? undefined} reviewerId={reviewerId} onRename={workspaceName ? () => setRenamingWorkspace(true) : undefined} userName={userName} userEmail={userEmail} /></div>
         </header>
 
@@ -228,7 +228,7 @@ export function DashboardClient({ initialWorkspaceName, initialBoards, userName,
           <span role="status">{copyStatus}</span>
           </CollapsibleContent></Collapsible>
       </div>
-      <footer className="workspace-footer"><span>Small steps make great stories.</span><span>Cadence · Private by design</span></footer>
+      <footer className="workspace-footer"><span>Small steps make great stories.</span><span>Neander Content Calendar · Private by design</span></footer>
       <ConfirmDelete onRestoreFocus={() => { (deleteFocusRef.current?.isConnected ? deleteFocusRef.current : document.getElementById("boards-heading"))?.focus(); }} open={Boolean(deleteTarget)} title={`Delete “${deleteTarget?.name ?? "board"}”?`} description={`This permanently deletes ${deleteTarget?.listCount ?? 0} lists, ${deleteTarget?.cardCount ?? 0} active cards and ${deleteTarget?.archivedCount ?? 0} archived cards. This cannot be undone.`} busy={busy} error={error} onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget) void deleteBoard(deleteTarget); }} />
     </main>
   );

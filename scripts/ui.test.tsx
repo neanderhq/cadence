@@ -237,7 +237,7 @@ test("shared fields retain focus rings and list chrome belongs to the board", ()
 test("page loading shows the supplied logo without visible text or controls", () => {
   const markup = renderToStaticMarkup(<PageLoader />);
   assert.match(markup, /role="status"/);
-  assert.match(markup, /class="sr-only">Loading Cadence…/);
+  assert.match(markup, /class="sr-only">Loading Neander Content Calendar…/);
   assert.match(markup, /product-mark\.svg/);
   assert.match(markup, /class="page-loader-logo"/);
   assert.match(markup, /alt=""/);

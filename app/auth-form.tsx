@@ -99,7 +99,7 @@ export function AuthForm({ mode, expired = false }: Props) {
 
   return (
     <main className="auth-page">
-      <Link href="/" className="brand auth-brand"><CadenceLogo />Cadence</Link>
+      <Link href="/" className="brand auth-brand"><CadenceLogo />Neander Content Calendar</Link>
       <Card className="auth-card">
         <CardHeader>
           <CardTitle><h1 className="text-2xl font-semibold tracking-tight">{sent ? "Check your email" : reset ? "Reset your password" : isSignup ? "Create your account" : "Welcome back"}</h1></CardTitle>
