@@ -126,6 +126,8 @@ test('board owners can free a comment slot after revoking reviewer access', asyn
 
   async function query(config, params = []) {
     const text = typeof config === 'string' ? config : config.text;
+    // PostgreSQL admission is covered by managed-session.test.mjs.
+    if (/^\s*insert into "verification" as budget/i.test(text)) return { rows: [{ id: 'fixture-budget' }] };
     if (/^begin/i.test(text)) { db.exec('BEGIN'); return { rows: [] }; }
     if (/^(commit|rollback)$/i.test(text)) { db.exec(text); return { rows: [] }; }
     if (config.text === 'SELECT pg_advisory_xact_lock(hashtextextended($1, 3))') return { rows: [] };

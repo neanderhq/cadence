@@ -1,5 +1,5 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { getAuth } from "./auth";
+import { getAuth, SessionValidationBusy } from "./auth";
 import { getDb } from "./db";
 import { boards, cards, checklistItems, comments, labels, lists } from "./schema";
 
@@ -23,6 +23,7 @@ export async function handleApi(
     if (!session) throw new ApiError(401, "Sign in required.");
     return await handler(session.user.id);
   } catch (error) {
+    if (error instanceof SessionValidationBusy) return error.toResponse();
     if (error instanceof ApiError) {
       return Response.json({ error: error.message }, { status: error.status, headers: error.headers });
     }
