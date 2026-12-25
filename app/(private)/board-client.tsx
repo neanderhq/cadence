@@ -793,7 +793,7 @@ export function BoardClient({
   return (
     <Tabs asChild className="gap-0" value={view} onValueChange={(value) => selectView(value as BoardMode)}><main className="app-main board-page" onPointerDownCapture={() => { if (!dragActive.current) suppressClickUntil.current = 0; }} onKeyDownCapture={(event) => { if (!dragActive.current && event.key === "Enter") suppressClickUntil.current = 0; }}>
       <header className="topbar board-topbar">
-        <div className="board-breadcrumbs"><Link href="/" className="brand"><CadenceLogo /><span>Cadence</span></Link><span className="breadcrumb-divider">/</span><span className="breadcrumb-current">Boards</span></div>
+        <div className="board-breadcrumbs"><Link href="/" className="brand"><CadenceLogo /><span>Neander Content Calendar</span></Link><span className="breadcrumb-divider">/</span><span className="breadcrumb-current">Boards</span></div>
         <div className="topbar-actions"><ReviewerAccessPanel boardId={board.id} initialReviewer={initialReviewer} /><AccountMenu reviewerId={viewerId} workspaceName={workspaceName} userName={userName} userEmail={userEmail} /></div>
       </header>
 

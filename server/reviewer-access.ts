@@ -27,7 +27,7 @@ export function grantBoardReviewer(ownerId: string, rawBoardId: string, reviewer
     if (current && current.id !== reviewerId) throw new ApiError(409, "Revoke the current reviewer before adding another.");
     const [reviewer] = await transaction.select({ id: user.id, name: user.name }).from(user)
       .where(eq(user.id, reviewerId)).for("key share");
-    if (!reviewer) throw new ApiError(400, "No account matches that reviewer ID. Ask your reviewer to copy their ID from Cadence.");
+    if (!reviewer) throw new ApiError(400, "No account matches that reviewer ID. Ask your reviewer to copy their ID from Neander Content Calendar.");
     if (!current) await transaction.insert(boardReviewers).values({ boardId, reviewerId });
     return { reviewer, created: !current };
   });

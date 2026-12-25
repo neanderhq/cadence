@@ -3,7 +3,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export function PageLoader() {
   return <div className="page-loader" role="status">
-    <span className="sr-only">Loading Cadence…</span>
+    <span className="sr-only">Loading Neander Content Calendar…</span>
     <Image className="page-loader-logo" src="/product-mark.svg" width={64} height={64} sizes="64px" alt="" aria-hidden="true" loading="eager" />
   </div>;
 }

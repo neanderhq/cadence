@@ -100,7 +100,7 @@ try {
   const splash = page.locator('.page-loader');
   const logo = splash.locator('img');
   await expect(splash).toBeVisible();
-  await expect(splash.getByText('Loading Cadence…')).toHaveClass('sr-only');
+  await expect(splash.getByText('Loading Neander Content Calendar…')).toHaveClass('sr-only');
   await expect(logo).toHaveJSProperty('naturalWidth', 84);
   assert.equal(await splash.evaluate((element) => getComputedStyle(element).backgroundColor), 'oklch(1 0 0)');
   assert.equal(await logo.evaluate((element) => getComputedStyle(element).animationName), 'cadence-logo-spin');
