@@ -209,10 +209,10 @@ test('board and card reads share an authorized snapshot and reviewer comment wri
         '("cards"."id" = ? and "cards"."archived" = ? and "lists"."board_id" = ?)', [cardId, false, boardId]);
       return committed.archived ? [] : [[cardId]];
     }
-    if (text.includes('pg_advisory_xact_lock')) {
+    if (text.includes('pg_try_advisory_xact_lock')) {
       steps.push('lock comment count');
-      assert.deepEqual(params, [cardId]);
-      return [];
+      assert.deepEqual(params, [cardId, 3]);
+      return [{ locked: true }];
     }
     if (text.includes(' from "comments"')) {
       steps.push('count comments');
