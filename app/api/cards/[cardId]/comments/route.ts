@@ -1,5 +1,6 @@
-import { asc, count, eq, sql } from "drizzle-orm";
+import { asc, count, eq } from "drizzle-orm";
 import { ApiError, handleApi, readJson, requiredText } from "../../../../../server/api";
+import { lockWrite } from "../../../../../server/board-lock";
 import { getDb } from "../../../../../server/db";
 import { lockReadableCard, withReadableCard } from "../../../../../server/reviewer-access";
 import { comments, user } from "../../../../../server/schema";
@@ -32,7 +33,7 @@ export function POST(request: Request, { params }: Context) {
     const text = requiredText(body, "text", "Comment", 5000);
     const { created, isOwner } = await getDb().transaction(async (transaction) => {
       const { card, isOwner } = await lockReadableCard(userId, cardId, transaction);
-      await transaction.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${card.id}, 3))`);
+      await lockWrite(transaction, card.id, "cardComments");
       const [current] = await transaction.select({ value: count() }).from(comments).where(eq(comments.cardId, card.id));
       if (Number(current.value) >= 500) throw new ApiError(400, "You can have up to 500 comments per card.");
       const [created] = await transaction.insert(comments).values({ cardId: card.id, authorId: userId, text }).returning();

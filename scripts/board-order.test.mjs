@@ -9,7 +9,7 @@ import EmbeddedPostgres from 'embedded-postgres';
 import { Client } from 'pg';
 import { require as requireTsx } from 'tsx/cjs/api';
 
-test('board ordering with isolated PostgreSQL and authenticated route handlers', { timeout: 60_000 }, async t => {
+test('board writes with isolated PostgreSQL and authenticated route handlers', { timeout: 60_000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), 'cadence-order-'));
   const password = randomUUID();
   const postgres = new EmbeddedPostgres({
@@ -50,9 +50,12 @@ test('board ordering with isolated PostgreSQL and authenticated route handlers',
 
   const { getDb } = requireTsx('../server/db.ts', import.meta.url);
   const { sessionCookieName, sessionId, tenantAuth } = requireTsx('../server/auth.ts', import.meta.url);
+  const { POST: createBoard } = requireTsx('../app/api/boards/route.ts', import.meta.url);
   const { GET: getBoard } = requireTsx('../app/api/boards/[boardId]/route.ts', import.meta.url);
   const { POST: reorderLists } = requireTsx('../app/api/boards/[boardId]/lists/reorder/route.ts', import.meta.url);
   const { GET: getCard, PATCH: patchCard } = requireTsx('../app/api/cards/[cardId]/route.ts', import.meta.url);
+  const { POST: createChecklistItem } = requireTsx('../app/api/cards/[cardId]/checklist/route.ts', import.meta.url);
+  const { POST: createComment } = requireTsx('../app/api/cards/[cardId]/comments/route.ts', import.meta.url);
   const { loadBoardPageData } = requireTsx('../server/board-card-page.ts', import.meta.url);
   const db = getDb();
   pool = db.$client;
@@ -144,5 +147,76 @@ test('board ordering with isolated PostgreSQL and authenticated route handlers',
     const reviewed = await getCard(request(cardPath, 'reviewer'), cardContext);
     assert.equal(reviewed.status, 200);
     assert.deepEqual(await reviewed.json(), saved);
+  });
+
+  async function assertCreationFailsFast(key, seed, create) {
+    await fixture.query('BEGIN');
+    try {
+      await fixture.query('SELECT pg_advisory_xact_lock(hashtextextended($1, $2))', [key, seed]);
+      const startedAt = performance.now();
+      const [writes, read] = await Promise.all([
+        Promise.all(Array.from({ length: 6 }, () => create())),
+        getBoard(request('/api/boards/' + unrelated.id, 'reviewer'), { params: Promise.resolve({ boardId: unrelated.id }) }),
+      ]);
+      assert.ok(performance.now() - startedAt < 4000, 'Finish before the five-second database statement timeout');
+      for (const response of writes) {
+        assert.equal(response.status, 503, await response.text());
+        assert.equal(response.headers.get('retry-after'), '1');
+        assert.equal(response.headers.get('x-cadence-board-busy'), '1');
+      }
+      assert.equal(read.status, 200);
+      assert.equal((await read.json()).id, unrelated.id);
+      assert.equal(pool.waitingCount, 0);
+      assert.equal(pool.idleCount, pool.totalCount);
+    } finally {
+      await fixture.query('ROLLBACK');
+    }
+  }
+
+  async function assertFinalSlot(create, limitMessage) {
+    const created = await create();
+    assert.equal(created.status, 201);
+    const full = await create();
+    assert.equal(full.status, 400);
+    assert.match((await full.json()).error, limitMessage);
+    return created.json();
+  }
+
+  const { rows: [activeCard] } = await fixture.query(
+    "INSERT INTO cards (list_id, title) VALUES ($1, 'Write fixture') RETURNING id", [source.id]);
+  const activeCardPath = '/api/cards/' + activeCard.id;
+  const activeCardContext = { params: Promise.resolve({ cardId: activeCard.id }) };
+
+  await t.test('board creation fails fast while an unrelated read succeeds and preserves capacity', async () => {
+    await fixture.query(`INSERT INTO boards (owner_id, name)
+      SELECT 'owner', 'Fictional board ' || n FROM generate_series(1, 48) n`);
+    const create = () => createBoard(request('/api/boards', 'owner', 'POST', { name: 'Final board' }));
+    await assertCreationFailsFast('owner', 0, create);
+    const saved = await assertFinalSlot(create, /up to 50 boards/);
+    assert.equal(saved.ownerId, 'owner');
+  });
+
+  await t.test('checklist creation fails fast while an unrelated read succeeds and preserves capacity', async () => {
+    await fixture.query(`INSERT INTO checklist_items (card_id, text, position)
+      SELECT $1, 'Fictional item ' || n, n FROM generate_series(0, 98) n`, [activeCard.id]);
+    const path = activeCardPath + '/checklist';
+    const body = { text: 'Final item', position: 0 };
+    const create = () => createChecklistItem(request(path, 'owner', 'POST', body), activeCardContext);
+    assert.equal((await createChecklistItem(request(path, 'reviewer', 'POST', body), activeCardContext)).status, 404);
+    await assertCreationFailsFast(activeCard.id, 2, create);
+    const saved = await assertFinalSlot(create, /up to 100 checklist items/);
+    assert.equal(saved.position, 0);
+  });
+
+  await t.test('reviewer comment creation fails fast while an unrelated read succeeds and preserves capacity', async () => {
+    await fixture.query(`INSERT INTO comments (card_id, author_id, text)
+      SELECT $1, 'owner', 'Fictional comment ' || n FROM generate_series(1, 499) n`, [activeCard.id]);
+    const create = () => createComment(request(activeCardPath + '/comments', 'reviewer', 'POST', {
+      text: 'Final comment',
+    }), activeCardContext);
+    await assertCreationFailsFast(activeCard.id, 3, create);
+    const saved = await assertFinalSlot(create, /up to 500 comments/);
+    assert.equal(saved.authorId, 'reviewer');
+    assert.equal(saved.canDelete, false);
   });
 });

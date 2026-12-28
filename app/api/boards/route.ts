@@ -1,5 +1,6 @@
-import { asc, count, eq, sql } from "drizzle-orm";
+import { asc, count, eq } from "drizzle-orm";
 import { ApiError, handleApi, readJson, requiredText, optionalPosition } from "../../../server/api";
+import { lockWrite } from "../../../server/board-lock";
 import { getDb } from "../../../server/db";
 import { boards } from "../../../server/schema";
 
@@ -17,7 +18,7 @@ export function POST(request: Request) {
     const name = requiredText(body, "name", "Board name", 120);
     const requestedPosition = optionalPosition(body);
     const [created] = await getDb().transaction(async (transaction) => {
-      await transaction.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 0))`);
+      await lockWrite(transaction, userId, "accountBoards");
       const [current] = await transaction.select({ value: count() }).from(boards).where(eq(boards.ownerId, userId));
       const boardCount = Number(current.value);
       if (boardCount >= 50) throw new ApiError(400, "You can have up to 50 boards.");
