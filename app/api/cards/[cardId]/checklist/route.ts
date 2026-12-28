@@ -1,5 +1,6 @@
-import { asc, eq, sql } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { ApiError, handleApi, optionalPosition, ownedCard, readJson, requiredText } from "../../../../../server/api";
+import { lockWrite } from "../../../../../server/board-lock";
 import { getDb } from "../../../../../server/db";
 import { withReadableCard } from "../../../../../server/reviewer-access";
 import { checklistItems } from "../../../../../server/schema";
@@ -23,7 +24,7 @@ export function POST(request: Request, { params }: Context) {
     const text = requiredText(body, "text", "Checklist item", 500);
     const requestedPosition = optionalPosition(body);
     const created = await getDb().transaction(async (transaction) => {
-      await transaction.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${card.id}, 2))`);
+      await lockWrite(transaction, card.id, "cardChecklist");
       const current = await transaction.select({ id: checklistItems.id }).from(checklistItems)
         .where(eq(checklistItems.cardId, card.id)).orderBy(asc(checklistItems.position), asc(checklistItems.id));
       if (current.length >= 100) throw new ApiError(400, "You can have up to 100 checklist items per card.");
