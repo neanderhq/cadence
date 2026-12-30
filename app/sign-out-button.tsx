@@ -31,7 +31,7 @@ export function AccountMenu({ userName = "Account", userEmail, onRename, workspa
   const [copyStatus, setCopyStatus] = useState("");
   const [dark, setDark] = useState(false);
   useEffect(() => {
-    const enabled = localStorage.getItem("cadence-theme") === "dark";
+    const enabled = document.documentElement.classList.contains("dark");
     document.documentElement.classList.toggle("dark", enabled);
     setDark(enabled);
   }, []);
@@ -39,7 +39,7 @@ export function AccountMenu({ userName = "Account", userEmail, onRename, workspa
   function toggleTheme() {
     document.documentElement.classList.toggle("dark", !dark);
     setDark(!dark);
-    localStorage.setItem("cadence-theme", dark ? "light" : "dark");
+    localStorage.setItem("theme", dark ? "light" : "dark");
   }
 
   return <div className="actions">

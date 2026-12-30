@@ -9,7 +9,7 @@ import { WorkspaceSetup } from "./workspace-setup";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { ChevronDown } from "lucide-react";
+import { CalendarDays, ChevronDown, Columns3 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 
 import Link from "next/link";
@@ -22,15 +22,6 @@ import { ConfirmDelete } from "@/components/ui/confirm-delete";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 
 // The random board UUID keeps each cover consistent across visits and renames.
-const covers = [
-  "linear-gradient(115deg, #ffddb9, #ffabba 50%, #b7a4fa)",
-  "linear-gradient(130deg, #b9eada, #7fc8e8 48%, #838ee7)",
-  "linear-gradient(120deg, #f4c9eb, #bbaafa 52%, #96dbfb)",
-  "linear-gradient(135deg, #fce6a1, #ffbb90 55%, #ed91a5)",
-  "linear-gradient(115deg, #b7d7ff, #92ddd9 50%, #daf1b2)",
-  "linear-gradient(125deg, #c1b5ff, #f5b8d8 55%, #ffdcaf)",
-];
-
 export type DashboardBoard = { id: string; name: string; listCount: number; example?: boolean; archivedCount?: number; cardCount: number };
 type Props = { initialWorkspaceName: string | null; initialBoards: DashboardBoard[]; userName: string; userEmail: string; reviewerId: string; sharedBoards: { owner: string; id: string; name: string }[] };
 
@@ -135,7 +126,7 @@ export function DashboardClient({ initialWorkspaceName, initialBoards, userName,
           <div className="topbar-actions"><AccountMenu workspaceName={workspaceName ?? undefined} reviewerId={reviewerId} onRename={workspaceName ? () => setRenamingWorkspace(true) : undefined} userName={userName} userEmail={userEmail} /></div>
         </header>
 
-      <div className="app-shell">
+      <div className="app-shell" data-content-enter="">
         {workspaceName && renamingWorkspace && <WorkspaceSetup currentName={workspaceName} onCancel={() => setRenamingWorkspace(false)}
           onSaved={name => { setWorkspaceName(name); setRenamingWorkspace(false); }} />}
         {workspaceName && <h1 id="workspace-heading" tabIndex={-1} className="mb-5 break-words text-2xl font-semibold tracking-tight">{workspaceName}</h1>}
@@ -160,9 +151,10 @@ export function DashboardClient({ initialWorkspaceName, initialBoards, userName,
           <div className="board-grid">
             {visibleBoards.map((board) => (
               <Card className="board-tile gap-0 py-0 hover:shadow-md" key={board.id}>
-                <div className="board-tile-art" style={{ background: covers[parseInt(board.id.slice(-6), 16) % covers.length] }}>
+                <div className="board-tile-art">
+                  <span className="board-symbol" aria-hidden="true">{board.example ? <CalendarDays size={20}/> : <Columns3 size={20}/>}</span>
                   {editingId !== board.id && <div className="board-tile-actions">
-                    {board.example && <Button variant="ghost" size="sm" className="mr-auto" onClick={toggleExample} title="Hide on this browser">Hide example</Button>}
+                    {board.example && <Button variant="ghost" size="sm" className="ml-auto" onClick={toggleExample} title="Hide on this browser">Hide example</Button>}
                     <Button variant="ghost" type="button" size="icon" aria-label={`Rename ${board.name}`} title="Rename" onClick={() => { setEditingId(board.id); setEditingName(board.name); setError(""); }}><Pencil aria-hidden="true" /></Button>
                         <Button variant="ghost" type="button" size="icon" aria-label={`Delete ${board.name}`} title="Delete" className="text-destructive hover:text-destructive" disabled={busy} onClick={(event) => { deleteFocusRef.current = event.currentTarget; setError(""); setDeleteTarget(board); }}><Trash2 aria-hidden="true" /></Button>
                       </div>}
@@ -206,7 +198,7 @@ export function DashboardClient({ initialWorkspaceName, initialBoards, userName,
               </DialogContent>
             </Dialog>
           </div>
-          {visibleBoards.length === 0 && <p className="empty-workspace">No boards yet. Create one to start planning.</p>}
+          {visibleBoards.length === 0 && <div className="empty-workspace"><span className="board-symbol"><CalendarDays aria-hidden="true"/></span><strong>No boards yet</strong><p>Create a board to start planning your content.</p></div>}
         </section>
         <Collapsible className="workspace-reviewer-id">
           <CollapsibleTrigger asChild><Button variant="ghost" type="button">Your reviewer ID<ChevronDown aria-hidden="true" /></Button></CollapsibleTrigger><CollapsibleContent className="mt-2 space-y-2">
