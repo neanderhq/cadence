@@ -1,5 +1,6 @@
 "use client";
 
+import { SignInPage } from "./house/auth";
 import { boardReturn } from "@/lib/board-return";
 import { Eye, EyeOff } from "lucide-react";
 import { CadenceLogo } from "@/components/cadence-logo";
@@ -97,6 +98,10 @@ export function AuthForm({ mode, expired = false }: Props) {
     }
   }
 
+  if (!isSignup && !sent && !reset) return <SignInPage ready={ready} busy={busy} error={error}
+    notice={expired ? "Your session expired. Please sign in again." : undefined} email={address}
+    onSubmit={submit} recover={() => { setReset(true); setError(""); }}
+    options={<Link data-action="secondary" href={"/signup" + suffix}>Create an account</Link>} />;
   return (
     <main className="auth-page">
       <Link href="/" className="brand auth-brand"><CadenceLogo />Neander Content Calendar</Link>

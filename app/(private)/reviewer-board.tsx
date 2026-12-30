@@ -1,6 +1,6 @@
 "use client";
 
-import { CadenceLogo } from "@/components/cadence-logo";
+
 
 import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
@@ -10,7 +10,7 @@ import { Card } from "@/components/ui/card";
 import Link from "next/link";
 import { useRef } from "react";
 import { useCardLink } from "./use-card-link";
-import { AccountMenu } from "../sign-out-button";
+import { CalendarShell } from "../sign-out-button";
 import type { BoardView } from "./board-client";
 import { CardDetail } from "./card-detail";
 import { BoardPagination, type BoardPaginationState } from "./board-pagination";
@@ -23,11 +23,8 @@ export function ReviewerBoard({ workspaceName, viewerId, board, pagination, user
     setActiveCardId(null);
   }
 
-  return <main className="app-main board-page reviewer-board">
-    <header className="topbar board-topbar">
-      <Link href="/" className="brand"><CadenceLogo /><span>Neander Content Calendar</span></Link>
-      <AccountMenu reviewerId={viewerId} workspaceName={workspaceName} userName={userName} userEmail={userEmail} />
-    </header>
+  return <CalendarShell reviewerId={viewerId} workspaceName={workspaceName} userName={userName} userEmail={userEmail}>
+    <div className="app-main board-page reviewer-board">
     <section className="board-heading">
       <div><p className="eyebrow">Shared with you</p><h1>{board.name}</h1><p>You can read active cards and leave comments.</p></div>
       <Badge variant="secondary" className="reviewer-badge">Reviewer</Badge>
@@ -47,5 +44,5 @@ export function ReviewerBoard({ workspaceName, viewerId, board, pagination, user
     {pagination && <BoardPagination {...pagination} />}
     <footer className="board-footer"><Button asChild variant="link"><Link href="/"><ArrowLeft aria-hidden="true" />Back to workspace</Link></Button></footer>
     {activeCardId && <CardDetail viewerId={viewerId} key={activeCardId} cardId={activeCardId} boardId={board.id} columns={board.columns} reviewOnly onClose={closeCard} onRestoreFocus={() => triggerRef.current?.focus()} />}
-  </main>;
+  </div></CalendarShell>;
 }

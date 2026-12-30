@@ -1,14 +1,18 @@
 "use client";
 
-import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuItem } from "@/components/ui/dropdown-menu";
-import { avatarColor, initials } from "@/lib/avatar";
-import { ChevronDown, LogOut, Moon, Sun } from "lucide-react";
-
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { AppShell } from "./house/app-shell";
+import { CadenceLogo } from "@/components/cadence-logo";
+import { Columns3 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState, type ReactNode } from "react";
 import { authClient } from "./auth-client";
 
-export function AccountMenu({ userName = "Account", userEmail, onRename, workspaceName, reviewerId }: { workspaceName?: string; reviewerId?: string; userName?: string; userEmail?: string; onRename?: () => void }) {
+export function CalendarShell({ children, headerEnd, userName, userEmail, onRename, workspaceName, reviewerId }: {
+  children: ReactNode; headerEnd?: ReactNode; workspaceName?: string; reviewerId?: string;
+  userName?: string; userEmail?: string; onRename?: () => void
+}) {
   const router = useRouter();
   const [error, setError] = useState("");
 
@@ -29,32 +33,8 @@ export function AccountMenu({ userName = "Account", userEmail, onRename, workspa
 
   const [help, setHelp] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
-  const [dark, setDark] = useState(false);
-  useEffect(() => {
-    const enabled = document.documentElement.classList.contains("dark");
-    document.documentElement.classList.toggle("dark", enabled);
-    setDark(enabled);
-  }, []);
 
-  function toggleTheme() {
-    document.documentElement.classList.toggle("dark", !dark);
-    setDark(!dark);
-    localStorage.setItem("theme", dark ? "light" : "dark");
-  }
-
-  return <div className="actions">
-    <DropdownMenu>
-      <DropdownMenuTrigger aria-label="Account menu" className="flex items-center gap-1.5 rounded-lg p-1 hover:bg-muted focus-visible:ring-2">
-        <span className="grid size-8 place-items-center rounded-full text-xs font-semibold" style={avatarColor(userName)} aria-hidden="true">{initials(userName)}</span>
-        <ChevronDown className="size-4 text-muted-foreground" aria-hidden="true" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-72 max-w-[calc(100vw-2rem)]">
-        <DropdownMenuLabel>
-          <span className="block truncate text-sm font-semibold">{userName}</span>
-          {userEmail && <span className="block truncate text-xs font-normal text-muted-foreground">{userEmail}</span>}
-        </DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel className="break-words">Workspace · {workspaceName || "Unnamed"}</DropdownMenuLabel>
+  const actions = <>
         {!onRename && <DropdownMenuItem asChild><a href="/">Manage workspace</a></DropdownMenuItem>}
         {reviewerId && <DropdownMenuItem className="flex-col items-start gap-1" onSelect={async event => {
           event.preventDefault();
@@ -69,13 +49,14 @@ export function AccountMenu({ userName = "Account", userEmail, onRename, workspa
         <DropdownMenuItem onSelect={event => { event.preventDefault(); setHelp(!help); }} aria-expanded={help}>Sharing help</DropdownMenuItem>
         {help && <p className="px-2 pb-2 text-xs text-muted-foreground">Send your reviewer ID to the board owner. They can grant access under Reviewer access. A card link alone does not grant permission.</p>}
         {onRename && <DropdownMenuItem onSelect={onRename}>Rename workspace</DropdownMenuItem>}
-        <DropdownMenuItem onSelect={(event) => { event.preventDefault(); toggleTheme(); }}>
-          {dark ? <Sun /> : <Moon />}{dark ? "Light theme" : "Dark theme"}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={signOut}><LogOut />Sign out</DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-    {error && <span className="error" role="alert">{error}</span>}
-  </div>;
+  </>;
+  return <AppShell link={Link} current="/" headerEnd={headerEnd}
+    workspace={{name:workspaceName || "Workspace"}}
+    brand={{name:"Neander Content Calendar",mark:<CadenceLogo />,href:"/"}}
+    crumbs={[{label:workspaceName || "Workspace",href:"/"},{label:"Boards"}]}
+    groups={[{caption:"Workspace",items:[{href:"/",label:"Boards",icon:Columns3}]}]}
+    account={{email:userEmail || "",name:userName,role:"Member",actions,signOut}}>
+    {error && <p role="alert">{error}</p>}
+    {children}
+  </AppShell>;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { CadenceLogo } from "@/components/cadence-logo";
+
 
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { AccountMenu } from "../sign-out-button";
+import { CalendarShell } from "../sign-out-button";
 import { apiRequest } from "./client-api";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDelete } from "@/components/ui/confirm-delete";
@@ -120,11 +120,9 @@ export function DashboardClient({ initialWorkspaceName, initialBoards, userName,
   }
 
   return (
-    <main className="app-main workspace-page">
-        <header className="topbar">
-          <Link href="/" className="brand"><CadenceLogo /><span>Neander Content Calendar</span></Link>
-          <div className="topbar-actions"><AccountMenu workspaceName={workspaceName ?? undefined} reviewerId={reviewerId} onRename={workspaceName ? () => setRenamingWorkspace(true) : undefined} userName={userName} userEmail={userEmail} /></div>
-        </header>
+    <CalendarShell workspaceName={workspaceName ?? undefined} reviewerId={reviewerId} onRename={workspaceName ? () => setRenamingWorkspace(true) : undefined} userName={userName} userEmail={userEmail}>
+    <div className="app-main workspace-page">
+
 
       <div className="app-shell" data-content-enter="">
         {workspaceName && renamingWorkspace && <WorkspaceSetup currentName={workspaceName} onCancel={() => setRenamingWorkspace(false)}
@@ -222,6 +220,6 @@ export function DashboardClient({ initialWorkspaceName, initialBoards, userName,
       </div>
       <footer className="workspace-footer"><span>Small steps make great stories.</span><span>Neander Content Calendar · Private by design</span></footer>
       <ConfirmDelete onRestoreFocus={() => { (deleteFocusRef.current?.isConnected ? deleteFocusRef.current : document.getElementById("boards-heading"))?.focus(); }} open={Boolean(deleteTarget)} title={`Delete “${deleteTarget?.name ?? "board"}”?`} description={`This permanently deletes ${deleteTarget?.listCount ?? 0} lists, ${deleteTarget?.cardCount ?? 0} active cards and ${deleteTarget?.archivedCount ?? 0} archived cards. This cannot be undone.`} busy={busy} error={error} onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget) void deleteBoard(deleteTarget); }} />
-    </main>
+    </div></CalendarShell>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { CadenceLogo } from "@/components/cadence-logo";
+
 
 import { Label } from "@/components/ui/label";
 
@@ -24,7 +24,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { useContext, useEffect, useEffectEvent, useId, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { boardCollision, cardInsertion, isInteractiveTarget, type CardInsertion, type CardMoveAnchor } from "@/lib/board-drag";
 import { useCardLink } from "./use-card-link";
-import { AccountMenu } from "../sign-out-button";
+import { CalendarShell } from "../sign-out-button";
 import { apiRequest } from "./client-api";
 import { BoardCalendar } from "./board-calendar";
 import { BoardPagination, type BoardPaginationState } from "./board-pagination";
@@ -791,11 +791,9 @@ export function BoardClient({
   const addListForm = showAddList && <form className="new-list-column" onSubmit={(event) => void addList(event)}><Label className="visually-hidden" htmlFor="new-list-name">New list name</Label><Input id="new-list-name" autoFocus value={newListName} onChange={(event) => setNewListName(event.target.value)} placeholder="Name your list" maxLength={120} required onKeyDown={(event) => { if (event.key === "Escape") setShowAddList(false); }} /><div className="inline-actions"><Button variant="default" className="button-small" type="submit" disabled={busy}>Add list</Button><Button variant="ghost" className="button-quiet" type="button" onClick={() => setShowAddList(false)}>Cancel</Button></div></form>;
 
   return (
-    <Tabs asChild className="gap-0" value={view} onValueChange={(value) => selectView(value as BoardMode)}><main className="app-main board-page" onPointerDownCapture={() => { if (!dragActive.current) suppressClickUntil.current = 0; }} onKeyDownCapture={(event) => { if (!dragActive.current && event.key === "Enter") suppressClickUntil.current = 0; }}>
-      <header className="topbar board-topbar">
-        <div className="board-breadcrumbs"><Link href="/" className="brand"><CadenceLogo /><span>Neander Content Calendar</span></Link><span className="breadcrumb-divider">/</span><span className="breadcrumb-current">Boards</span></div>
-        <div className="topbar-actions"><ReviewerAccessPanel boardId={board.id} initialReviewer={initialReviewer} /><AccountMenu reviewerId={viewerId} workspaceName={workspaceName} userName={userName} userEmail={userEmail} /></div>
-      </header>
+    <CalendarShell reviewerId={viewerId} workspaceName={workspaceName} userName={userName} userEmail={userEmail} headerEnd={<ReviewerAccessPanel boardId={board.id} initialReviewer={initialReviewer} />}>
+    <Tabs asChild className="gap-0" value={view} onValueChange={(value) => selectView(value as BoardMode)}><div className="app-main board-page" onPointerDownCapture={() => { if (!dragActive.current) suppressClickUntil.current = 0; }} onKeyDownCapture={(event) => { if (!dragActive.current && event.key === "Enter") suppressClickUntil.current = 0; }}>
+
 
       <section className="board-heading">
         <div className="min-w-0">
@@ -855,9 +853,9 @@ export function BoardClient({
               onClick={() => selectView("archive")}><Archive aria-hidden="true" /></Button>
           </>}
           {archiveView && <Button variant="outline" type="button" onClick={() => selectView("board")}><ArrowLeft aria-hidden="true" />Back to board</Button>}
-          {!archiveView && <TabsList aria-label="Board view" className="shrink-0 p-[2px]">
-            <TabsTrigger value="board" className="h-full border-0"><LayoutList aria-hidden="true" />Board</TabsTrigger>
-            <TabsTrigger value="calendar" className="h-full border-0"><CalendarDays aria-hidden="true" />Calendar</TabsTrigger>
+          {!archiveView && <TabsList aria-label="Board view" className="shrink-0">
+            <TabsTrigger value="board"><LayoutList aria-hidden="true" />Board</TabsTrigger>
+            <TabsTrigger value="calendar"><CalendarDays aria-hidden="true" />Calendar</TabsTrigger>
           </TabsList>}
         </div>
       </section>
@@ -965,6 +963,6 @@ export function BoardClient({
       <ConfirmDelete onRestoreFocus={() => { (deleteFocusRef.current?.isConnected ? deleteFocusRef.current : boardHeadingRef.current)?.focus(); }} open={Boolean(deleteTarget)} confirmDisabled={!!archivedInList && !destination} title={deleteTarget ? `Delete “${deleteTarget.kind === "list" ? deleteTarget.value.name : deleteTarget.value.title}”?` : "Delete?"} description={deletingList
         ? `This permanently deletes the list and all its active cards, including cards on other pages (${activeInList} total). ${archiveWarning} This cannot be undone.`
         : deleteTarget?.kind === "card" ? `This permanently deletes 1 card, ${deleteTarget.value.checklistTotal} checklist items and ${deleteTarget.value.commentCount} comments. This cannot be undone.` : ""} busy={busy} error={error} onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget?.kind === "list") void deleteList(deleteTarget.value); else if (deleteTarget) void permanentlyDeleteCard(deleteTarget.value); }} />
-    </main></Tabs>
+    </div></Tabs></CalendarShell>
   );
 }

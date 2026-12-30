@@ -1,3 +1,4 @@
+@import "./actions-and-data.css";
 /* Existing application controls mapped to the shared workspace palette. */
 body { background: var(--background); color: var(--foreground); font-size: 14px; line-height: 1.5; }
 html.dark { color-scheme: dark; }
@@ -48,3 +49,41 @@ body [data-app-sidebar] button, body [data-side-icon] { border: none; font: inhe
 .board-page [role=tab] {min-height:30px;padding:4px 12px;}
 .dark [role=tab][data-state=active] {color:var(--foreground);background:var(--segment-active);}
 @media(max-width:640px){.workspace-page .app-shell{padding:16px}.board-page [role=tab]{min-height:40px}}
+
+[data-auth-page] [data-ui="brand-mark"] { background: var(--product-mark, var(--muted)); border-radius:50%; }
+[data-auth-page] [data-ui="brand-mark"] img {width:44px;height:44px}
+[data-auth-page] [data-auth-card] button[data-auth-reveal] {min-width:0;box-shadow:none}
+
+/* The outer card owns the edge. The viewport alone owns scrolling. */
+body :is(.card,[data-slot="card"],[data-panel]):has([data-table-scroll]) {
+  min-width:0; border:1px solid var(--border); border-radius:14px;
+  box-shadow:none; overflow:clip; background:var(--card);
+}
+body [data-table-scroll] {display:block; min-width:0; max-width:100%; overflow:auto; box-shadow:none;}
+body :is(.card,[data-slot="card"],[data-panel]) [data-table-scroll] {
+  border:0; border-radius:0; margin:0; background:transparent;
+}
+body [data-table-scroll] table {width:100%; border:0; box-shadow:none; border-radius:0;}
+body [data-table-scroll] thead th {background:var(--muted);color:var(--muted-foreground);box-shadow:none;border-radius:0;}
+body [data-table-scroll] tr:last-child > td {border-bottom:0;}
+body [data-slot="tabs-list"][data-variant="default"] {
+  display:inline-flex; align-items:center; width:fit-content; max-width:100%; min-height:36px;
+  padding:3px; gap:2px; border:0; border-radius:9px; background:var(--muted); overflow-x:auto; box-shadow:none;
+}
+body [data-slot="tabs-list"][data-variant="default"] > [data-slot="tabs-trigger"] {
+  flex:none; padding:0 12px; min-height:30px; height:30px; display:inline-flex; align-items:center;
+  gap:6px; justify-content:center; white-space:nowrap; font-size:14px; font-weight:500;
+  text-decoration:none; border:0; border-radius:6px; background:transparent; box-shadow:none;
+}
+body [data-slot="tabs-list"] > [data-slide-mark] {border-radius:6px;background:var(--segment-active);box-shadow:0 1px 2px #0002;}
+body [data-slot="tabs-list"]:not([data-slide-ready]) > [data-state="active"] {background:var(--segment-active);}
+
+[data-app-shell] [data-app-content] { padding:0;max-width:none; }
+[data-app-content] .app-main {min-height:calc(100dvh - 56px);max-width:100%;}
+[data-app-content] .workspace-page .app-shell {max-width:none;width:100%;margin:0;padding:24px;}
+[data-app-content] .board-page {min-width:0;height:calc(100dvh - 56px);}
+[data-app-shell] [data-side-brand] img {width:28px;height:28px}
+@media(max-width:640px) {
+  [data-app-content] .workspace-page .app-shell {padding:16px}
+  [data-ui=shell-header] [data-ui=breadcrumbs] {min-width:0;overflow:hidden}
+}

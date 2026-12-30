@@ -83,7 +83,7 @@
 }
 
 @layer components {
-main:not(.app-main) { width: min(100% - 2rem, 440px); margin: 10vh auto; }
+main:not(.app-main, [data-auth-page], [data-app-content]) { width: min(100% - 2rem, 440px); margin: 10vh auto; }
 
 html { min-height: 100%; }
 

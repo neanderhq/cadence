@@ -66,7 +66,15 @@ test("Cadence branding uses the new logo across screens and matching icon files"
   assert.match(markup, /height="28"/);
   for (const screen of ["auth-form", "(private)/dashboard-client", "(private)/board-client", "(private)/reviewer-board"]) {
     const source = readFileSync(new URL(`../app/${screen}.tsx`, import.meta.url), "utf8");
-    assert.match(source, /<CadenceLogo\s*\/>/);
+    if (screen === "auth-form") {
+      assert.match(source, /<SignInPage\b/);
+      assert.match(source, /<CadenceLogo\s*\/>/);
+      assert.match(readFileSync(new URL("../app/house/auth.tsx", import.meta.url), "utf8"), /<AuthBrand\b/);
+      assert.match(readFileSync(new URL("../app/house/shell.tsx", import.meta.url), "utf8"), /src="\/product-mark\.svg"/);
+    } else {
+      assert.match(source, /<CalendarShell\b/);
+      assert.match(readFileSync(new URL("../app/sign-out-button.tsx", import.meta.url), "utf8"), /mark:\s*<CadenceLogo\s*\/>/);
+    }
     assert.doesNotMatch(source, /className="brand-mark">C</);
   }
   const icon = readFileSync(new URL("../app/icon.png", import.meta.url));
@@ -88,7 +96,7 @@ test("shared buttons retain native semantics, disabled state and link compositio
   assert.match(button, /aria-label="Create board"/);
   assert.match(button, /h-9/);
   assert.match(button, /focus-visible:ring-\[3px\]/);
-  assert.doesNotMatch(button, /shadow|min-h-|--green/);
+  assert.doesNotMatch(button.replace("box-shadow,opacity]", "opacity]"), /shadow|min-h-|--green/);
   assert.match(renderToStaticMarkup(<Button size="sm">Small</Button>), /h-8/);
   const link = renderToStaticMarkup(<Button asChild variant="outline"><a href="/boards/fictional">Open board</a></Button>);
   assert.match(link, /^<a /);

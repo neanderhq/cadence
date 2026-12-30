@@ -2,6 +2,7 @@ import "@fontsource/inter/400.css";
 import "@fontsource/inter/500.css";
 import "@fontsource/inter/600.css";
 import "./style.css";
+import "./house/auth.css";
 import type { ReactNode } from "react";
 import "./house/motion.css";
 import "./house/standard.css";
