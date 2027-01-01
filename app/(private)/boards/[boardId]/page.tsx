@@ -1,5 +1,6 @@
 import { and, eq, or } from "drizzle-orm";
 import { requireSession } from "../../require-session";
+import { SessionValidationRetry } from "../../session-validation-retry";
 import { notFound } from "next/navigation";
 import { BoardClient } from "../../board-client";
 import { labelQueryLengthLimit } from "../../../../lib/board-filters";
@@ -22,6 +23,7 @@ export default async function BoardPage({ params, searchParams }: Context) {
     if (typeof value === "string") query.set(key, value);
   }
   const session = await requireSession(`/boards/${boardId}?${query}`);
+  if (!session) return <SessionValidationRetry />;
   if (!uuid.test(boardId)) notFound();
 
   const { page: rawPage, view, month, labels: labelQuery, due: dueQuery, labelPage: rawLabelPage } = await searchParams;

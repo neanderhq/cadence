@@ -116,6 +116,27 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
     await expect(editor.getByRole('heading', { name: 'Juniper launch' })).toBeVisible();
     const boardUrl = editor.url();
     const boardPath = new URL(boardUrl).pathname;
+    const nativeOwner = await fixture.auth.getUserByEmail(admin.email);
+    const budgetId = 'cadence-live-validation:' + fixture.environment.NEANDER_AUTH_TENANT_ID;
+    // Set admission state directly in the disposable database for both private pages.
+    for (const [path, heading] of [['/', 'Juniper Editorial'], [boardPath + '?view=calendar', 'Juniper launch']]) {
+      const url = origin + path;
+      await db.query(`INSERT INTO verification (id, identifier, value, expires_at)
+        VALUES ($1, $1, $2, '2099-01-01')
+        ON CONFLICT (id) DO UPDATE SET value = excluded.value, expires_at = excluded.expires_at`,
+      [budgetId, JSON.stringify({ total: 32, ['uid:' + nativeOwner.uid]: 32 })]);
+      try {
+        await compactEditor.goto(url);
+        await expect(compactEditor.getByRole('heading', { name: 'Session validation is busy' })).toBeVisible();
+        await expect(compactEditor.getByRole('heading', { name: heading, exact: true })).toHaveCount(0);
+        await expect(compactEditor).toHaveURL(url);
+      } finally {
+        await db.query('DELETE FROM verification WHERE id = $1', [budgetId]);
+      }
+      await compactEditor.getByRole('link', { name: 'Try again', exact: true }).click();
+      await expect(compactEditor).toHaveURL(url);
+      await expect(compactEditor.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+    }
     await button(editor, 'Add a list').first().click();
     await editor.getByRole('textbox', { name: 'New list name' }).fill('Drafts');
     await button(editor, 'Add list').click();
