@@ -67,7 +67,7 @@ test("the product mark is drawn as a vector and used across screens, with matchi
     const source = readFileSync(new URL(`../app/${screen}.tsx`, import.meta.url), "utf8");
     if (screen === "auth-form") {
       assert.match(source, /<SignInPage\b/);
-      assert.match(source, /<CadenceLogo\s*\/>/);
+      assert.match(source, /<AccountPage\b/);
       assert.match(readFileSync(new URL("../app/house/auth.tsx", import.meta.url), "utf8"), /<AuthBrand\b/);
       assert.match(readFileSync(new URL("../app/house/shell.tsx", import.meta.url), "utf8"), /src="\/product-mark\.svg/);
     } else {

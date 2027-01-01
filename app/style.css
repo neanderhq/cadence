@@ -300,6 +300,7 @@ html { min-height: 100%; }
 .detail-inline-form input { min-width: 0; flex: 1; }
 
 .comment-list { display: grid; gap: .6rem; }
+.comment-list:empty { display: none; }
 .comment-item { min-width: 0; padding: 12px; border-radius: var(--radius); background: var(--muted); }
 .comment-byline { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; color: var(--muted-foreground); font-size: 0.875rem; }
 .comment-byline time { flex: 1; color: var(--muted-foreground); font-size: 0.875rem; }
