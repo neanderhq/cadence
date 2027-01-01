@@ -154,7 +154,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await expect(calendarTitle(editor, 0)).toBeVisible();
     await tabTo(editor, scheduled(editor, sourceTitle));
     await editor.keyboard.press('Enter');
-    const due = dialog(editor).locator('input[aria-label="Due date"]');
+    const due = dialog(editor).locator('[data-date-value]');
     await expect(due).toHaveValue(isoDay(0, 12));
     await closeCard(editor);
     await expect(scheduled(editor, sourceTitle)).toBeFocused();
@@ -190,11 +190,12 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await noHorizontalOverflow(mobile);
     await capture(mobile, 'editorial-calendar-phone');
     await scheduled(mobile, sourceTitle).tap();
-    await expect(dialog(mobile).locator('input[aria-label="Due date"]')).toHaveValue(isoDay(1, 15));
+    await expect(dialog(mobile).locator('[data-date-value]')).toHaveValue(isoDay(1, 15));
     const cleared = pendingResponse(mobile, sourceApi, 'PATCH');
-    await button(dialog(mobile), 'Clear date').tap();
+    await dialog(mobile).getByRole('button', { name: /^Due date/ }).tap();
+    await button(mobile, 'Clear date').tap();
     assert.equal((await cleared).status(), 200);
-    await expect(button(dialog(mobile), 'Clear date')).toBeDisabled();
+    await expect(dialog(mobile).getByRole('button', { name: 'Due date Choose a date' })).toBeEnabled();
     await button(dialog(mobile), 'Close card details').tap();
     await expect(calendar(mobile).getByRole('status')).toHaveText('No cards are due this month.');
     await boardView(mobile).tap();

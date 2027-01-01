@@ -405,7 +405,6 @@ html { min-height: 100%; }
 .card-save-status svg { width: 15px; height: 15px; flex: 0 0 auto; }
 .save-status-dirty { padding: .3rem .55rem; border-radius: var(--radius); color: var(--foreground); background: var(--muted); }
 .save-status-error { color: var(--destructive); }
-.save-status-saved { color: var(--primary); }
 .save-status-saving svg { animation: saving-spin 1s linear infinite; }
 .card-meta > span, .meta-count { display: inline-flex; align-items: center; gap: .3rem; }
 .card-drag-handle { flex: 0 0 auto; cursor: grab; touch-action: none; }
@@ -435,8 +434,8 @@ html { min-height: 100%; }
 /* Phones: give small controls a 44px touch area without changing how they look.
    The checklist checkbox uses its 44px label instead, so its area never covers the item text. */
 @media (max-width: 620px) {
-  :is(button, a[data-slot="button"], .brand):not(.absolute, .fixed, [role="checkbox"], .list-reorder-handle) { position: relative; }
-  :is(button, a[data-slot="button"], .brand):not(.absolute, .fixed, [role="checkbox"], .list-reorder-handle)::before { position: absolute; inset: min(0px, calc((100% - 44px) / 2)); content: ""; }
+  :is(button, a[data-slot="button"], .brand):not(.absolute, .fixed, [role="checkbox"], .list-reorder-handle, .card-move-trigger) { position: relative; }
+  :is(button, a[data-slot="button"], .brand):not(.absolute, .fixed, [role="checkbox"], .list-reorder-handle, .card-move-trigger)::before { position: absolute; inset: min(0px, calc((100% - 44px) / 2)); content: ""; }
   .checklist-checkbox { width: 44px; height: 44px; flex-basis: 44px; }
   .label-picker { gap: .5rem; }
 }
@@ -469,9 +468,6 @@ body:has(main.auth-page) { background: #f5f5f5; }
 .card-drawer .detail-title-input { min-height: 36px; max-height: 8rem; }
 .card-drawer .card-dialog-content { align-content: start; grid-template-columns: minmax(0, 1fr); }
 .description-hint { color: var(--muted-foreground); }
-@media (hover: hover) {
-  .inline-card-description:not(:hover,:focus-visible) .description-hint { opacity: 0; }
-}
 .card-properties { display: grid; gap: .75rem; padding: .5rem 0 1rem; max-width: 30rem; }
 .property-row { display: grid; grid-template-columns: clamp(5rem, 16vw, 8rem) minmax(0, 1fr); align-items: start; }
 .property-row h3 { font-size: .875rem; font-weight: 500; color: var(--muted-foreground); line-height: 36px; }

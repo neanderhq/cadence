@@ -48,7 +48,6 @@ const handleRoute = async (route) => {
   if (path === '/style.css') return route.fulfill({ contentType: 'text/css', body: styles.css });
   if (path === '/test.js') return route.fulfill({ contentType: 'application/javascript', body: bundle.outputFiles[0].text });
   if (path === '/product-mark.svg') return route.fulfill({ contentType: 'image/svg+xml', body: await readFile(resolve(root, 'public/product-mark.svg')) });
-  if (path === '/cadence-logo.png') return route.fulfill({ contentType: 'image/png', body: await readFile(resolve(root, 'public/cadence-logo.png')) });
   if (path.startsWith('/api/') && request.method() === 'GET' && holdRead) await holdRead.promise;
   if (path.endsWith('/move')) {
     moves.push(request.postDataJSON());

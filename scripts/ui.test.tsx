@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { createHash } from "node:crypto";
 import { CadenceLogo } from "../components/cadence-logo";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Badge } from "../components/ui/badge";
@@ -53,11 +52,11 @@ test("card edits retry only an explicit board-busy response and retry it once", 
   assert.equal(fetch.mock.callCount(), 6);
 });
 
-test("Cadence branding uses the new logo across screens and matching icon files", () => {
-  const logo = readFileSync(new URL("../public/cadence-logo.png", import.meta.url));
-  assert.equal(createHash("sha256").update(logo).digest("hex"), "f1048b21cd09cd61381fa4ebdf760a40be7da7e663d3dad34ce3d8fba6b61b0f");
+test("the product mark is drawn as a vector and used across screens, with matching icon files", () => {
   const master = readFileSync(new URL("../public/product-mark.svg", import.meta.url), "utf8");
-  assert.ok(master.includes(logo.toString("base64")));
+  assert.match(master, /^<svg [^>]*viewBox="0 0 64 64"/);
+  assert.match(master, /fill="#A04336"/);
+  assert.doesNotMatch(master, /<image|data:image/);
   const markup = renderToStaticMarkup(<CadenceLogo />);
   assert.match(markup, /product-mark\.svg/);
   assert.match(markup, /alt=""/);
@@ -70,7 +69,7 @@ test("Cadence branding uses the new logo across screens and matching icon files"
       assert.match(source, /<SignInPage\b/);
       assert.match(source, /<CadenceLogo\s*\/>/);
       assert.match(readFileSync(new URL("../app/house/auth.tsx", import.meta.url), "utf8"), /<AuthBrand\b/);
-      assert.match(readFileSync(new URL("../app/house/shell.tsx", import.meta.url), "utf8"), /src="\/product-mark\.svg"/);
+      assert.match(readFileSync(new URL("../app/house/shell.tsx", import.meta.url), "utf8"), /src="\/product-mark\.svg/);
     } else {
       assert.match(source, /<CalendarShell\b/);
       assert.match(readFileSync(new URL("../app/sign-out-button.tsx", import.meta.url), "utf8"), /mark:\s*<CadenceLogo\s*\/>/);
@@ -78,8 +77,8 @@ test("Cadence branding uses the new logo across screens and matching icon files"
     assert.doesNotMatch(source, /className="brand-mark">C</);
   }
   const icon = readFileSync(new URL("../app/icon.png", import.meta.url));
-  assert.equal(icon.readUInt32BE(16), 64);
-  assert.equal(icon.readUInt32BE(20), 64);
+  assert.equal(icon.readUInt32BE(16), 180);
+  assert.equal(icon.readUInt32BE(20), 180);
   assert.equal(icon[25], 6);
   const favicon = readFileSync(new URL("../app/favicon.ico", import.meta.url));
   assert.equal(favicon.readUInt16LE(2), 1);

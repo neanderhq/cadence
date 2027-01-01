@@ -126,7 +126,8 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
     const now = new Date();
     const due = now.toISOString().slice(0, 7) + '-15';
     const dateSaved = editor.waitForResponse((response) => response.url().includes('/api/cards/') && response.request().method() === 'PATCH');
-    await drawer(editor).locator('input[type="date"]').fill(due);
+    await drawer(editor).getByRole('button', { name: /^Due date/ }).click();
+    await editor.locator(`[data-day="${due}"] button`).click();
     await assertStatus(await dateSaved, 200);
     await button(drawer(editor), 'Close card details').click();
     await editor.getByRole('tab', { name: 'Calendar' }).click();

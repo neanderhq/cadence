@@ -18,6 +18,7 @@ import { CardDetailSkeleton } from "@/components/loading-states";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Badge } from "@/components/ui/badge";
 import { Archive, Copy, Pencil, MoreHorizontal, Plus, X } from "lucide-react";
+import { DateField } from "@/components/date-field";
 import { BriefCopyForm } from "./brief-copy-form";
 import { apiRequest } from "./client-api";
 import type { LabelPage } from "@/lib/label-pages";
@@ -767,7 +768,7 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
             </section>
             <section className="property-row" aria-labelledby="due-heading">
               <h3 id="due-heading">Due date</h3>
-              {reviewOnly ? <p>{card.dueDate ? <time dateTime={card.dueDate.slice(0, 10)}>{new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" }).format(new Date(card.dueDate))}</time> : "No due date."}</p> : <div className="due-input-row"><Input aria-label="Due date" type="date" disabled={saving} value={card.dueDate ? new Date(card.dueDate).toISOString().slice(0, 10) : ""} onChange={(event) => void saveCardField("dueDate", event.target.value || null)} /><Button variant="ghost" className="button-quiet" type="button" disabled={!card.dueDate || saving} onClick={() => void saveCardField("dueDate", null)} aria-label="Clear date" size="icon"><X /></Button></div>}
+              {reviewOnly ? <p>{card.dueDate ? <time dateTime={card.dueDate.slice(0, 10)}>{new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" }).format(new Date(card.dueDate))}</time> : "No due date."}</p> : <DateField label="Due date" bare disabled={saving} value={card.dueDate ? new Date(card.dueDate).toISOString().slice(0, 10) : ""} onChange={day => void saveCardField("dueDate", day || null)} />}
             </section>
 
             </div>

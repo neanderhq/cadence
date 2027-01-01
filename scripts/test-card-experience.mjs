@@ -421,11 +421,11 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await page.getByRole("button",{name:/^Last calendar card/}).click();
     const savedDate = page.waitForResponse(response =>
       response.url().endsWith(`/api/cards/${lastCalendarCard.id}`) && response.request().method()==="PATCH");
-    await drawer.locator('input[aria-label="Due date"]').fill(nextCalendarDate);
+    await drawer.locator('[data-date-value]').fill(nextCalendarDate);
     assert.equal((await savedDate).status(),200);
     await expect(page.getByRole("navigation",{name:"Card pages"})).toHaveCount(0);
     await expect(drawer).toHaveAccessibleName("Last calendar card");
-    await expect(drawer.locator('input[aria-label="Due date"]')).toHaveValue(nextCalendarDate);
+    await expect(drawer.locator('[data-date-value]')).toHaveValue(nextCalendarDate);
     const undated = await post(`/api/lists/${later.id}/cards`, { title:"Undated calendar destination" });
     const {rows:[datedDestination]}=await db.query(
       "INSERT INTO cards(list_id,title,position,due_date) VALUES ($1,'Dated calendar destination',9000,$2) RETURNING id",
@@ -922,7 +922,7 @@ export async function verifyCardExperience(browser, context, origin, board, firs
       const [savedTitle, savedDate] = await Promise.all([
         page.waitForResponse(response => isOverlappingTitle(response.request())),
         dateResponse(200),
-        Promise.all([dateResponse(503), editor.locator('input[aria-label="Due date"]').fill(deadline)])
+        Promise.all([dateResponse(503), editor.locator('[data-date-value]').fill(deadline)])
           .then(() => releaseOverlappingTitle.resolve()),
       ]);
       assert.equal(savedTitle.status(), 200, await savedTitle.text());
