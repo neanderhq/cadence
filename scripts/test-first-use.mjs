@@ -140,15 +140,15 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
     await button(drawer(editor), 'Close card details').click();
 
     if (evidence) await guest.bringToFront();
+    // Nobody can be added before they have an account with a verified email.
+    await assertStatus(await req(owner, 'POST', '/api' + boardPath + '/reviewer', { email: collaborator.email }), 400);
     await signup(guest, collaborator);
-    await guest.goto(origin + '/settings');
-    const reviewerId = await guest.locator('[data-reviewer-id]').textContent();
-    assert.ok(reviewerId);
+    const reviewerId = (await db.query('SELECT id FROM "user" WHERE email=$1', [collaborator.email])).rows[0].id;
     await assertStatus(await req(reviewer, 'GET', '/api' + boardPath), 404);
     await guest.goto(boardUrl);
     await expect(guest.getByRole('heading', { name: 'Juniper launch' })).toHaveCount(0);
     await button(editor, 'Reviewer access').click();
-    await editor.getByLabel('Reviewer ID', { exact: true }).fill(reviewerId);
+    await editor.getByLabel('Reviewer’s email address', { exact: true }).fill(collaborator.email);
     await button(editor, 'Grant access').click();
     await expect(editor.getByText('Current reviewer', { exact: true })).toBeVisible();
     await button(editor, 'Copy reviewer link').click();

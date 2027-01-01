@@ -375,8 +375,8 @@ html { min-height: 100%; }
 .reviewer-access-panel p { margin: 0; color: var(--muted-foreground); font-size: 0.875rem; }
 .reviewer-access-form { display: grid; gap: .45rem; }
 .reviewer-access-form label { font-size: 0.875rem; font-weight: 600; }
-.reviewer-id-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .55rem; }
-#reviewer-id-help { color: var(--muted-foreground); font-size: 0.875rem; }
+.reviewer-email-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .55rem; }
+#reviewer-email-help { color: var(--muted-foreground); font-size: 0.875rem; }
 .reviewer-current { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .65rem; border-radius: var(--radius); background: var(--muted); }
 .reviewer-current p { display: grid; }
 .reviewer-current strong { color: var(--foreground); overflow-wrap: anywhere; }
@@ -424,7 +424,7 @@ html { min-height: 100%; }
   .card-dialog-content { padding: 16px; }
   .card-dialog-title { font-size: 1rem; }
   .list-column { width: min(310px, calc(100vw - 42px)); flex-basis: min(310px, calc(100vw - 42px)); }
-  .reviewer-id-controls { grid-template-columns: minmax(0, 1fr); }
+  .reviewer-email-controls { grid-template-columns: minmax(0, 1fr); }
 }
 }
 

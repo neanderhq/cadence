@@ -65,11 +65,12 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
   }
 
   async function signup(context, name) {
+    const email = `${randomUUID()}@example.invalid`;
     const account = await nativeLogin(context.request, origin, {
-      name, email: `${randomUUID()}@example.invalid`, password: `Test-${randomUUID()}`,
+      name, email, password: `Test-${randomUUID()}`,
     }, true);
     createdUsers.push(account.user.id);
-    return account.user.id;
+    return { id: account.user.id, email };
   }
 
   async function createBoard(name) {
@@ -321,39 +322,40 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     stage = 'private-reviewer-access';
     const reviewer = await newContext({ viewport: desktop });
     const outsider = await newContext({ viewport: desktop });
-    const reviewerId = await signup(reviewer, 'Frankie Rowan');
-    const outsiderId = await signup(outsider, 'Sky Harper');
+    const { id: reviewerId, email: reviewerEmail } = await signup(reviewer, 'Frankie Rowan');
+    const { id: outsiderId, email: outsiderEmail } = await signup(outsider, 'Sky Harper');
     const reviewerPage = await newPage(reviewer);
     await reviewerPage.goto(origin);
     await expect(reviewerPage.getByRole('heading', { name: 'Shared with you' })).toHaveCount(0);
     await reviewerPage.goto(origin + '/settings');
-    await expect(reviewerPage.locator('[data-reviewer-id]')).toHaveText(reviewerId);
+    await expect(reviewerPage.getByRole('main').getByText(reviewerEmail, { exact: true })).toBeVisible();
+    await expect(reviewerPage.getByText(reviewerId)).toHaveCount(0);
     await reviewerPage.goto(origin);
     const reviewerApi = boardApi + '/reviewer';
     await request(owner, 'GET', reviewerApi, 200);
     await request(reviewer, 'GET', sourceApi, 404);
-    await request(outsider, 'POST', reviewerApi, 404, { reviewerId: outsiderId });
+    await request(outsider, 'POST', reviewerApi, 404, { email: outsiderEmail });
     await request(outsider, 'PATCH', sourceApi, 404, { dueDate: isoDay(0, 16) });
     await request(outsider, 'POST', copyPath, 404, { ...payload, requestId: randomUUID() });
     await editor.goto(boardUrl);
     await button(editor, 'Reviewer access').press('Enter');
     const accessPanel = (page) => page.getByRole('dialog', { name: 'Private reviewer access' });
-    const reviewerIdInput = editor.getByRole('textbox', { name: 'Reviewer ID', exact: true });
-    await expect(reviewerIdInput).toBeFocused();
-    await editor.keyboard.type('missing-fixture-account');
+    const reviewerEmailInput = editor.getByRole('textbox', { name: 'Reviewer’s email address', exact: true });
+    await expect(reviewerEmailInput).toBeFocused();
+    await editor.keyboard.type('missing-fixture@example.invalid');
     await tabTo(editor, button(editor, 'Grant access'));
     await editor.keyboard.press('Enter');
-    await expect(accessPanel(editor).getByRole('alert')).toContainText('No account matches that reviewer ID');
-    await expect(reviewerIdInput).toHaveValue('missing-fixture-account');
-    await reviewerIdInput.fill(reviewerId);
+    await expect(accessPanel(editor).getByRole('alert')).toContainText('No account uses this email yet');
+    await expect(reviewerEmailInput).toHaveValue('missing-fixture@example.invalid');
+    await reviewerEmailInput.fill(reviewerEmail);
     await tabTo(editor, button(editor, 'Grant access'));
     await editor.keyboard.press('Enter');
     await expect(accessPanel(editor).getByRole('status')).toHaveText('Frankie Rowan can now review this board.');
     await expect(button(editor, 'Revoke access')).toBeFocused();
     await capture(editor, 'reviewer-granted-desktop');
 
-    await request(owner, 'POST', reviewerApi, 200, { reviewerId });
-    await request(owner, 'POST', reviewerApi, 409, { reviewerId: outsiderId });
+    await request(owner, 'POST', reviewerApi, 200, { email: reviewerEmail.toUpperCase() });
+    await request(owner, 'POST', reviewerApi, 409, { email: outsiderEmail });
     await request(owner, 'DELETE', reviewerApi, 409, { reviewerId: outsiderId });
     assert.equal((await request(owner, 'GET', reviewerApi, 200)).id, reviewerId);
     const privatePage = boardApi + '/card-page';
@@ -457,7 +459,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await capture(mobile, 'reviewer-granted-phone');
     await button(mobile, 'Revoke access').tap();
     await expect(accessPanel(mobile).getByRole('status')).toHaveText('Reviewer access revoked.');
-    await expect(mobile.getByRole('textbox', { name: 'Reviewer ID', exact: true })).toBeFocused();
+    await expect(mobile.getByRole('textbox', { name: 'Reviewer’s email address', exact: true })).toBeFocused();
     assert.equal(await request(owner, 'GET', reviewerApi, 200), null);
     await request(reviewer, 'GET', sourceApi, 404);
     await request(reviewer, 'POST', sourceApi + '/comments', 404, { text: 'Access already revoked' });
@@ -472,7 +474,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await expect(reviewerPage.locator('.task-card-open')).toHaveCount(0);
     await expect(reviewerPage.getByText(sourceTitle, { exact: true })).toHaveCount(0);
     assert.equal((await request(owner, 'GET', sourceApi + '/comments', 200)).some((comment) => comment.id === reviewerComment.id), true);
-    await mobile.getByRole('textbox', { name: 'Reviewer ID', exact: true }).fill(reviewerId);
+    await mobile.getByRole('textbox', { name: 'Reviewer’s email address', exact: true }).fill(reviewerEmail);
     await button(mobile, 'Grant access').tap();
     await expect(accessPanel(mobile).getByRole('status')).toHaveText('Frankie Rowan can now review this board.');
     await editor.reload();
