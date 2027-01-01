@@ -342,6 +342,7 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
     } catch { setLinkStatus("Copy the link from your address bar."); }
   }
 
+  const [exiting, setExiting] = useState(false);
   async function requestClose() {
     if (closingRef.current || savingRef.current) return;
     if (removal && !(await commitRemoval())) return;
@@ -353,7 +354,7 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
     await textQueue.current;
     closingRef.current = false;
     setClosing(false);
-    if (validTitle !== false && !failedText.current.size) onClose();
+    if (validTitle !== false && !failedText.current.size) setExiting(true);
   }
 
   async function copyBrief(title: string, listId: string, requestId: string) {
@@ -584,10 +585,10 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
   const existingLabel = currentCatalog?.exact;
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) void requestClose(); }}>
-      <DialogContent className="card-dialog card-drawer inset-y-0 left-auto right-0 top-0 flex h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 gap-0 rounded-none p-0 data-[state=open]:animate-none data-[state=closed]:animate-none sm:w-[min(760px,100vw)] sm:max-w-none" aria-labelledby="card-dialog-title" showCloseButton={false}
+    <Dialog open={!exiting} onOpenChange={(open) => { if (!open) void requestClose(); }}>
+      <DialogContent data-motion="drawer" className="card-dialog card-drawer inset-y-0 left-auto right-0 top-0 flex h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 gap-0 rounded-none p-0 sm:w-[min(760px,100vw)] sm:max-w-none" aria-labelledby="card-dialog-title" showCloseButton={false}
         onOpenAutoFocus={(event) => { event.preventDefault(); closeRef.current?.focus(); }}
-        onCloseAutoFocus={(event) => { event.preventDefault(); if (!document.getElementById("card-dialog-title")) onRestoreFocus?.(); }}
+        onCloseAutoFocus={(event) => { event.preventDefault(); if (exiting) onClose(); if (!document.getElementById("card-dialog-title")) onRestoreFocus?.(); }}
         onEscapeKeyDown={(event) => { if (tagRef.current?.form?.contains(document.activeElement)) { event.preventDefault(); updateLabelQuery(""); (document.activeElement as HTMLElement)?.blur(); return; } event.preventDefault(); void requestClose(); }}
         onInteractOutside={(event) => { event.preventDefault(); void requestClose(); }}>
         <DialogDescription className="sr-only">{reviewOnly ? "Read this card and leave comments." : "Read this card. Double-click its title or description to edit. Changes save automatically when you leave a field."}</DialogDescription>

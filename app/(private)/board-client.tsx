@@ -128,7 +128,7 @@ function SortableCard({ card, column, columns, busy, onOpen, onMove, formatDueDa
         <div className="task-card-topline">
           {card.labels.length > 0 && <div className="label-row">{card.labels.map((label) => <Badge variant="secondary" className="label-chip" key={label.id}><span className="label-filter-dot" style={{ backgroundColor: label.color }} />{label.name}</Badge>)}</div>}
         </div>
-        <button ref={setActivatorNodeRef} type="button" {...attributes} id={CARD_TRIGGER_PREFIX + card.id} aria-roledescription="draggable card" className="task-card-content task-card-open task-card-open-button block w-full py-1 text-left"
+        <button ref={setActivatorNodeRef} type="button" {...attributes} id={CARD_TRIGGER_PREFIX + card.id} data-drag-handle="" aria-roledescription="draggable card" className="task-card-content task-card-open task-card-open-button block w-full py-1 text-left"
           onKeyDown={(event) => { if (event.key !== "Enter") listeners?.onKeyDown?.(event); }}
           onClick={() => { if (!suppressOpen()) onOpen(); }}><span className="task-card-title">{card.title}</span>
           {(due || card.checklistTotal > 0 || card.commentCount > 0) && <span className="card-meta">
@@ -341,6 +341,13 @@ export function BoardClient({
     startPageLoad(() => router.push(`/boards/${board.id}${search.size ? `?${search}` : ""}`));
   }
 
+  useEffect(() => {
+    if (pageBacked || initialView !== "board") return;
+    const sync = () => setView(new URLSearchParams(location.search).get("view") === "calendar" ? "calendar" : "board");
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, [initialView, pageBacked]);
+
   function selectView(mode: BoardMode) {
     if (mode === initialView) setView(mode);
     if (mode === "archive" || pageBacked || initialView !== "board") {
@@ -353,7 +360,13 @@ export function BoardClient({
             (criteria.page ?? 1) > 1 || (criteria.labelPage ?? 1) > 1) savedSearch.current = criteria;
       }
       navigateBoard(mode);
-    } else setView(mode);
+    } else if (mode !== view) {
+      const url = new URL(location.href);
+      if (mode === "board") url.searchParams.delete("view");
+      else url.searchParams.set("view", mode);
+      if (url.href !== location.href) history.pushState(null, "", url);
+      setView(mode);
+    }
   }
 
   function refreshPage() {

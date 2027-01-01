@@ -2,7 +2,8 @@
 
 
 
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogClose, DialogTrigger } from "@/components/ui/dialog";
+import { ModalHead, modalClass, drawerForm, DrawerBody, DrawerFooter } from "@/components/modal-parts";
 import { Label } from "@/components/ui/label";
 
 import { WorkspaceSetup } from "./workspace-setup";
@@ -124,7 +125,7 @@ export function DashboardClient({ initialWorkspaceName, initialBoards, userName,
     <div className="app-main workspace-page">
 
 
-      <div className="app-shell" data-content-enter="">
+      <div className="app-shell">
         {workspaceName && renamingWorkspace && <WorkspaceSetup currentName={workspaceName} onCancel={() => setRenamingWorkspace(false)}
           onSaved={name => { setWorkspaceName(name); setRenamingWorkspace(false); }} />}
         {workspaceName && <h1 id="workspace-heading" tabIndex={-1} className="mb-5 break-words text-2xl font-semibold tracking-tight">{workspaceName}</h1>}
@@ -182,16 +183,18 @@ export function DashboardClient({ initialWorkspaceName, initialBoards, userName,
                 <span className="text-base font-semibold">Create a board</span>
                 <span className="text-sm text-muted-foreground">Start a new space for a campaign or content series.</span>
               </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>Create a board</DialogTitle>
-                  <DialogDescription>Boards are private until you share them with a reviewer.</DialogDescription>
-                </DialogHeader>
-                <form className="grid gap-3" onSubmit={createBoard}>
+              <DialogContent className={modalClass}>
+                <ModalHead title="Create a board" description="Boards are private until you share them with a reviewer." />
+                <form className={drawerForm} onSubmit={createBoard}>
+                  <DrawerBody><div className="grid gap-2">
                   <Label htmlFor="new-board-name">Board name</Label>
                   <Input id="new-board-name" value={newName} onChange={(event) => { setNewName(event.target.value); setError(""); }} placeholder="e.g. Product launch" maxLength={120} required disabled={busy} />
                   {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-                  <Button className="justify-self-end" type="submit" disabled={busy}>{busy ? "Creating…" : "Create board"}</Button>
+                  </div></DrawerBody>
+                  <DrawerFooter>
+                    <DialogClose asChild><Button type="button" variant="outline" disabled={busy}>Cancel</Button></DialogClose>
+                    <Button type="submit" disabled={busy}>{busy ? "Creating…" : "Create board"}</Button>
+                  </DrawerFooter>
                 </form>
               </DialogContent>
             </Dialog>

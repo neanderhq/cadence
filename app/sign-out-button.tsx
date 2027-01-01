@@ -5,14 +5,29 @@ import { AppShell } from "./house/app-shell";
 import { CadenceLogo } from "@/components/cadence-logo";
 import { Columns3 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { PageEnter } from "./house/motion";
+import { usePathname, useRouter } from "next/navigation";
+import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from "react";
 import { authClient } from "./auth-client";
 
-export function CalendarShell({ children, headerEnd, userName, userEmail, onRename, workspaceName, reviewerId }: {
-  children: ReactNode; headerEnd?: ReactNode; workspaceName?: string; reviewerId?: string;
-  userName?: string; userEmail?: string; onRename?: () => void
-}) {
+type PageActions = {
+  headerEnd?: ReactNode; workspaceName?: string; reviewerId?: string;
+  userName?: string; userEmail?: string; onRename?: () => void;
+};
+const RegisterActions = createContext<((value: PageActions) => void) | null>(null);
+
+// The private layout owns navigation. Pages contribute only their authorized actions.
+export function CalendarShell({ children, headerEnd, workspaceName, reviewerId, userName, userEmail, onRename }: PageActions & { children: ReactNode }) {
+  const register = useContext(RegisterActions);
+  useLayoutEffect(() => {
+    register?.({ headerEnd, workspaceName, reviewerId, userName, userEmail, onRename });
+    return () => register?.({});
+  }, [register, headerEnd, workspaceName, reviewerId, userName, userEmail, onRename]);
+  return <PageEnter page={usePathname()}>{children}</PageEnter>;
+}
+
+export function CalendarLayout({ children }: { children: ReactNode }) {
+  const [{ headerEnd, workspaceName, reviewerId, userName, userEmail, onRename }, register] = useState<PageActions>({});
   const router = useRouter();
   const [error, setError] = useState("");
 
@@ -35,7 +50,7 @@ export function CalendarShell({ children, headerEnd, userName, userEmail, onRena
   const [copyStatus, setCopyStatus] = useState("");
 
   const actions = <>
-        {!onRename && <DropdownMenuItem asChild><a href="/">Manage workspace</a></DropdownMenuItem>}
+        {!onRename && <DropdownMenuItem asChild><Link href="/">Manage workspace</Link></DropdownMenuItem>}
         {reviewerId && <DropdownMenuItem className="flex-col items-start gap-1" onSelect={async event => {
           event.preventDefault();
           try {
@@ -57,6 +72,6 @@ export function CalendarShell({ children, headerEnd, userName, userEmail, onRena
     groups={[{caption:"Workspace",items:[{href:"/",label:"Boards",icon:Columns3}]}]}
     account={{email:userEmail || "",name:userName,role:"Member",actions,signOut}}>
     {error && <p role="alert">{error}</p>}
-    {children}
+    <RegisterActions.Provider value={register}>{children}</RegisterActions.Provider>
   </AppShell>;
 }

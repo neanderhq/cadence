@@ -288,7 +288,7 @@ html { min-height: 100%; }
 .empty-drop-hint { padding: .55rem .4rem; color: var(--muted-foreground); font-size: 0.875rem; text-align: center; pointer-events: none; }
 
 .card-dialog { display: flex; max-height: min(calc(100dvh - 2rem), 960px); flex-direction: column; overflow: hidden; }
-.card-drawer.card-dialog { inset: 0 0 0 auto; width: min(760px, 100vw); max-width: 100vw; height: 100dvh; max-height: 100dvh; transform: none; border-radius: 0; animation: none; }
+.card-drawer.card-dialog { inset: 0 0 0 auto; width: min(760px, 100vw); max-width: 100vw; height: 100dvh; max-height: 100dvh; transform: none; border-radius: 0; margin: 0; }
 .inline-card-text { display: block; width: 100%; height: auto; min-height: 36px; padding: 8px; justify-content: flex-start; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; font-weight: 400; }
 .inline-card-title { font-size: 1.25rem; font-weight: 600; }
 .inline-card-description { line-height: 1.6; }
