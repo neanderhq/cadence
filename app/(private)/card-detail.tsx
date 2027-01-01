@@ -18,6 +18,7 @@ import { CardDetailSkeleton } from "@/components/loading-states";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Badge } from "@/components/ui/badge";
 import { Archive, Copy, Pencil, MoreHorizontal, Plus, X } from "lucide-react";
+import { DateField } from "@/components/date-field";
 import { BriefCopyForm } from "./brief-copy-form";
 import { apiRequest } from "./client-api";
 import type { LabelPage } from "@/lib/label-pages";
@@ -342,6 +343,7 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
     } catch { setLinkStatus("Copy the link from your address bar."); }
   }
 
+  const [exiting, setExiting] = useState(false);
   async function requestClose() {
     if (closingRef.current || savingRef.current) return;
     if (removal && !(await commitRemoval())) return;
@@ -353,7 +355,7 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
     await textQueue.current;
     closingRef.current = false;
     setClosing(false);
-    if (validTitle !== false && !failedText.current.size) onClose();
+    if (validTitle !== false && !failedText.current.size) setExiting(true);
   }
 
   async function copyBrief(title: string, listId: string, requestId: string) {
@@ -584,10 +586,10 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
   const existingLabel = currentCatalog?.exact;
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) void requestClose(); }}>
-      <DialogContent className="card-dialog card-drawer inset-y-0 left-auto right-0 top-0 flex h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 gap-0 rounded-none p-0 data-[state=open]:animate-none data-[state=closed]:animate-none sm:w-[min(760px,100vw)] sm:max-w-none" aria-labelledby="card-dialog-title" showCloseButton={false}
+    <Dialog open={!exiting} onOpenChange={(open) => { if (!open) void requestClose(); }}>
+      <DialogContent data-motion="drawer" className="card-dialog card-drawer inset-y-0 left-auto right-0 top-0 flex h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 gap-0 rounded-none p-0 sm:w-[min(760px,100vw)] sm:max-w-none" aria-labelledby="card-dialog-title" showCloseButton={false}
         onOpenAutoFocus={(event) => { event.preventDefault(); closeRef.current?.focus(); }}
-        onCloseAutoFocus={(event) => { event.preventDefault(); if (!document.getElementById("card-dialog-title")) onRestoreFocus?.(); }}
+        onCloseAutoFocus={(event) => { event.preventDefault(); if (exiting) onClose(); if (!document.getElementById("card-dialog-title")) onRestoreFocus?.(); }}
         onEscapeKeyDown={(event) => { if (tagRef.current?.form?.contains(document.activeElement)) { event.preventDefault(); updateLabelQuery(""); (document.activeElement as HTMLElement)?.blur(); return; } event.preventDefault(); void requestClose(); }}
         onInteractOutside={(event) => { event.preventDefault(); void requestClose(); }}>
         <DialogDescription className="sr-only">{reviewOnly ? "Read this card and leave comments." : "Read this card. Double-click its title or description to edit. Changes save automatically when you leave a field."}</DialogDescription>
@@ -766,7 +768,7 @@ export function CardDetail({ viewerId, boardId, cardId, columns, onClose, onRest
             </section>
             <section className="property-row" aria-labelledby="due-heading">
               <h3 id="due-heading">Due date</h3>
-              {reviewOnly ? <p>{card.dueDate ? <time dateTime={card.dueDate.slice(0, 10)}>{new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" }).format(new Date(card.dueDate))}</time> : "No due date."}</p> : <div className="due-input-row"><Input aria-label="Due date" type="date" disabled={saving} value={card.dueDate ? new Date(card.dueDate).toISOString().slice(0, 10) : ""} onChange={(event) => void saveCardField("dueDate", event.target.value || null)} /><Button variant="ghost" className="button-quiet" type="button" disabled={!card.dueDate || saving} onClick={() => void saveCardField("dueDate", null)} aria-label="Clear date" size="icon"><X /></Button></div>}
+              {reviewOnly ? <p>{card.dueDate ? <time dateTime={card.dueDate.slice(0, 10)}>{new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" }).format(new Date(card.dueDate))}</time> : "No due date."}</p> : <DateField label="Due date" bare disabled={saving} value={card.dueDate ? new Date(card.dueDate).toISOString().slice(0, 10) : ""} onChange={day => void saveCardField("dueDate", day || null)} />}
             </section>
 
             </div>

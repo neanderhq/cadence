@@ -84,6 +84,7 @@ export function BoardCalendar({ monthTotal, columns, headingRef, onOpen, selecte
       <ol className="calendar-grid" aria-label="Month grid">
         {Array.from({ length: month.getUTCDay() }, (_, index) => <li className="calendar-padding-day" key={index} aria-hidden="true" />)}
         {monthDays.map((date) => renderDay(date, false))}
+        {Array.from({ length: (7 - (month.getUTCDay() + monthDays.length) % 7) % 7 }, (_, index) => <li className="calendar-padding-day" key={`end-${index}`} aria-hidden="true" />)}
       </ol>
     </div>
     {days.size > 0 && <ol className="calendar-agenda" aria-label="Calendar agenda">

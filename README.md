@@ -90,9 +90,9 @@ follow the email verification link for the fictional address you just entered.
 Return to Neander Content Calendar and sign in to open your private sample board. Keep the
 emulator log local because it contains account action links.
 
-Name the workspace to organize it and the boards you create. A reviewer signs in
-to get their reviewer ID. The board owner grants that ID access and shares the
-board link with them.
+Name the workspace to organize it and the boards you create. A reviewer
+creates an account first. The board owner then grants access to their email
+address and shares the board link with them.
 
 ### Try the content flow
 

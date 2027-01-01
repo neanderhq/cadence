@@ -22,7 +22,7 @@ const bundle = await build({
   stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client'; import {BoardClient} from './app/(private)/board-client'; import {CardDetail} from './app/(private)/card-detail'; import {PageLoader, WorkspaceSkeleton, BoardSkeleton} from './components/loading-states'; const root = createRoot(document.getElementById('root')); const board = ${JSON.stringify(board)}; root.render(<BoardClient initialBoard={board} initialArchivedCards={[]} initialReviewer={null}/>); window.showReviewer = () => root.render(<CardDetail boardId={board.id} cardId="alpha" columns={board.columns} initialPosition={0} reviewOnly onClose={() => {}}/>); window.showLoading = (kind) => root.render(kind === 'page' ? <PageLoader /> : kind === 'board' ? <BoardSkeleton /> : <WorkspaceSkeleton />);`, resolveDir: root, loader: 'tsx' },
   plugins: [{ name: 'isolated-next-elements', setup(builder) {
     builder.onResolve({ filter: /^next\/(link|image|navigation)$/ }, ({ path }) => ({ path, namespace: 'fixture' }));
-    builder.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({ contents: path.endsWith('navigation') ? 'export const useRouter = () => ({replace() {}, refresh() {}});' : stub(path.endsWith('image') ? 'img' : 'a'), loader: 'js', resolveDir: root }));
+    builder.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({ contents: path.endsWith('navigation') ? 'export const useRouter = () => ({replace() {}, refresh() {}, push() {}}); export const usePathname = () => location.pathname; export const useSearchParams = () => new URLSearchParams(location.search);' : stub(path.endsWith('image') ? 'img' : 'a'), loader: 'js', resolveDir: root }));
   } }],
 });
 const styles = await postcss([tailwind()]).process(await readFile(resolve(root, 'app/style.css'), 'utf8'), { from: resolve(root, 'app/style.css') });
@@ -47,7 +47,7 @@ const handleRoute = async (route) => {
   if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"></head><body><div id="root"></div><script src="/test.js"></script></body></html>' });
   if (path === '/style.css') return route.fulfill({ contentType: 'text/css', body: styles.css });
   if (path === '/test.js') return route.fulfill({ contentType: 'application/javascript', body: bundle.outputFiles[0].text });
-  if (path === '/cadence-logo.png') return route.fulfill({ contentType: 'image/png', body: await readFile(resolve(root, 'public/cadence-logo.png')) });
+  if (path === '/product-mark.svg') return route.fulfill({ contentType: 'image/svg+xml', body: await readFile(resolve(root, 'public/product-mark.svg')) });
   if (path.startsWith('/api/') && request.method() === 'GET' && holdRead) await holdRead.promise;
   if (path.endsWith('/move')) {
     moves.push(request.postDataJSON());
@@ -84,6 +84,9 @@ const button = (root, name) => root.getByRole('button', { name, exact: true });
 const drawer = () => page.getByRole('dialog');
 async function reset() { await page.goto('http://cadence-ui.test/'); await expect(card('alpha')).toBeVisible(); }
 async function beginDrag(source, destination, fraction = .2) {
+  // A card that was just dropped stays locked until its move is saved.
+  await expect(page.locator('.task-card [disabled], .task-card[aria-disabled="true"]')).toHaveCount(0);
+  await page.waitForTimeout(350);
   const start = await source.boundingBox();
   const end = await destination.boundingBox();
   assert.ok(start && end);
@@ -101,7 +104,7 @@ try {
   const logo = splash.locator('img');
   await expect(splash).toBeVisible();
   await expect(splash.getByText('Loading Neander Content Calendar…')).toHaveClass('sr-only');
-  await expect(logo).toHaveJSProperty('naturalWidth', 84);
+  await expect.poll(() => logo.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
   assert.equal(await splash.evaluate((element) => getComputedStyle(element).backgroundColor), 'oklch(1 0 0)');
   assert.equal(await logo.evaluate((element) => getComputedStyle(element).animationName), 'cadence-logo-spin');
   const logoBounds = await logo.boundingBox();
@@ -153,18 +156,13 @@ try {
   await page.mouse.move(0, 0);
 
   await reset();
-  assert.equal((await page.locator('.board-topbar').boundingBox()).x, 0);
-  assert.equal((await page.locator('.board-topbar').boundingBox()).width, 1440);
-  const controls = page.locator('.topbar [data-slot="button"], .board-heading-actions [data-slot="button"], [data-slot="tabs-list"], .board-filters input, .board-filters [data-slot="select-trigger"], #labels-filter-trigger');
-  for (const control of await controls.all()) assert.equal(Math.round((await control.boundingBox()).height), 36, await control.evaluate((element) => element.outerHTML.slice(0, 350)));
-  for (const control of await page.locator('.topbar [data-slot="button"], .board-filters input, .board-filters [data-slot="select-trigger"], #labels-filter-trigger').all()) assert.ok(['oklch(1 0 0)', 'rgba(0, 0, 0, 0)'].includes(await control.evaluate((element) => getComputedStyle(element).backgroundColor)));
-  await button(page, 'Account menu').click();
-  await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeVisible();
-  await page.keyboard.press('Escape');
-  const switcher = page.getByRole('tablist', { name: 'Board view' });
-  await expect(switcher).toHaveCSS('padding', '2px');
-  await expect(page.getByRole('tab', { name: 'Board', exact: true })).not.toHaveCSS('box-shadow', 'none');
-  assert.equal(await page.getByRole('tab', { name: 'Board', exact: true }).evaluate((element) => getComputedStyle(element).borderTopWidth), '0px');
+  // The view switch, filters and search sit on one row at one height.
+  const tools = page.locator('[data-ui="data-list-tools"], [data-list-tools]').first();
+  const controls = await tools.locator('input, [data-slot="select-trigger"], #labels-filter-trigger').all();
+  assert.ok(controls.length >= 2);
+  const heights = new Set();
+  for (const control of controls) heights.add(Math.round((await control.boundingBox()).height));
+  assert.equal(heights.size, 1, [...heights].join());
   assert.equal(await column('Ideas').evaluate((element) => getComputedStyle(element).borderTopWidth), '0px');
   await button(page, 'Actions for Ideas').click();
   const deletion = page.getByRole('menuitem', { name: 'Delete list' });
@@ -178,7 +176,7 @@ try {
   await expect(card('alpha')).toBeVisible();
   await expect(card('beta')).toBeVisible();
   await expect(card('hidden')).toHaveCount(0);
-  await expect(page.locator('.board-summary')).toHaveText('3 lists · 4 matching cards');
+  await expect(page.locator('[data-page-heading] p, h1 + p').first()).toHaveText('3 lists · 4 matching cards');
   await button(page, 'Clear filters').click();
   await expect(card('hidden')).toBeVisible();
   const cardHeight = (await card('alpha').boundingBox()).height;
@@ -297,6 +295,7 @@ try {
   await reset();
   await button(column('Ideas'), 'Reorder Ideas').focus(); await page.keyboard.press('Space');
   await expect(page.getByRole('status')).toContainText('column:ideas');
+  await page.waitForTimeout(300);
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('status')).toContainText('column:review');
   await page.keyboard.press('Space');
@@ -324,13 +323,13 @@ try {
     }
   }
   await reset();
-  await openCard('alpha').focus(); await page.keyboard.press('Space'); await page.keyboard.press('ArrowDown');
+  await openCard('alpha').focus(); await page.keyboard.press('Space'); await page.waitForTimeout(300); await page.keyboard.press('ArrowDown');
   await expect(page.locator('.card-insertion-slot')).toHaveCount(1);
   await page.keyboard.press('Space');
   await expect(drawer()).toHaveCount(0);
   await expect.poll(() => moves.at(-1)).toEqual({ listId: 'ideas', position: 1 });
   await reset();
-  await openCard('gamma').focus(); await page.keyboard.press('Space'); await page.keyboard.press('ArrowDown');
+  await openCard('gamma').focus(); await page.keyboard.press('Space'); await page.waitForTimeout(300); await page.keyboard.press('ArrowDown');
   await expect(page.locator('.card-insertion-slot')).toHaveCount(1);
   await page.keyboard.press('Enter');
   await expect.poll(() => moves.at(-1)).toEqual({ listId: 'review', position: 1 });

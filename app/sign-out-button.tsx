@@ -1,14 +1,32 @@
 "use client";
 
-import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuItem } from "@/components/ui/dropdown-menu";
-import { avatarColor, initials } from "@/lib/avatar";
-import { ChevronDown, LogOut, Moon, Sun } from "lucide-react";
-
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { AppShell } from "./house/app-shell";
+import { CadenceLogo } from "@/components/cadence-logo";
+import { Columns3, Settings } from "lucide-react";
+import Link from "next/link";
+import { PageEnter } from "./house/motion";
+import { usePathname, useRouter } from "next/navigation";
+import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from "react";
 import { authClient } from "./auth-client";
 
-export function AccountMenu({ userName = "Account", userEmail, onRename, workspaceName, reviewerId }: { workspaceName?: string; reviewerId?: string; userName?: string; userEmail?: string; onRename?: () => void }) {
+type PageActions = {
+  /** What the header names after the section: a board, or the page itself for Settings. */
+  page?: string; workspaceName?: string; userName?: string; userEmail?: string;
+};
+const RegisterActions = createContext<((value: PageActions) => void) | null>(null);
+
+// The private layout owns navigation. Pages contribute only their authorized actions.
+export function CalendarShell({ children, page, workspaceName, userName, userEmail }: PageActions & { children: ReactNode }) {
+  const register = useContext(RegisterActions);
+  useLayoutEffect(() => {
+    register?.({ page, workspaceName, userName, userEmail });
+    return () => register?.({});
+  }, [register, page, workspaceName, userName, userEmail]);
+  return <PageEnter page={usePathname()}>{children}</PageEnter>;
+}
+
+export function CalendarLayout({ children }: { children: ReactNode }) {
+  const [{ page, workspaceName, userName, userEmail }, register] = useState<PageActions>({});
   const router = useRouter();
   const [error, setError] = useState("");
 
@@ -27,55 +45,16 @@ export function AccountMenu({ userName = "Account", userEmail, onRename, workspa
     }
   }
 
-  const [help, setHelp] = useState(false);
-  const [copyStatus, setCopyStatus] = useState("");
-  const [dark, setDark] = useState(false);
-  useEffect(() => {
-    const enabled = localStorage.getItem("cadence-theme") === "dark";
-    document.documentElement.classList.toggle("dark", enabled);
-    setDark(enabled);
-  }, []);
-
-  function toggleTheme() {
-    document.documentElement.classList.toggle("dark", !dark);
-    setDark(!dark);
-    localStorage.setItem("cadence-theme", dark ? "light" : "dark");
-  }
-
-  return <div className="actions">
-    <DropdownMenu>
-      <DropdownMenuTrigger aria-label="Account menu" className="flex items-center gap-1.5 rounded-lg p-1 hover:bg-muted focus-visible:ring-2">
-        <span className="grid size-8 place-items-center rounded-full text-xs font-semibold" style={avatarColor(userName)} aria-hidden="true">{initials(userName)}</span>
-        <ChevronDown className="size-4 text-muted-foreground" aria-hidden="true" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-72 max-w-[calc(100vw-2rem)]">
-        <DropdownMenuLabel>
-          <span className="block truncate text-sm font-semibold">{userName}</span>
-          {userEmail && <span className="block truncate text-xs font-normal text-muted-foreground">{userEmail}</span>}
-        </DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel className="break-words">Workspace · {workspaceName || "Unnamed"}</DropdownMenuLabel>
-        {!onRename && <DropdownMenuItem asChild><a href="/">Manage workspace</a></DropdownMenuItem>}
-        {reviewerId && <DropdownMenuItem className="flex-col items-start gap-1" onSelect={async event => {
-          event.preventDefault();
-          try {
-            await navigator.clipboard.writeText(reviewerId);
-            setCopyStatus("Reviewer ID copied");
-          } catch { setCopyStatus("Select the ID below to copy it"); }
-        }}>
-          <span aria-live="polite">{copyStatus || "Copy reviewer ID"}</span>
-          <span className="select-text break-all text-xs text-muted-foreground">{reviewerId}</span>
-        </DropdownMenuItem>}
-        <DropdownMenuItem onSelect={event => { event.preventDefault(); setHelp(!help); }} aria-expanded={help}>Sharing help</DropdownMenuItem>
-        {help && <p className="px-2 pb-2 text-xs text-muted-foreground">Send your reviewer ID to the board owner. They can grant access under Reviewer access. A card link alone does not grant permission.</p>}
-        {onRename && <DropdownMenuItem onSelect={onRename}>Rename workspace</DropdownMenuItem>}
-        <DropdownMenuItem onSelect={(event) => { event.preventDefault(); toggleTheme(); }}>
-          {dark ? <Sun /> : <Moon />}{dark ? "Light theme" : "Dark theme"}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={signOut}><LogOut />Sign out</DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-    {error && <span className="error" role="alert">{error}</span>}
-  </div>;
+  const settings = usePathname() === "/settings";
+  const home = workspaceName || "Workspace";
+  return <AppShell link={Link} current={settings ? "/settings" : "/"}
+    workspace={{name:home}}
+    brand={{name:"Neander Content Calendar",mark:<CadenceLogo />,href:"/"}}
+    crumbs={settings ? [{label:home,href:"/"},{label:"Settings"}] : page ? [{label:home,href:"/"},{label:"Boards",href:"/"},{label:page}] : [{label:home,href:"/"},{label:"Boards"}]}
+    groups={[{caption:"Workspace",items:[{href:"/",label:"Boards",icon:Columns3}]}]}
+    manage={[{href:"/settings",label:"Settings",icon:Settings}]}
+    account={{page:{href:"/settings",label:"Settings"},email:userEmail || "",name:userName,role:"Member",signOut}}>
+    {error && <p role="alert">{error}</p>}
+    <RegisterActions.Provider value={register}>{children}</RegisterActions.Provider>
+  </AppShell>;
 }

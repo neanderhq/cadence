@@ -88,30 +88,29 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
     await expect(editor.locator('main').getByRole('alert')).toContainText('Check your details');
     await signup(editor, admin);
 
-    await button(editor, 'Name workspace').click();
+    await editor.getByRole('link', { name: 'Settings', exact: true }).first().click();
+    await button(editor, 'Edit workspace name').click();
     const field = editor.getByRole('textbox', { name: 'Workspace name', exact: true });
-    await expect(field).toHaveAttribute('data-slot', 'input');
     await field.fill('   ');
-    await field.press('Tab');
-    await expect(button(editor, 'Create workspace')).toBeFocused();
-    await editor.keyboard.press('Enter');
-    await expect(editor.getByRole('dialog').getByRole('alert')).toContainText('Workspace name is required');
+    await field.press('Enter');
+    await expect(editor.getByText('Enter a workspace name.')).toBeVisible();
     await screen(editor, 'first-workspace-validation');
     await field.fill('Juniper Editorial');
-    await field.press('Tab');
-    await editor.keyboard.press('Enter');
-    await expect(editor.getByRole('heading', { name: 'Juniper Editorial' })).toBeVisible();
+    await field.press('Enter');
+    await expect(editor.getByText('Workspace name saved.')).toBeAttached();
+    await editor.getByRole('link', { name: 'Boards', exact: true }).first().click();
+    await expect(editor.getByRole('heading', { name: 'Boards', exact: true })).toBeVisible();
     await screen(editor, 'first-workspace');
     const compact = await makeContext(phone, { isMobile: true, hasTouch: true, storageState: await owner.storageState() });
     const compactEditor = await compact.newPage();
     await compactEditor.goto(origin + '/');
-    await expect(compactEditor.getByRole('heading', { name: 'Juniper Editorial' })).toBeVisible();
+    await expect(compactEditor.getByRole('heading', { name: 'Boards', exact: true })).toBeVisible();
     assert.equal(await compactEditor.evaluate(() => innerWidth), 375);
     await screen(compactEditor, 'first-workspace-phone');
 
-    await button(editor, 'Create a board').click();
-    await editor.getByRole('textbox', { name: 'Board name' }).fill('Juniper launch');
     await button(editor, 'Create board').click();
+    await editor.getByRole('textbox', { name: 'Board name' }).fill('Juniper launch');
+    await editor.getByRole('dialog').getByRole('button', { name: 'Create board' }).click();
     await expect(button(editor, 'Add a list')).toBeFocused();
     await expect(editor.getByRole('heading', { name: 'Juniper launch' })).toBeVisible();
     const boardUrl = editor.url();
@@ -127,7 +126,8 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
     const now = new Date();
     const due = now.toISOString().slice(0, 7) + '-15';
     const dateSaved = editor.waitForResponse((response) => response.url().includes('/api/cards/') && response.request().method() === 'PATCH');
-    await drawer(editor).locator('input[type="date"]').fill(due);
+    await drawer(editor).getByRole('button', { name: /^Due date/ }).click();
+    await editor.locator(`[data-day="${due}"] button`).click();
     await assertStatus(await dateSaved, 200);
     await button(drawer(editor), 'Close card details').click();
     await editor.getByRole('tab', { name: 'Calendar' }).click();
@@ -140,15 +140,15 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
     await button(drawer(editor), 'Close card details').click();
 
     if (evidence) await guest.bringToFront();
+    // Nobody can be added before they have an account with a verified email.
+    await assertStatus(await req(owner, 'POST', '/api' + boardPath + '/reviewer', { email: collaborator.email }), 400);
     await signup(guest, collaborator);
-    await button(guest, 'Your reviewer ID').tap();
-    const reviewerId = await guest.getByRole('textbox', { name: 'Your reviewer ID' }).inputValue();
-    assert.ok(reviewerId);
+    const reviewerId = (await db.query('SELECT id FROM "user" WHERE email=$1', [collaborator.email])).rows[0].id;
     await assertStatus(await req(reviewer, 'GET', '/api' + boardPath), 404);
     await guest.goto(boardUrl);
     await expect(guest.getByRole('heading', { name: 'Juniper launch' })).toHaveCount(0);
     await button(editor, 'Reviewer access').click();
-    await editor.getByLabel('Reviewer ID', { exact: true }).fill(reviewerId);
+    await editor.getByLabel('Reviewer’s email address', { exact: true }).fill(collaborator.email);
     await button(editor, 'Grant access').click();
     await expect(editor.getByText('Current reviewer', { exact: true })).toBeVisible();
     await button(editor, 'Copy reviewer link').click();

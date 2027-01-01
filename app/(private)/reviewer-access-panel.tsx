@@ -32,9 +32,9 @@ export function ReviewerAccessPanel({ boardId, initialReviewer }: { boardId: str
     event.preventDefault();
     if (pending.current) return;
     const removing = Boolean(reviewer);
-    const reviewerId = reviewer?.id ?? draft.trim();
-    if (!reviewerId) {
-      setError("Enter the reviewer ID from their Neander Content Calendar workspace.");
+    const email = draft.trim();
+    if (!reviewer && !email) {
+      setError("Enter your reviewer’s email address.");
       inputRef.current?.focus();
       return;
     }
@@ -45,7 +45,7 @@ export function ReviewerAccessPanel({ boardId, initialReviewer }: { boardId: str
     setManualLink("");
     try {
       const result = await apiRequest<Reviewer | undefined>(`/api/boards/${boardId}/reviewer`, {
-        method: removing ? "DELETE" : "POST", body: JSON.stringify({ reviewerId }),
+        method: removing ? "DELETE" : "POST", body: JSON.stringify(reviewer ? { reviewerId: reviewer.id } : { email }),
       });
       setReviewer(result ?? null);
       setDraft("");
@@ -81,18 +81,18 @@ export function ReviewerAccessPanel({ boardId, initialReviewer }: { boardId: str
           <p><strong>{reviewer.name}</strong><span>Current reviewer</span></p>
           <Button variant="ghost" ref={revokeRef} className="button-quiet danger-text text-destructive hover:text-destructive" type="submit" disabled={busy}>{busy ? "Revoking…" : "Revoke access"}</Button>
         </div> : <>
-          <Label htmlFor="reviewer-account-id">Reviewer ID</Label>
-          <div className="reviewer-id-controls">
-            <Input ref={inputRef} id="reviewer-account-id" value={draft} maxLength={128} disabled={busy} aria-invalid={Boolean(error) || undefined} aria-describedby={error ? "reviewer-id-error" : "reviewer-id-help"} onChange={(event) => { setDraft(event.target.value); setError(""); }} />
+          <Label htmlFor="reviewer-email">Reviewer’s email address</Label>
+          <div className="reviewer-email-controls">
+            <Input ref={inputRef} id="reviewer-email" type="email" autoComplete="off" value={draft} maxLength={254} disabled={busy} aria-invalid={Boolean(error) || undefined} aria-describedby={error ? "reviewer-email-error" : "reviewer-email-help"} onChange={(event) => { setDraft(event.target.value); setError(""); }} />
             <Button variant="default" className="button-small" type="submit" disabled={busy}>{busy ? "Granting…" : "Grant access"}</Button>
           </div>
-          <span id="reviewer-id-help">Ask your reviewer to open Boards, expand Your reviewer ID below their boards and choose Copy reviewer ID. Paste it here, then send them the board link.</span>
+          <span id="reviewer-email-help">They need a Neander Content Calendar account with this email. After granting access, send them the board link.</span>
         </>}
         {reviewer && <div className="grid gap-2">
           <Button type="button" variant="outline" className="justify-self-start" onClick={() => void copyInvite()}>Copy reviewer link</Button>
           {manualLink && <Input aria-label="Reviewer board link" readOnly value={manualLink} onFocus={(event) => event.currentTarget.select()} />}
         </div>}
-        {error && <span className="field-error" id="reviewer-id-error" role="alert">{error}</span>}
+        {error && <span className="field-error" id="reviewer-email-error" role="alert">{error}</span>}
         {status && <p className="reviewer-access-status" role="status">{status}</p>}
       </form>
     </PopoverContent>

@@ -1,4 +1,4 @@
-import { and, eq, or } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import { ApiError, notFound, pathId } from "./api";
 import { getDb, withReadSnapshot, type ReadDatabase } from "./db";
 import { boardReviewers, boards, cards, lists, user } from "./schema";
@@ -18,17 +18,17 @@ async function lockOwnedBoard(transaction: Transaction, ownerId: string, rawBoar
   return board.id;
 }
 
-export function grantBoardReviewer(ownerId: string, rawBoardId: string, reviewerId: string) {
+export function grantBoardReviewer(ownerId: string, rawBoardId: string, email: string) {
   return getDb().transaction(async (transaction) => {
     const boardId = await lockOwnedBoard(transaction, ownerId, rawBoardId);
-    if (ownerId === reviewerId) throw new ApiError(400, "The board owner already has access.");
+    const [reviewer] = await transaction.select({ id: user.id, name: user.name }).from(user)
+      .where(and(sql`lower(${user.email}) = lower(${email})`, eq(user.emailVerified, true))).for("key share");
+    if (reviewer?.id === ownerId) throw new ApiError(400, "You own this board, so you already have access.");
     const [current] = await transaction.select({ id: boardReviewers.reviewerId }).from(boardReviewers)
       .where(eq(boardReviewers.boardId, boardId));
-    if (current && current.id !== reviewerId) throw new ApiError(409, "Revoke the current reviewer before adding another.");
-    const [reviewer] = await transaction.select({ id: user.id, name: user.name }).from(user)
-      .where(eq(user.id, reviewerId)).for("key share");
-    if (!reviewer) throw new ApiError(400, "No account matches that reviewer ID. Ask your reviewer to copy their ID from Neander Content Calendar.");
-    if (!current) await transaction.insert(boardReviewers).values({ boardId, reviewerId });
+    if (current && current.id !== reviewer?.id) throw new ApiError(409, "Revoke the current reviewer before adding another.");
+    if (!reviewer) throw new ApiError(400, "No account uses this email yet. Ask your reviewer to create one, then try again.");
+    if (!current) await transaction.insert(boardReviewers).values({ boardId, reviewerId: reviewer.id });
     return { reviewer, created: !current };
   });
 }

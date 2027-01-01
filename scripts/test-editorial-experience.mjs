@@ -65,11 +65,12 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
   }
 
   async function signup(context, name) {
+    const email = `${randomUUID()}@example.invalid`;
     const account = await nativeLogin(context.request, origin, {
-      name, email: `${randomUUID()}@example.invalid`, password: `Test-${randomUUID()}`,
+      name, email, password: `Test-${randomUUID()}`,
     }, true);
     createdUsers.push(account.user.id);
-    return account.user.id;
+    return { id: account.user.id, email };
   }
 
   async function createBoard(name) {
@@ -154,7 +155,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await expect(calendarTitle(editor, 0)).toBeVisible();
     await tabTo(editor, scheduled(editor, sourceTitle));
     await editor.keyboard.press('Enter');
-    const due = dialog(editor).locator('input[aria-label="Due date"]');
+    const due = dialog(editor).locator('[data-date-value]');
     await expect(due).toHaveValue(isoDay(0, 12));
     await closeCard(editor);
     await expect(scheduled(editor, sourceTitle)).toBeFocused();
@@ -174,6 +175,8 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await expect(calendarTitle(editor, 0)).toBeFocused();
     await expect(scheduled(editor, sourceTitle)).toHaveCount(0);
     await editor.reload();
+    await expect(calendarTitle(editor, 0)).toBeVisible();
+    await boardView(editor).click();
     await expect(cardButton(editor, sourceTitle).locator('.due-badge')).toContainText(new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(monthDay(1, 15)));
     await editor.getByRole('tab', { name: 'Calendar', exact: true }).click();
     await button(editor, 'Next month').click();
@@ -188,11 +191,12 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await noHorizontalOverflow(mobile);
     await capture(mobile, 'editorial-calendar-phone');
     await scheduled(mobile, sourceTitle).tap();
-    await expect(dialog(mobile).locator('input[aria-label="Due date"]')).toHaveValue(isoDay(1, 15));
+    await expect(dialog(mobile).locator('[data-date-value]')).toHaveValue(isoDay(1, 15));
     const cleared = pendingResponse(mobile, sourceApi, 'PATCH');
-    await button(dialog(mobile), 'Clear date').tap();
+    await dialog(mobile).getByRole('button', { name: /^Due date/ }).tap();
+    await button(mobile, 'Clear date').tap();
     assert.equal((await cleared).status(), 200);
-    await expect(button(dialog(mobile), 'Clear date')).toBeDisabled();
+    await expect(dialog(mobile).getByRole('button', { name: 'Due date Choose a date' })).toBeEnabled();
     await button(dialog(mobile), 'Close card details').tap();
     await expect(calendar(mobile).getByRole('status')).toHaveText('No cards are due this month.');
     await boardView(mobile).tap();
@@ -318,38 +322,40 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     stage = 'private-reviewer-access';
     const reviewer = await newContext({ viewport: desktop });
     const outsider = await newContext({ viewport: desktop });
-    const reviewerId = await signup(reviewer, 'Frankie Rowan');
-    const outsiderId = await signup(outsider, 'Sky Harper');
+    const { id: reviewerId, email: reviewerEmail } = await signup(reviewer, 'Frankie Rowan');
+    const { id: outsiderId, email: outsiderEmail } = await signup(outsider, 'Sky Harper');
     const reviewerPage = await newPage(reviewer);
     await reviewerPage.goto(origin);
     await expect(reviewerPage.getByRole('heading', { name: 'Shared with you' })).toHaveCount(0);
-    await reviewerPage.getByText('Your reviewer ID', { exact: true }).click();
-    await expect(reviewerPage.getByRole('textbox', { name: 'Your reviewer ID' })).toHaveValue(reviewerId);
+    await reviewerPage.goto(origin + '/settings');
+    await expect(reviewerPage.getByRole('main').getByText(reviewerEmail, { exact: true })).toBeVisible();
+    await expect(reviewerPage.getByText(reviewerId)).toHaveCount(0);
+    await reviewerPage.goto(origin);
     const reviewerApi = boardApi + '/reviewer';
     await request(owner, 'GET', reviewerApi, 200);
     await request(reviewer, 'GET', sourceApi, 404);
-    await request(outsider, 'POST', reviewerApi, 404, { reviewerId: outsiderId });
+    await request(outsider, 'POST', reviewerApi, 404, { email: outsiderEmail });
     await request(outsider, 'PATCH', sourceApi, 404, { dueDate: isoDay(0, 16) });
     await request(outsider, 'POST', copyPath, 404, { ...payload, requestId: randomUUID() });
     await editor.goto(boardUrl);
     await button(editor, 'Reviewer access').press('Enter');
     const accessPanel = (page) => page.getByRole('dialog', { name: 'Private reviewer access' });
-    const reviewerIdInput = editor.getByRole('textbox', { name: 'Reviewer ID', exact: true });
-    await expect(reviewerIdInput).toBeFocused();
-    await editor.keyboard.type('missing-fixture-account');
+    const reviewerEmailInput = editor.getByRole('textbox', { name: 'Reviewer’s email address', exact: true });
+    await expect(reviewerEmailInput).toBeFocused();
+    await editor.keyboard.type('missing-fixture@example.invalid');
     await tabTo(editor, button(editor, 'Grant access'));
     await editor.keyboard.press('Enter');
-    await expect(accessPanel(editor).getByRole('alert')).toContainText('No account matches that reviewer ID');
-    await expect(reviewerIdInput).toHaveValue('missing-fixture-account');
-    await reviewerIdInput.fill(reviewerId);
+    await expect(accessPanel(editor).getByRole('alert')).toContainText('No account uses this email yet');
+    await expect(reviewerEmailInput).toHaveValue('missing-fixture@example.invalid');
+    await reviewerEmailInput.fill(reviewerEmail);
     await tabTo(editor, button(editor, 'Grant access'));
     await editor.keyboard.press('Enter');
     await expect(accessPanel(editor).getByRole('status')).toHaveText('Frankie Rowan can now review this board.');
     await expect(button(editor, 'Revoke access')).toBeFocused();
     await capture(editor, 'reviewer-granted-desktop');
 
-    await request(owner, 'POST', reviewerApi, 200, { reviewerId });
-    await request(owner, 'POST', reviewerApi, 409, { reviewerId: outsiderId });
+    await request(owner, 'POST', reviewerApi, 200, { email: reviewerEmail.toUpperCase() });
+    await request(owner, 'POST', reviewerApi, 409, { email: outsiderEmail });
     await request(owner, 'DELETE', reviewerApi, 409, { reviewerId: outsiderId });
     assert.equal((await request(owner, 'GET', reviewerApi, 200)).id, reviewerId);
     const privatePage = boardApi + '/card-page';
@@ -370,7 +376,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await expect(editor.getByText('Current reviewer', { exact: true })).toBeVisible();
     await expect(editor.getByText('Frankie Rowan', { exact: true })).toBeVisible();
     await reviewerPage.reload();
-    await reviewerPage.getByRole('link', { name: board.name, exact: true }).press('Enter');
+    await reviewerPage.getByRole('link', { name: board.name }).press('Enter');
     await expect(reviewerPage.getByRole('heading', { name: board.name, exact: true })).toBeVisible();
     await expect(cardButton(reviewerPage, archived.title)).toHaveCount(0);
     await expect(button(reviewerPage, 'Reviewer access')).toHaveCount(0);
@@ -402,7 +408,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     const reviewerPhone = await newContext({ viewport: phone, isMobile: true, hasTouch: true, storageState: await reviewer.storageState() });
     const phoneReview = await newPage(reviewerPhone);
     await phoneReview.goto(origin);
-    await phoneReview.getByRole('link', { name: board.name, exact: true }).tap();
+    await phoneReview.getByRole('link', { name: board.name }).tap();
     await expect(phoneReview.getByRole('heading', { name: board.name, exact: true })).toBeVisible();
     await noHorizontalOverflow(phoneReview);
     await capture(phoneReview, 'reviewer-board-phone');
@@ -453,13 +459,13 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await capture(mobile, 'reviewer-granted-phone');
     await button(mobile, 'Revoke access').tap();
     await expect(accessPanel(mobile).getByRole('status')).toHaveText('Reviewer access revoked.');
-    await expect(mobile.getByRole('textbox', { name: 'Reviewer ID', exact: true })).toBeFocused();
+    await expect(mobile.getByRole('textbox', { name: 'Reviewer’s email address', exact: true })).toBeFocused();
     assert.equal(await request(owner, 'GET', reviewerApi, 200), null);
     await request(reviewer, 'GET', sourceApi, 404);
     await request(reviewer, 'POST', sourceApi + '/comments', 404, { text: 'Access already revoked' });
     await request(reviewer, 'GET', sourceApi + '/comments', 404);
     await reviewerPage.goto(origin);
-    await expect(reviewerPage.getByRole('link', { name: board.name, exact: true })).toHaveCount(0);
+    await expect(reviewerPage.getByRole('link', { name: board.name })).toHaveCount(0);
     const revoked = await reviewerPage.goto(boardUrl);
     assert.ok([200, 404].includes(revoked.status()), 'Revoked board navigation must render a normal or streamed not-found response');
     await expect(reviewerPage.getByRole('heading', { name: 'Board not found', exact: true })).toBeVisible();
@@ -468,7 +474,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await expect(reviewerPage.locator('.task-card-open')).toHaveCount(0);
     await expect(reviewerPage.getByText(sourceTitle, { exact: true })).toHaveCount(0);
     assert.equal((await request(owner, 'GET', sourceApi + '/comments', 200)).some((comment) => comment.id === reviewerComment.id), true);
-    await mobile.getByRole('textbox', { name: 'Reviewer ID', exact: true }).fill(reviewerId);
+    await mobile.getByRole('textbox', { name: 'Reviewer’s email address', exact: true }).fill(reviewerEmail);
     await button(mobile, 'Grant access').tap();
     await expect(accessPanel(mobile).getByRole('status')).toHaveText('Frankie Rowan can now review this board.');
     await editor.reload();

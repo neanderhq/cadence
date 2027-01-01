@@ -12,8 +12,8 @@ export function GET(request: Request, { params }: Context) {
 
 export function POST(request: Request, { params }: Context) {
   return handleApi(request, async (userId) => {
-    const reviewerId = requiredText(await readJson(request), "reviewerId", "Reviewer ID", 128);
-    const { reviewer, created } = await grantBoardReviewer(userId, (await params).boardId, reviewerId);
+    const email = requiredText(await readJson(request), "email", "Reviewer email", 254);
+    const { reviewer, created } = await grantBoardReviewer(userId, (await params).boardId, email);
     return Response.json(reviewer, { status: created ? 201 : 200 });
   });
 }
