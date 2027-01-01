@@ -174,6 +174,8 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await expect(calendarTitle(editor, 0)).toBeFocused();
     await expect(scheduled(editor, sourceTitle)).toHaveCount(0);
     await editor.reload();
+    await expect(calendarTitle(editor, 0)).toBeVisible();
+    await boardView(editor).click();
     await expect(cardButton(editor, sourceTitle).locator('.due-badge')).toContainText(new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(monthDay(1, 15)));
     await editor.getByRole('tab', { name: 'Calendar', exact: true }).click();
     await button(editor, 'Next month').click();
@@ -323,8 +325,9 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     const reviewerPage = await newPage(reviewer);
     await reviewerPage.goto(origin);
     await expect(reviewerPage.getByRole('heading', { name: 'Shared with you' })).toHaveCount(0);
-    await reviewerPage.getByText('Your reviewer ID', { exact: true }).click();
-    await expect(reviewerPage.getByRole('textbox', { name: 'Your reviewer ID' })).toHaveValue(reviewerId);
+    await reviewerPage.goto(origin + '/settings');
+    await expect(reviewerPage.locator('[data-reviewer-id]')).toHaveText(reviewerId);
+    await reviewerPage.goto(origin);
     const reviewerApi = boardApi + '/reviewer';
     await request(owner, 'GET', reviewerApi, 200);
     await request(reviewer, 'GET', sourceApi, 404);
@@ -370,7 +373,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await expect(editor.getByText('Current reviewer', { exact: true })).toBeVisible();
     await expect(editor.getByText('Frankie Rowan', { exact: true })).toBeVisible();
     await reviewerPage.reload();
-    await reviewerPage.getByRole('link', { name: board.name, exact: true }).press('Enter');
+    await reviewerPage.getByRole('link', { name: board.name }).press('Enter');
     await expect(reviewerPage.getByRole('heading', { name: board.name, exact: true })).toBeVisible();
     await expect(cardButton(reviewerPage, archived.title)).toHaveCount(0);
     await expect(button(reviewerPage, 'Reviewer access')).toHaveCount(0);
@@ -402,7 +405,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     const reviewerPhone = await newContext({ viewport: phone, isMobile: true, hasTouch: true, storageState: await reviewer.storageState() });
     const phoneReview = await newPage(reviewerPhone);
     await phoneReview.goto(origin);
-    await phoneReview.getByRole('link', { name: board.name, exact: true }).tap();
+    await phoneReview.getByRole('link', { name: board.name }).tap();
     await expect(phoneReview.getByRole('heading', { name: board.name, exact: true })).toBeVisible();
     await noHorizontalOverflow(phoneReview);
     await capture(phoneReview, 'reviewer-board-phone');
@@ -459,7 +462,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await request(reviewer, 'POST', sourceApi + '/comments', 404, { text: 'Access already revoked' });
     await request(reviewer, 'GET', sourceApi + '/comments', 404);
     await reviewerPage.goto(origin);
-    await expect(reviewerPage.getByRole('link', { name: board.name, exact: true })).toHaveCount(0);
+    await expect(reviewerPage.getByRole('link', { name: board.name })).toHaveCount(0);
     const revoked = await reviewerPage.goto(boardUrl);
     assert.ok([200, 404].includes(revoked.status()), 'Revoked board navigation must render a normal or streamed not-found response');
     await expect(reviewerPage.getByRole('heading', { name: 'Board not found', exact: true })).toBeVisible();

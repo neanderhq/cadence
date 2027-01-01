@@ -12,12 +12,11 @@ import { SelectField } from "@/components/ui/select-field";
 import { SelectItem } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDelete } from "@/components/ui/confirm-delete";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Archive, ListFilter, Search, X, ArrowLeft, ArrowRight, CalendarDays, Check, CheckSquare, ChevronDown, Clock3, GripVertical, LayoutList, MessageSquare, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { Archive, Search, X, ArrowLeft, ArrowRight, CalendarDays, Check, CheckSquare, ChevronDown, Clock3, GripVertical, LayoutList, MessageSquare, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useDroppable, useSensor, useSensors, type DragEndEvent, type DragOverEvent, type KeyboardCoordinateGetter, type UniqueIdentifier } from "@dnd-kit/core";
 import { SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -236,7 +235,6 @@ export function BoardClient({
   const [selectedLabelIds, setSelectedLabelIds] = useState(pagination?.labelIds ?? []);
   const pendingLabelIds = useRef(selectedLabelIds);
   const [dueFilter, setDueFilter] = useState<CardPageFilter["due"] | "">(pagination?.due ?? "");
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const localListDrafts = useListDrafts();
   const { newListName, setNewListName, showAddList, setShowAddList, renamingId, setRenamingId,
     renamingValue, setRenamingValue } = boardMemory?.listDrafts ?? localListDrafts;
@@ -804,13 +802,12 @@ export function BoardClient({
   const addListForm = showAddList && <form className="new-list-column" onSubmit={(event) => void addList(event)}><Label className="visually-hidden" htmlFor="new-list-name">New list name</Label><Input id="new-list-name" autoFocus value={newListName} onChange={(event) => setNewListName(event.target.value)} placeholder="Name your list" maxLength={120} required onKeyDown={(event) => { if (event.key === "Escape") setShowAddList(false); }} /><div className="inline-actions"><Button variant="default" className="button-small" type="submit" disabled={busy}>Add list</Button><Button variant="ghost" className="button-quiet" type="button" onClick={() => setShowAddList(false)}>Cancel</Button></div></form>;
 
   return (
-    <CalendarShell reviewerId={viewerId} workspaceName={workspaceName} userName={userName} userEmail={userEmail} headerEnd={<ReviewerAccessPanel boardId={board.id} initialReviewer={initialReviewer} />}>
+    <CalendarShell page={boardName} workspaceName={workspaceName} userName={userName} userEmail={userEmail}>
     <Tabs asChild className="gap-0" value={view} onValueChange={(value) => selectView(value as BoardMode)}><div className="app-main board-page" onPointerDownCapture={() => { if (!dragActive.current) suppressClickUntil.current = 0; }} onKeyDownCapture={(event) => { if (!dragActive.current && event.key === "Enter") suppressClickUntil.current = 0; }}>
 
 
-      <section className="board-heading">
+      <div data-page-heading="">
         <div className="min-w-0">
-          <p className="eyebrow break-words">{workspaceName || "Your workspace"}</p>
           {editingTitle && !archiveView ? <>
             <Input ref={titleInput} autoFocus aria-label="Board name" defaultValue={boardName} maxLength={120}
               className="mb-2 font-semibold" readOnly={saving} aria-invalid={Boolean(titleError)}
@@ -828,7 +825,24 @@ export function BoardClient({
             onKeyDown={event => { if (!archiveView && !busy && event.key === "Enter") setEditingTitle(true); }}>
             {archiveView ? `Archive · ${boardName}` : boardName}
           </h1>}
-          {view === "calendar" ? <button type="button" className="text-sm font-medium hover:underline" onClick={() => {
+          <p>{archiveView ? `${archiveTotal} archived ${archiveTotal === 1 ? "card" : "cards"}` :
+            `${columns.length} ${columns.length === 1 ? "list" : "lists"} · ${resultCount}${hasFilters ? " matching" : ""} ${resultCount === 1 ? "card" : "cards"}`}</p>
+        </div>
+        <div data-heading-actions="">
+          {archiveView ? <Button variant="outline" type="button" onClick={() => selectView("board")}><ArrowLeft aria-hidden="true" />Back to board</Button>
+            : <>{view === "board" && <Button variant="outline" type="button"
+              aria-label={paged ? "Archive" : `Archive (${(searchedPage?.archivedCount ?? initialArchivedCount) + archivedCards.length})`}
+              onClick={() => selectView("archive")}><Archive aria-hidden="true" />Archive</Button>}
+            <ReviewerAccessPanel boardId={board.id} initialReviewer={initialReviewer} /></>}
+        </div>
+      </div>
+
+      {!archiveView && <div data-list-tools="">
+          <TabsList aria-label="Board view" className="shrink-0">
+            <TabsTrigger value="board"><LayoutList aria-hidden="true" />Board</TabsTrigger>
+            <TabsTrigger value="calendar"><CalendarDays aria-hidden="true" />Calendar</TabsTrigger>
+          </TabsList>
+          {view === "calendar" && <Button variant="outline" type="button" onClick={() => {
             if (savedSearch) savedSearch.current = null;
             if (pageBacked) {
               router.push(`/boards/${board.id}?due=no-date`);
@@ -837,18 +851,9 @@ export function BoardClient({
               setDueFilter("no-date");
               setView("board");
             }
-          }}>View unscheduled cards</button> : <p className="board-summary">{archiveView ? `${archiveTotal} archived ${archiveTotal === 1 ? "card" : "cards"}` :
-            `${columns.length} ${columns.length === 1 ? "list" : "lists"} · ${resultCount} matching ${resultCount === 1 ? "card" : "cards"}`}</p>}
-        </div>
-        <div className="board-heading-actions">
+          }}>View unscheduled cards</Button>}
           {view === "board" && <>
-            <Button variant="outline" className="filters-toggle" size="icon" aria-label="Filters" title="Filters" type="button" aria-expanded={filtersOpen} aria-controls="board-filters" onClick={() => setFiltersOpen((open) => !open)}><ListFilter aria-hidden="true" />{hasFilters ? ` (${selectedLabelIds.length + (dueFilter ? 1 : 0) + (normalizedSearch ? 1 : 0)})` : ""}</Button>
-            <section id="board-filters" className={`board-filters${filtersOpen ? " is-open" : " is-collapsed"}`} aria-label="Search and filters">
-              <form className="board-search" onSubmit={(event) => { event.preventDefault(); if (pageBacked) navigateBoard("board", { query: searchText.trim() }); }}>
-                <Label className="relative"><span className="sr-only">Search cards</span><Input type="search" value={searchText} onChange={(event) => setSearchText(event.target.value)} maxLength={200} placeholder="Search cards" className="pr-9" /></Label>
-                {pageBacked && <Button className="absolute right-0 top-0" variant="ghost" aria-label="Search" size="icon" type="submit" disabled={loadingPage}><Search aria-hidden="true" /></Button>}
-              </form>
-              <div className="grid gap-2 labels-filter"><Label className="sr-only" id="labels-filter-label" htmlFor="labels-filter-trigger">Labels</Label><DropdownMenu><DropdownMenuTrigger asChild><Button id="labels-filter-trigger" variant="outline" className="justify-between" aria-labelledby="labels-filter-label labels-filter-trigger">{selectedLabelIds.length ? `${selectedLabelIds.length} selected` : "All labels"}<ChevronDown aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="start">
+              <div className="labels-filter"><Label className="sr-only" id="labels-filter-label" htmlFor="labels-filter-trigger">Labels</Label><DropdownMenu><DropdownMenuTrigger asChild><Button id="labels-filter-trigger" variant="outline" className="w-full justify-between" aria-labelledby="labels-filter-label labels-filter-trigger">{selectedLabelIds.length ? `${selectedLabelIds.length} selected` : "All labels"}<ChevronDown aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="start">
                 {boardLabels.length === 0 && <DropdownMenuItem disabled>No labels</DropdownMenuItem>}
                 {boardLabels.map((label) => <DropdownMenuCheckboxItem key={label.id} checked={selectedLabelIds.includes(label.id)} disabled={selectedLabelIds.length >= labelSelectionLimit && !selectedLabelIds.includes(label.id)} onSelect={(event) => event.preventDefault()} onCheckedChange={(checked) => changeLabels(checked ? [...pendingLabelIds.current, label.id] : pendingLabelIds.current.filter((id) => id !== label.id))}><span className="label-filter-dot" style={{ backgroundColor: label.color }} />{label.name}</DropdownMenuCheckboxItem>)}
                 {labelPagination && (labelPagination.page > 1 || labelPagination.hasNext) && <>
@@ -858,20 +863,14 @@ export function BoardClient({
                 </>}
                 {selectedLabelIds.length > 0 && <><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => changeLabels([])}>Clear labels</DropdownMenuItem></>}
               </DropdownMenuContent></DropdownMenu></div>
-              <Label className="grid gap-2 due-filter"><span className="sr-only">Due date</span><SelectField value={dueFilter || "any"} onValueChange={changeDue}><SelectItem value="any">Any date</SelectItem><SelectItem value="overdue">Overdue</SelectItem><SelectItem value="week">Due this week</SelectItem><SelectItem value="no-date">No due date</SelectItem></SelectField></Label>
+              <Label className="due-filter"><span className="sr-only">Due date</span><SelectField value={dueFilter || "any"} onValueChange={changeDue}><SelectItem value="any">Any date</SelectItem><SelectItem value="overdue">Overdue</SelectItem><SelectItem value="week">Due this week</SelectItem><SelectItem value="no-date">No due date</SelectItem></SelectField></Label>
               {canClearFilters && <Button variant="ghost" size="icon" aria-label="Clear filters" title="Clear filters" type="button" onClick={clearFilters}><X aria-hidden="true" /></Button>}
-            </section>
-            <Button variant="outline" size="icon" type="button" title="Archive"
-              aria-label={paged ? "Archive" : `Archive (${(searchedPage?.archivedCount ?? initialArchivedCount) + archivedCards.length})`}
-              onClick={() => selectView("archive")}><Archive aria-hidden="true" /></Button>
+            <form data-list-search="" role="search" onSubmit={(event) => { event.preventDefault(); if (pageBacked) navigateBoard("board", { query: searchText.trim() }); }}>
+              <Search aria-hidden="true" />
+              <Input type="search" aria-label="Search cards" value={searchText} onChange={(event) => setSearchText(event.target.value)} maxLength={200} placeholder={pageBacked ? "Search cards, then Enter" : "Search cards"} />
+            </form>
           </>}
-          {archiveView && <Button variant="outline" type="button" onClick={() => selectView("board")}><ArrowLeft aria-hidden="true" />Back to board</Button>}
-          {!archiveView && <TabsList aria-label="Board view" className="shrink-0">
-            <TabsTrigger value="board"><LayoutList aria-hidden="true" />Board</TabsTrigger>
-            <TabsTrigger value="calendar"><CalendarDays aria-hidden="true" />Calendar</TabsTrigger>
-          </TabsList>}
-        </div>
-      </section>
+      </div>}
 
       {error && <p className="app-error board-error" role="alert">{error}</p>}
 
@@ -970,7 +969,6 @@ export function BoardClient({
       </TabsContent>}
       {pagination && <BoardPagination {...pagination} view={view}
         onPageChange={searchedPage ? page => navigateBoard("board", { page }) : undefined} />}
-      <footer className="board-footer"><span>{view === "board" && (draggingCardId ? "Drop the card into another list or position." : columns.length > 0 ? "Add a list at the end of the board or from any list’s ⋯ menu." : "")}</span><Button asChild variant="link"><Link href="/"><ArrowLeft aria-hidden="true" />All boards</Link></Button></footer>
 
       {activeCardId && <CardDetail viewerId={viewerId} key={activeCardId} boardId={board.id} cardId={activeCardId} columns={columns} absoluteOrdering={absoluteMoveControls} onClose={() => setActiveCardId(null)} onRestoreFocus={() => restoreCardFocus(activeCardId)} onCardChange={updateCardFront} onMove={moveCard} onBriefCopied={openCopiedBrief} />}
       <ConfirmDelete onRestoreFocus={() => { (deleteFocusRef.current?.isConnected ? deleteFocusRef.current : boardHeadingRef.current)?.focus(); }} open={Boolean(deleteTarget)} confirmDisabled={!!archivedInList && !destination} title={deleteTarget ? `Delete “${deleteTarget.kind === "list" ? deleteTarget.value.name : deleteTarget.value.title}”?` : "Delete?"} description={deletingList

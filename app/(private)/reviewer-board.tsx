@@ -3,11 +3,10 @@
 
 
 import { Button } from "@/components/ui/button";
-import { ArrowLeft } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 
-import Link from "next/link";
+import { PageHeader } from "../house/page-header";
 import { useRef } from "react";
 import { useCardLink } from "./use-card-link";
 import { CalendarShell } from "../sign-out-button";
@@ -23,12 +22,9 @@ export function ReviewerBoard({ workspaceName, viewerId, board, pagination, user
     setActiveCardId(null);
   }
 
-  return <CalendarShell reviewerId={viewerId} workspaceName={workspaceName} userName={userName} userEmail={userEmail}>
+  return <CalendarShell page={board.name} workspaceName={workspaceName} userName={userName} userEmail={userEmail}>
     <div className="app-main board-page reviewer-board">
-    <section className="board-heading">
-      <div><p className="eyebrow">Shared with you</p><h1>{board.name}</h1><p>You can read active cards and leave comments.</p></div>
-      <Badge variant="secondary" className="reviewer-badge">Reviewer</Badge>
-    </section>
+    <PageHeader title={board.name} status={<Badge variant="secondary">Reviewer</Badge>} metadata="You can read active cards and leave comments." />
     <section className="reviewer-lists" aria-label={`${board.name} lists`}>
       {board.columns.map((column) => <section className="reviewer-list" key={column.id}>
         <h2>{column.name}</h2>
@@ -42,7 +38,6 @@ export function ReviewerBoard({ workspaceName, viewerId, board, pagination, user
       {!board.columns.length && <p className="archive-empty">No lists to review yet.</p>}
     </section>
     {pagination && <BoardPagination {...pagination} />}
-    <footer className="board-footer"><Button asChild variant="link"><Link href="/"><ArrowLeft aria-hidden="true" />Back to workspace</Link></Button></footer>
     {activeCardId && <CardDetail viewerId={viewerId} key={activeCardId} cardId={activeCardId} boardId={board.id} columns={board.columns} reviewOnly onClose={closeCard} onRestoreFocus={() => triggerRef.current?.focus()} />}
   </div></CalendarShell>;
 }

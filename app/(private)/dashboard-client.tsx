@@ -2,15 +2,15 @@
 
 
 
-import { Dialog, DialogContent, DialogClose, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogClose } from "@/components/ui/dialog";
 import { ModalHead, modalClass, drawerForm, DrawerBody, DrawerFooter } from "@/components/modal-parts";
 import { Label } from "@/components/ui/label";
 
-import { WorkspaceSetup } from "./workspace-setup";
+import { PageHeader } from "../house/page-header";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { CalendarDays, ChevronDown, Columns3 } from "lucide-react";
+import { CalendarDays, Columns3, Ellipsis, Plus } from "lucide-react";
 import { Input } from "@/components/ui/input";
 
 import Link from "next/link";
@@ -20,17 +20,13 @@ import { CalendarShell } from "../sign-out-button";
 import { apiRequest } from "./client-api";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDelete } from "@/components/ui/confirm-delete";
-import { Pencil, Plus, Trash2 } from "lucide-react";
 
 // The random board UUID keeps each cover consistent across visits and renames.
 export type DashboardBoard = { id: string; name: string; listCount: number; example?: boolean; archivedCount?: number; cardCount: number };
-type Props = { initialWorkspaceName: string | null; initialBoards: DashboardBoard[]; userName: string; userEmail: string; reviewerId: string; sharedBoards: { owner: string; id: string; name: string }[] };
+type Props = { workspaceName?: string; initialBoards: DashboardBoard[]; userName: string; userEmail: string; sharedBoards: { owner: string; id: string; name: string }[] };
 
-export function DashboardClient({ initialWorkspaceName, initialBoards, userName, userEmail, reviewerId, sharedBoards }: Props) {
-  const deleteFocusRef = useRef<HTMLButtonElement | null>(null);
-  const [renamingWorkspace, setRenamingWorkspace] = useState(false);
-  const [copyStatus, setCopyStatus] = useState("");
-  const [workspaceName, setWorkspaceName] = useState(initialWorkspaceName);
+export function DashboardClient({ workspaceName, initialBoards, userName, userEmail, sharedBoards }: Props) {
+  const deleteFocusRef = useRef<HTMLElement | null>(null);
   const [boards, setBoards] = useState(initialBoards);
   const router = useRouter();
   const example = boards.find(board => board.example);
@@ -121,108 +117,80 @@ export function DashboardClient({ initialWorkspaceName, initialBoards, userName,
   }
 
   return (
-    <CalendarShell workspaceName={workspaceName ?? undefined} reviewerId={reviewerId} onRename={workspaceName ? () => setRenamingWorkspace(true) : undefined} userName={userName} userEmail={userEmail}>
-    <div className="app-main workspace-page">
+    <CalendarShell workspaceName={workspaceName} userName={userName} userEmail={userEmail}>
+      <div className="workspace-page">
+        <PageHeader title="Boards">
+          {example && hidden && <Button variant="outline" onClick={toggleExample}>Show example</Button>}
+          <Button onClick={() => { setError(""); setNewName(""); setCreating(true); }}><Plus aria-hidden="true" />Create board</Button>
+        </PageHeader>
 
-
-      <div className="app-shell">
-        {workspaceName && renamingWorkspace && <WorkspaceSetup currentName={workspaceName} onCancel={() => setRenamingWorkspace(false)}
-          onSaved={name => { setWorkspaceName(name); setRenamingWorkspace(false); }} />}
-        {workspaceName && <h1 id="workspace-heading" tabIndex={-1} className="mb-5 break-words text-2xl font-semibold tracking-tight">{workspaceName}</h1>}
-
-        {error && !creating && !deleteTarget && <p className="app-error" role="alert">{error}</p>}
-
-        {sharedBoards.length > 0 && <section className="workspace-section shared-boards" aria-labelledby="shared-boards-heading">
-          <div className="section-heading"><div><h2 id="shared-boards-heading">Shared with you</h2><p>Open a board to review active cards and leave comments.</p></div></div>
-          <ul>{sharedBoards.map((board) => <li key={board.id}><Link prefetch={false} href={`/boards/${board.id}`}>{board.name}</Link><span className="text-sm text-muted-foreground break-words">Shared by {board.owner}</span><span className="reviewer-badge">Reviewer</span></li>)}</ul>
-        </section>}
-
-        <section className="workspace-section" aria-labelledby="boards-heading">
-          <div className="mb-4 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              {workspaceName ? <h2 id="boards-heading" tabIndex={-1} className="text-base font-semibold">Your boards</h2> :
-                <h1 id="boards-heading" tabIndex={-1} className="text-xl font-semibold tracking-tight sm:text-2xl">Your boards</h1>}
-              <Badge variant="secondary" className="board-total shrink-0">{visibleBoards.length}</Badge>
-              {example && hidden && <Button variant="ghost" size="sm" onClick={toggleExample}>Show example</Button>}
-            </div>
-            {!workspaceName && <WorkspaceSetup onSaved={setWorkspaceName} />}
-          </div>
-          <div className="board-grid">
+        <section aria-label="Your boards">
+          {visibleBoards.length > 0 ? <div className="board-grid">
             {visibleBoards.map((board) => (
-              <Card className="board-tile gap-0 py-0 hover:shadow-md" key={board.id}>
+              <Card className="board-tile gap-0 py-0" key={board.id}>
                 <div className="board-tile-art">
                   <span className="board-symbol" aria-hidden="true">{board.example ? <CalendarDays size={20}/> : <Columns3 size={20}/>}</span>
-                  {editingId !== board.id && <div className="board-tile-actions">
-                    {board.example && <Button variant="ghost" size="sm" className="ml-auto" onClick={toggleExample} title="Hide on this browser">Hide example</Button>}
-                    <Button variant="ghost" type="button" size="icon" aria-label={`Rename ${board.name}`} title="Rename" onClick={() => { setEditingId(board.id); setEditingName(board.name); setError(""); }}><Pencil aria-hidden="true" /></Button>
-                        <Button variant="ghost" type="button" size="icon" aria-label={`Delete ${board.name}`} title="Delete" className="text-destructive hover:text-destructive" disabled={busy} onClick={(event) => { deleteFocusRef.current = event.currentTarget; setError(""); setDeleteTarget(board); }}><Trash2 aria-hidden="true" /></Button>
-                      </div>}
+                  <div className="board-tile-actions">
+                    <DropdownMenu modal={false}>
+                      <DropdownMenuTrigger asChild><Button variant="ghost" type="button" size="icon" id={`board-menu-${board.id}`} aria-label={`More actions for ${board.name}`}><Ellipsis aria-hidden="true" /></Button></DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onSelect={() => { setError(""); setEditingName(board.name); setEditingId(board.id); }}>Rename</DropdownMenuItem>
+                        {board.example && <DropdownMenuItem onSelect={toggleExample}>Hide example</DropdownMenuItem>}
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem variant="destructive" disabled={busy} onSelect={() => { deleteFocusRef.current = document.getElementById(`board-menu-${board.id}`); setError(""); setDeleteTarget(board); }}>Delete board</DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
                 </div>
                 <div className="board-tile-body">
-                  {editingId === board.id ? (
-                    <form className="rename-board-form" onSubmit={(event) => void renameBoard(event, board.id)}>
-                      <Label className="visually-hidden" htmlFor={`rename-${board.id}`}>Board name</Label>
-                      <Input id={`rename-${board.id}`} autoFocus maxLength={120} value={editingName} onChange={(event) => setEditingName(event.target.value)} />
-                      <div className="inline-actions"><Button variant="default" className="button-small" type="submit" disabled={busy}>Save</Button><Button variant="ghost" className="button-quiet" type="button" onClick={() => setEditingId(null)}>Cancel</Button></div>
-                    </form>
-                  ) : (
-                    <>
-                      <Link className="board-tile-link" href={`/boards/${board.id}`}>
-                        <span className="board-tile-title">{board.name} {board.example && <Badge variant="secondary">Example</Badge>}</span>
-                        <span className="board-tile-meta">{board.listCount} lists <span>·</span> {board.cardCount} cards</span>
-                      </Link>
-                    </>
-                  )}
+                  <Link className="board-tile-link" href={`/boards/${board.id}`}>
+                    <span className="board-tile-title">{board.name} {board.example && <Badge variant="secondary">Example</Badge>}</span>
+                    <span className="board-tile-meta">{board.listCount} {board.listCount === 1 ? "list" : "lists"} <span>·</span> {board.cardCount} {board.cardCount === 1 ? "card" : "cards"}</span>
+                  </Link>
                 </div>
               </Card>
             ))}
-
-            <Dialog open={creating} onOpenChange={(value) => { if (!busy) { setCreating(value); setError(""); } }}>
-              <DialogTrigger className="create-board-tile" aria-label="Create a board">
-                <span className="create-board-icon"><Plus size={20} aria-hidden="true" /></span>
-                <span className="text-base font-semibold">Create a board</span>
-                <span className="text-sm text-muted-foreground">Start a new space for a campaign or content series.</span>
-              </DialogTrigger>
-              <DialogContent className={modalClass}>
-                <ModalHead title="Create a board" description="Boards are private until you share them with a reviewer." />
-                <form className={drawerForm} onSubmit={createBoard}>
-                  <DrawerBody><div className="grid gap-2">
-                  <Label htmlFor="new-board-name">Board name</Label>
-                  <Input id="new-board-name" value={newName} onChange={(event) => { setNewName(event.target.value); setError(""); }} placeholder="e.g. Product launch" maxLength={120} required disabled={busy} />
-                  {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-                  </div></DrawerBody>
-                  <DrawerFooter>
-                    <DialogClose asChild><Button type="button" variant="outline" disabled={busy}>Cancel</Button></DialogClose>
-                    <Button type="submit" disabled={busy}>{busy ? "Creating…" : "Create board"}</Button>
-                  </DrawerFooter>
-                </form>
-              </DialogContent>
-            </Dialog>
-          </div>
-          {visibleBoards.length === 0 && <div className="empty-workspace"><span className="board-symbol"><CalendarDays aria-hidden="true"/></span><strong>No boards yet</strong><p>Create a board to start planning your content.</p></div>}
+          </div> : <div className="empty-workspace" data-empty-state=""><span className="board-symbol"><CalendarDays aria-hidden="true"/></span><strong>No boards yet</strong><p>Create a board to start planning your content.</p></div>}
         </section>
-        <Collapsible className="workspace-reviewer-id">
-          <CollapsibleTrigger asChild><Button variant="ghost" type="button">Your reviewer ID<ChevronDown aria-hidden="true" /></Button></CollapsibleTrigger><CollapsibleContent className="mt-2 space-y-2">
-          <p>Give this ID to a board owner so they can invite you to read and comment on their board.</p>
-          <div className="grid gap-2 justify-items-start">
-          <Input className="w-full" id="my-reviewer-id" aria-label="Your reviewer ID" value={reviewerId} readOnly onFocus={(event) => event.currentTarget.select()} />
-        <Button variant="outline" type="button" onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(reviewerId);
-              setCopyStatus("Reviewer ID copied.");
-            } catch {
-              const field = document.getElementById("my-reviewer-id") as HTMLInputElement | null;
-              field?.focus();
-              field?.select();
-              setCopyStatus("Copy the selected ID manually.");
-            }
-          }}>Copy reviewer ID</Button>
-          </div>
-          <span role="status">{copyStatus}</span>
-          </CollapsibleContent></Collapsible>
+
+        {sharedBoards.length > 0 && <section className="shared-boards" aria-labelledby="shared-boards-heading">
+          <h2 id="shared-boards-heading">Shared with you</h2>
+          <div className="board-grid">{sharedBoards.map((board) => <Card className="board-tile gap-0 py-0" key={board.id}>
+            <div className="board-tile-art"><span className="board-symbol" aria-hidden="true"><Columns3 size={20}/></span><Badge variant="secondary">Reviewer</Badge></div>
+            <div className="board-tile-body"><Link className="board-tile-link" prefetch={false} href={`/boards/${board.id}`}>
+              <span className="board-tile-title">{board.name}</span><span className="board-tile-meta">Shared by {board.owner}</span>
+            </Link></div>
+          </Card>)}</div>
+        </section>}
       </div>
-      <footer className="workspace-footer"><span>Small steps make great stories.</span><span>Neander Content Calendar · Private by design</span></footer>
-      <ConfirmDelete onRestoreFocus={() => { (deleteFocusRef.current?.isConnected ? deleteFocusRef.current : document.getElementById("boards-heading"))?.focus(); }} open={Boolean(deleteTarget)} title={`Delete “${deleteTarget?.name ?? "board"}”?`} description={`This permanently deletes ${deleteTarget?.listCount ?? 0} lists, ${deleteTarget?.cardCount ?? 0} active cards and ${deleteTarget?.archivedCount ?? 0} archived cards. This cannot be undone.`} busy={busy} error={error} onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget) void deleteBoard(deleteTarget); }} />
-    </div></CalendarShell>
+
+      <NameWindow open={creating} setOpen={value => { setCreating(value); setError(""); }} title="Create board" description="Boards are private until you share them with a reviewer."
+        action="Create board" pending="Creating…" placeholder="Product launch" value={newName} setValue={value => { setNewName(value); setError(""); }} busy={busy} error={error} submit={createBoard} />
+      <NameWindow open={editingId !== null} setOpen={value => { if (!value) setEditingId(null); setError(""); }} title="Rename board"
+        action="Save name" pending="Saving…" value={editingName} setValue={value => { setEditingName(value); setError(""); }} busy={busy} error={error} submit={event => renameBoard(event, editingId!)} />
+      <ConfirmDelete onRestoreFocus={() => { (deleteFocusRef.current?.isConnected ? deleteFocusRef.current : document.querySelector<HTMLElement>("[data-heading-actions] button"))?.focus(); }} open={Boolean(deleteTarget)} title={`Delete “${deleteTarget?.name ?? "board"}”?`} description={`This permanently deletes ${deleteTarget?.listCount ?? 0} lists, ${deleteTarget?.cardCount ?? 0} active cards and ${deleteTarget?.archivedCount ?? 0} archived cards. This cannot be undone.`} busy={busy} error={error} onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget) void deleteBoard(deleteTarget); }} />
+    </CalendarShell>
   );
+}
+
+function NameWindow({ open, setOpen, title, description, action, pending, placeholder, value, setValue, busy, error, submit }: {
+  open: boolean; setOpen: (open: boolean) => void; title: string; description?: string; action: string; pending: string; placeholder?: string;
+  value: string; setValue: (value: string) => void; busy: boolean; error: string; submit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
+}) {
+  return <Dialog open={open} onOpenChange={next => { if (!busy) setOpen(next); }}>
+    <DialogContent className={modalClass} {...(description ? {} : { "aria-describedby": undefined })}>
+      <ModalHead title={title} description={description} />
+      <form method="post" className={drawerForm} onSubmit={event => void submit(event)}>
+        <DrawerBody><div className="grid gap-2">
+          <Label htmlFor="board-name">Board name</Label>
+          <Input id="board-name" value={value} onChange={event => setValue(event.target.value)} placeholder={placeholder} maxLength={120} required disabled={busy} />
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        </div></DrawerBody>
+        <DrawerFooter>
+          <DialogClose asChild><Button type="button" variant="outline" disabled={busy}>Cancel</Button></DialogClose>
+          <Button type="submit" disabled={busy}>{busy ? pending : action}</Button>
+        </DrawerFooter>
+      </form>
+    </DialogContent>
+  </Dialog>;
 }

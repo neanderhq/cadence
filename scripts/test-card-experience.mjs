@@ -213,7 +213,7 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await expect(hiddenDeadline).toHaveCount(0);
     await page.keyboard.press("Escape");
     await db.query("INSERT INTO card_labels(card_id,label_id) VALUES($1,$2)",[deadline.id,label.id]);
-    await page.locator("#board-filters").getByRole("button", { name: "Clear filters", exact:true }).click();
+    await page.locator("[data-list-tools]").getByRole("button", { name: "Clear filters", exact:true }).click();
     await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
     await page.getByRole("combobox", { name: "Due date", exact:true }).click();
     await page.getByRole("option", { name: "Due this week", exact:true }).click();
@@ -1002,7 +1002,6 @@ export async function verifyCardExperience(browser, context, origin, board, firs
   try {
     const boardPage = await phone.newPage();
     await boardPage.goto(boardPath);
-    await boardPage.getByRole("button", { name: "Filters", exact: true }).click();
     await expect(boardPage.getByRole("searchbox", { name: "Search cards" })).toBeVisible();
     const layout = await boardPage.evaluate(() => ({
       width: innerWidth,

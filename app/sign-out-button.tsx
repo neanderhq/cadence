@@ -1,9 +1,8 @@
 "use client";
 
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { AppShell } from "./house/app-shell";
 import { CadenceLogo } from "@/components/cadence-logo";
-import { Columns3 } from "lucide-react";
+import { Columns3, Settings } from "lucide-react";
 import Link from "next/link";
 import { PageEnter } from "./house/motion";
 import { usePathname, useRouter } from "next/navigation";
@@ -11,23 +10,23 @@ import { createContext, useContext, useLayoutEffect, useState, type ReactNode } 
 import { authClient } from "./auth-client";
 
 type PageActions = {
-  headerEnd?: ReactNode; workspaceName?: string; reviewerId?: string;
-  userName?: string; userEmail?: string; onRename?: () => void;
+  /** What the header names after the section: a board, or the page itself for Settings. */
+  page?: string; workspaceName?: string; userName?: string; userEmail?: string;
 };
 const RegisterActions = createContext<((value: PageActions) => void) | null>(null);
 
 // The private layout owns navigation. Pages contribute only their authorized actions.
-export function CalendarShell({ children, headerEnd, workspaceName, reviewerId, userName, userEmail, onRename }: PageActions & { children: ReactNode }) {
+export function CalendarShell({ children, page, workspaceName, userName, userEmail }: PageActions & { children: ReactNode }) {
   const register = useContext(RegisterActions);
   useLayoutEffect(() => {
-    register?.({ headerEnd, workspaceName, reviewerId, userName, userEmail, onRename });
+    register?.({ page, workspaceName, userName, userEmail });
     return () => register?.({});
-  }, [register, headerEnd, workspaceName, reviewerId, userName, userEmail, onRename]);
+  }, [register, page, workspaceName, userName, userEmail]);
   return <PageEnter page={usePathname()}>{children}</PageEnter>;
 }
 
 export function CalendarLayout({ children }: { children: ReactNode }) {
-  const [{ headerEnd, workspaceName, reviewerId, userName, userEmail, onRename }, register] = useState<PageActions>({});
+  const [{ page, workspaceName, userName, userEmail }, register] = useState<PageActions>({});
   const router = useRouter();
   const [error, setError] = useState("");
 
@@ -46,31 +45,15 @@ export function CalendarLayout({ children }: { children: ReactNode }) {
     }
   }
 
-  const [help, setHelp] = useState(false);
-  const [copyStatus, setCopyStatus] = useState("");
-
-  const actions = <>
-        {!onRename && <DropdownMenuItem asChild><Link href="/">Manage workspace</Link></DropdownMenuItem>}
-        {reviewerId && <DropdownMenuItem className="flex-col items-start gap-1" onSelect={async event => {
-          event.preventDefault();
-          try {
-            await navigator.clipboard.writeText(reviewerId);
-            setCopyStatus("Reviewer ID copied");
-          } catch { setCopyStatus("Select the ID below to copy it"); }
-        }}>
-          <span aria-live="polite">{copyStatus || "Copy reviewer ID"}</span>
-          <span className="select-text break-all text-xs text-muted-foreground">{reviewerId}</span>
-        </DropdownMenuItem>}
-        <DropdownMenuItem onSelect={event => { event.preventDefault(); setHelp(!help); }} aria-expanded={help}>Sharing help</DropdownMenuItem>
-        {help && <p className="px-2 pb-2 text-xs text-muted-foreground">Send your reviewer ID to the board owner. They can grant access under Reviewer access. A card link alone does not grant permission.</p>}
-        {onRename && <DropdownMenuItem onSelect={onRename}>Rename workspace</DropdownMenuItem>}
-  </>;
-  return <AppShell link={Link} current="/" headerEnd={headerEnd}
-    workspace={{name:workspaceName || "Workspace"}}
+  const settings = usePathname() === "/settings";
+  const home = workspaceName || "Workspace";
+  return <AppShell link={Link} current={settings ? "/settings" : "/"}
+    workspace={{name:home}}
     brand={{name:"Neander Content Calendar",mark:<CadenceLogo />,href:"/"}}
-    crumbs={[{label:workspaceName || "Workspace",href:"/"},{label:"Boards"}]}
+    crumbs={settings ? [{label:home,href:"/"},{label:"Settings"}] : page ? [{label:home,href:"/"},{label:"Boards",href:"/"},{label:page}] : [{label:home,href:"/"},{label:"Boards"}]}
     groups={[{caption:"Workspace",items:[{href:"/",label:"Boards",icon:Columns3}]}]}
-    account={{email:userEmail || "",name:userName,role:"Member",actions,signOut}}>
+    manage={[{href:"/settings",label:"Settings",icon:Settings}]}
+    account={{page:{href:"/settings",label:"Settings"},email:userEmail || "",name:userName,role:"Member",signOut}}>
     {error && <p role="alert">{error}</p>}
     <RegisterActions.Provider value={register}>{children}</RegisterActions.Provider>
   </AppShell>;
