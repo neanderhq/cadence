@@ -11,8 +11,9 @@ import { redeemEmulatorVerification } from './test-native-auth.mjs';
 const desktop = { width: 1440, height: 1000 };
 const phone = { width: 375, height: 812 };
 const button = (page, name) => page.getByRole('button', { name, exact: true });
+const copyWindow = (page) => page.getByRole('dialog', { name: 'Duplicate card', exact: true });
 const drawer = (page) => page.getByRole('dialog').filter({ has: button(page, 'Close card details') });
-const access = (page) => page.getByRole('dialog', { name: 'Private reviewer access' });
+const access = (page) => page.getByRole('dialog', { name: 'Reviewer access' });
 const copyTitle = 'Newsletter follow-up brief';
 
 export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evidence) {
@@ -89,6 +90,7 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
     await signup(editor, admin);
 
     await editor.getByRole('link', { name: 'Settings', exact: true }).first().click();
+    await editor.getByRole('navigation', { name: 'Settings', exact: true }).getByRole('link', { name: 'General', exact: true }).click();
     await button(editor, 'Edit workspace name').click();
     const field = editor.getByRole('textbox', { name: 'Workspace name', exact: true });
     await field.fill('   ');
@@ -134,8 +136,8 @@ export async function verifyFirstUse(browser, origin, databaseUrl, fixture, evid
     await editor.getByRole('button', { name: new RegExp(title) }).first().click();
     await button(drawer(editor), 'More actions').click();
     await editor.getByRole('menuitem', {name:'Duplicate'}).click();
-    await drawer(editor).getByLabel('Brief title', { exact: true }).fill(copyTitle);
-    await button(drawer(editor), 'Create brief').click();
+    await copyWindow(editor).getByLabel('Brief title', { exact: true }).fill(copyTitle);
+    await button(copyWindow(editor), 'Create brief').click();
     await expect(drawer(editor).getByRole('heading', { name: copyTitle, exact: true })).toBeVisible();
     await button(drawer(editor), 'Close card details').click();
 

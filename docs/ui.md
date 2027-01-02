@@ -7,28 +7,28 @@ extend those controls using the app's existing visual language.
 source-owned primitives in `components/ui/` follow the official `new-york-v4`
 registry; imports use the individual installed Radix packages. Preserve the
 Cadence name and the supplied transparent pastel seal through `CadenceLogo`.
-The logo artwork is the only gradient accent; the neutral loading shimmer is
-the only interface gradient. Do not reintroduce green branding, tinted neutrals,
-decorative interface gradients, lifted cards or custom control shadows.
+The logo artwork is the only gradient accent. Do not reintroduce green branding,
+tinted neutrals, decorative interface gradients, lifted cards or custom control
+shadows.
 
 ## Foundation and composition
 
 `app/style.css` imports Tailwind's base/preflight, theme and utilities, plus
-`tw-animate-css` for the registry's fade, zoom and slide utilities. Root tokens
+`tw-animate-css`, and holds only what boards, lists, cards and the month need.
+The page frame, headings, panels, fields, drawers, badges and motion come from
+the shared files in `app/house/`, which `app/layout.tsx` imports after it. Copy
+those files unchanged; a real local difference goes into `house/bridge.css`
+with its reason. Root tokens
 also apply to portalled surfaces. `--muted` is a surface; secondary text uses
-`--muted-foreground`. Use the default sans-serif stack, neutral surfaces and
+`--muted-foreground`. Use Inter, neutral surfaces and
 focus rings, standard radii and restrained registry shadows. Avoid global form
 or button overrides and page-specific substitutes for component variants.
 Reduced motion disables animation and transitions without hiding status text.
 
-The root route loading boundary shows only the supplied Cadence logo spinning
-on a white viewport. Nested workspace and board boundaries use content-shaped
-shimmer skeletons while server data loads; the board boundary also covers its
-preloaded archive and reviewer data. The card drawer uses the same Skeleton
-primitive for owner and reviewer reads. Keep loading announcements visually
-hidden and decorative placeholders out of the accessibility tree. Reduced
-motion leaves both the logo and placeholders static. Do not add artificial
-delays, splash screens to local actions, or skeletons over existing editable
+Every loading boundary and the card drawer show the shared logo loader
+(`AppLoading`, `ContentLoading`) without skeletons. Keep loading announcements
+visually hidden and the logo out of the accessibility tree. Reduced motion leaves
+it static. Do not add artificial delays or loaders over existing editable
 controls; saving, granting access and other busy actions retain their status.
 
 Use `Button` variants and sizes, `Input`, `Textarea`, `Label`, `Badge` and `Card`.
@@ -56,7 +56,8 @@ Calendar grouping remains UTC and narrow screens retain the agenda.
 ## Workflows and safeguards
 
 The card drawer uses one Dialog focus trap and the actual card title. It opens
-read-first on the right (full width on phones); title and description become
+read-first as a floating window at the right (the full screen on phones), with the
+text at the left and the details beside it; title and description become
 editors only after clicking or keyboard activation. Every
 dismissal calls `requestClose`, flushes the serialized title/description queue,
 and refuses dismissal for invalid titles or failed saves. Do not add an
@@ -74,14 +75,15 @@ filtered cards, and never persist during hover. Cancellation changes no order;
 failed moves roll back optimistically displayed changes.
 
 Use `ConfirmDelete` for destructive confirmations. Await the domain operation
-before closing, retain errors inside the dialog and restore focus. Use the
+before closing, retain errors inside the dialog and restore focus. The
+dialog itself takes the focus, so no button looks chosen. Use the
 standard destructive variant, not an `!important` text-color override. Reviewer
 access uses Popover and list actions use DropdownMenu. Do not add competing
 document-level Escape/focus handlers. Preserve busy, disabled, read-only,
 validation and error states when composing shared controls.
 
-Do not invent a sidebar, settings pages, uploads, PDF previews or activity tabs:
-those companion-guide patterns do not correspond to existing Cadence surfaces.
+Settings has one address per section, listed in `settings/sections.ts`. Do not
+invent uploads, PDF previews or activity tabs: nothing in Cadence stores them.
 
 ## Checks
 

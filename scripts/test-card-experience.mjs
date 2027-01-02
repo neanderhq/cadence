@@ -330,11 +330,11 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await page.goto(boardPath+"?page=2");
     await expect(page.getByText("Page 2 of 2", { exact: true })).toBeVisible();
     await page.locator(".task-card-open").filter({hasText:"Appended after the first page"}).click();
-    const drawer = page.getByRole("dialog");
+    const drawer = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: "Close card details", exact: true }) });
     await drawer.getByRole("button",{name:"More actions",exact:true}).click();
     await page.getByRole("menuitem", {name:"Duplicate"}).click();
-    await drawer.getByLabel("Brief title",{exact:true}).fill("Copy remains open on refresh");
-    await drawer.getByRole("button",{name:"Create brief",exact:true}).click();
+    await page.getByRole("dialog",{name:"Duplicate card",exact:true}).getByLabel("Brief title",{exact:true}).fill("Copy remains open on refresh");
+    await page.getByRole("dialog",{name:"Duplicate card",exact:true}).getByRole("button",{name:"Create brief",exact:true}).click();
     await expect(drawer).toHaveAccessibleName("Copy remains open on refresh");
     await expect(page.getByText("Page 2 of 3", { exact: true })).toBeVisible();
     await expect(drawer).toHaveAccessibleName("Copy remains open on refresh");
@@ -345,10 +345,10 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await page.locator(".task-card-open").filter({hasText:"Appended after the first page"}).click();
     await drawer.getByRole("button",{name:"More actions",exact:true}).click();
     await page.getByRole("menuitem", {name:"Duplicate"}).click();
-    await drawer.getByLabel("Brief title",{exact:true}).fill("Copy lives off this page");
-    await drawer.getByRole("combobox",{name:"Destination list",exact:true}).click();
+    await page.getByRole("dialog",{name:"Duplicate card",exact:true}).getByLabel("Brief title",{exact:true}).fill("Copy lives off this page");
+    await page.getByRole("dialog",{name:"Duplicate card",exact:true}).getByRole("combobox",{name:"Destination list",exact:true}).click();
     await page.getByRole("option",{name:"Earlier work",exact:true}).click();
-    await drawer.getByRole("button",{name:"Create brief",exact:true}).click();
+    await page.getByRole("dialog",{name:"Duplicate card",exact:true}).getByRole("button",{name:"Create brief",exact:true}).click();
     await expect(drawer).toHaveAccessibleName("Copy lives off this page");
     await expect(page.locator(".task-card-open").filter({hasText:"Copy lives off this page"})).toHaveCount(0);
     const destinationForm=drawer.getByRole("region",{name:"Move to",exact:true});
@@ -367,8 +367,8 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await page.getByRole("button", { name: "Fixture card 40", exact: true }).click();
     await drawer.getByRole("button", { name: "More actions", exact: true }).click();
     await page.getByRole("menuitem", {name:"Duplicate"}).click();
-    await drawer.getByLabel("Brief title", { exact: true }).fill(unchangedCopyTitle);
-    await drawer.getByRole("button", { name: "Create brief", exact: true }).click();
+    await page.getByRole("dialog",{name:"Duplicate card",exact:true}).getByLabel("Brief title", { exact: true }).fill(unchangedCopyTitle);
+    await page.getByRole("dialog",{name:"Duplicate card",exact:true}).getByRole("button", { name: "Create brief", exact: true }).click();
     await expect(drawer).toHaveAccessibleName(unchangedCopyTitle);
     await expect(page.locator(".task-card-open").filter({ hasText: unchangedCopyTitle })).toHaveCount(0);
     const moveForm = drawer.getByRole("region", { name: "Move to", exact: true });
@@ -974,16 +974,16 @@ export async function verifyCardExperience(browser, context, origin, board, firs
     await menuTrigger.press("Enter");
     await page.getByRole("menuitem", { name: "Delete list" }).click();
     const confirmation = page.getByRole("alertdialog");
-    await expect(confirmation.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+    await expect(confirmation).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(confirmation).toHaveCount(0);
     await expect(menuTrigger).toBeFocused();
 
     const reviewerTrigger = page.getByRole("button", { name: "Reviewer access", exact: true });
     await reviewerTrigger.click();
-    await expect(page.getByRole("heading", { name: "Private reviewer access" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Reviewer access" })).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("heading", { name: "Private reviewer access" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Reviewer access" })).toHaveCount(0);
     await expect(reviewerTrigger).toBeFocused();
   } finally {
     await page.close();

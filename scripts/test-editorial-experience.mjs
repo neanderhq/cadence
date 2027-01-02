@@ -300,7 +300,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await dialog(mobile).getByLabel('Destination list').tap();
     await mobile.getByRole('option', { name: ready.name, exact: true }).tap();
     await noHorizontalOverflow(mobile);
-    await dialog(mobile).getByRole('heading', { name: 'Duplicate as new brief' }).scrollIntoViewIfNeeded();
+    await dialog(mobile).getByRole('heading', { name: 'Duplicate card' }).scrollIntoViewIfNeeded();
     await capture(mobile, 'brief-copy-phone');
     await button(dialog(mobile), 'Create brief').tap();
     await expect(dialog(mobile).getByRole('button', { name: /, edit title$/ })).toHaveText('Field guide phone brief');
@@ -339,7 +339,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await request(outsider, 'POST', copyPath, 404, { ...payload, requestId: randomUUID() });
     await editor.goto(boardUrl);
     await button(editor, 'Reviewer access').press('Enter');
-    const accessPanel = (page) => page.getByRole('dialog', { name: 'Private reviewer access' });
+    const accessPanel = (page) => page.getByRole('dialog', { name: 'Reviewer access' });
     const reviewerEmailInput = editor.getByRole('textbox', { name: 'Reviewer’s email address', exact: true });
     await expect(reviewerEmailInput).toBeFocused();
     await editor.keyboard.type('missing-fixture@example.invalid');
@@ -384,7 +384,7 @@ export async function verifyEditorialExperience(browser, owner, origin, { create
     await capture(reviewerPage, 'reviewer-board-desktop');
     await cardButton(reviewerPage, sourceTitle).press('Enter');
     const review = dialog(reviewerPage);
-    await expect(review.locator('.card-dialog-header').getByRole('heading', { name: sourceTitle, exact: true })).toBeVisible();
+    await expect(review.locator('[data-drawer-head]').getByRole('heading', { name: sourceTitle, exact: true })).toBeVisible();
     await expect(review.getByText(sourceDescription)).toBeVisible();
     await expect(review.getByText('Fact-check', { exact: true })).toBeVisible();
     await expect(review.getByText('Verify every quote', { exact: true })).toBeVisible();
