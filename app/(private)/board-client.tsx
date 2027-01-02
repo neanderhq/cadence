@@ -820,7 +820,7 @@ export function BoardClient({
   const addListForm = showAddList && <form className="new-list-column" onSubmit={(event) => void addList(event)}><Label className="visually-hidden" htmlFor="new-list-name">New list name</Label><Input id="new-list-name" autoFocus value={newListName} onChange={(event) => setNewListName(event.target.value)} placeholder="Name your list" maxLength={120} required onKeyDown={(event) => { if (event.key === "Escape") setShowAddList(false); }} /><div className="inline-actions"><Button type="submit" disabled={busy}>Add list</Button><Button variant="ghost" type="button" onClick={() => setShowAddList(false)}>Cancel</Button></div></form>;
 
   return (
-    <CalendarShell page={boardName} workspaceName={workspaceName} userId={viewerId} userName={userName} userEmail={userEmail}>
+    <CalendarShell page={archiveView ? "Archive" : boardName} board={archiveView ? { id: board.id, name: boardName } : undefined} workspaceName={workspaceName} userId={viewerId} userName={userName} userEmail={userEmail}>
     <Tabs asChild className="gap-0" value={view} onValueChange={(value) => selectView(value as BoardMode)}><div className="board-page" onPointerDownCapture={() => { if (!dragActive.current) suppressClickUntil.current = 0; }} onKeyDownCapture={(event) => { if (!dragActive.current && event.key === "Enter") suppressClickUntil.current = 0; }}>
       <div data-page-heading="">
         <div className="min-w-0">
@@ -839,18 +839,18 @@ export function BoardClient({
             title={archiveView ? undefined : "Double-click or press Enter to rename"}
             onDoubleClick={() => { if (!archiveView && !busy) setEditingTitle(true); }}
             onKeyDown={event => { if (!archiveView && !busy && event.key === "Enter") setEditingTitle(true); }}>
-            {archiveView ? `Archive · ${boardName}` : boardName}
+            {archiveView ? "Archive" : boardName}
           </h1>}
-          <p>{archiveView ? `${archiveTotal} archived ${archiveTotal === 1 ? "card" : "cards"}` :
+          <div className="board-count"><p>{archiveView ? `${archiveTotal} archived ${archiveTotal === 1 ? "card" : "cards"}` :
             `${columns.length} ${columns.length === 1 ? "list" : "lists"} · ${resultCount}${hasFilters ? " matching" : ""} ${resultCount === 1 ? "card" : "cards"}`}</p>
+            {view === "board" && canClearFilters && <button type="button" onClick={() => { clearFilters(); boardHeadingRef.current?.focus({ preventScroll: true }); }}>Clear filters</button>}</div>
         </div>
-        <div data-heading-actions="">
-          {archiveView ? <Button variant="outline" type="button" onClick={() => selectView("board")}><ArrowLeft aria-hidden="true" />Back to board</Button>
-            : <>{view === "board" && <Button variant="outline" type="button"
+        {!archiveView && <div data-heading-actions="">
+          {view === "board" && <Button variant="outline" type="button"
               aria-label={paged ? "Archive" : `Archive (${(searchedPage?.archivedCount ?? initialArchivedCount) + archivedCards.length})`}
               onClick={() => selectView("archive")}><Archive aria-hidden="true" />Archive</Button>}
-            <ReviewerAccessPanel boardId={board.id} initialReviewer={initialReviewer} /></>}
-        </div>
+            <ReviewerAccessPanel boardId={board.id} initialReviewer={initialReviewer} />
+        </div>}
       </div>
 
       {!archiveView && <div data-list-tools="">
@@ -880,7 +880,6 @@ export function BoardClient({
                 {selectedLabelIds.length > 0 && <><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => changeLabels([])}>Clear labels</DropdownMenuItem></>}
               </DropdownMenuContent></DropdownMenu></div>
               <Label className="due-filter"><span className="sr-only">Due date</span><SelectField value={dueFilter || "any"} onValueChange={changeDue}><SelectItem value="any">Any date</SelectItem><SelectItem value="overdue">Overdue</SelectItem><SelectItem value="week">Due this week</SelectItem><SelectItem value="no-date">No due date</SelectItem></SelectField></Label>
-              {canClearFilters && <Button variant="ghost" size="icon" aria-label="Clear filters" title="Clear filters" type="button" onClick={clearFilters}><X aria-hidden="true" /><span aria-hidden="true" className="md:hidden">Clear filters</span></Button>}
             <form data-list-search="" role="search" onSubmit={(event) => { event.preventDefault(); if (pageBacked) navigateBoard("board", { query: searchText.trim() }); }}>
               <Search aria-hidden="true" />
               <Input type="search" aria-label="Search cards" value={searchText} onChange={(event) => setSearchText(event.target.value)} maxLength={200} placeholder={pageBacked ? "Search cards, then Enter" : "Search cards"} />
@@ -913,17 +912,9 @@ export function BoardClient({
         calendarTriggerRef.current = trigger;
         setActiveCardId(id);
       }} /></TabsContent> : <TabsContent value="board" className="contents">
-      {hasFilters && matchingCardCount === 0 && <div className="filter-empty" role="status"><span>{paged && pagination?.total ? "No matches on this page. Try another page." : "No cards match your filters."}</span>
-        <div className="filter-chips">
-          {normalizedSearch && <Button variant="secondary" size="sm" onClick={() => {
-            setSearchText("");
-            if (pageBacked) navigateBoard("board", { query: "" });
-          }}><span className="sr-only">Remove search </span><span className="truncate">{pageBacked ? pagination?.query : searchText}</span> ×</Button>}
-          {selectedLabelIds.map((id, index) => <Button key={id} variant="secondary" size="sm" onClick={() => changeLabels(selectedLabelIds.filter(value => value !== id))}>
-            <span className="sr-only">Remove label </span><span className="truncate">{boardLabels.find(label => label.id === id)?.name ?? `Label ${index + 1}`}</span> ×
-          </Button>)}
-          {dueFilter && <Button variant="secondary" size="sm" onClick={() => changeDue("any")}><span className="sr-only">Remove </span>{dueFilter === "week" ? "Due this week" : dueFilter === "overdue" ? "Overdue" : "No due date"} ×</Button>}
-        </div><Button variant="outline" size="sm" type="button" onClick={clearFilters}>Clear filters</Button></div>}
+      {hasFilters && matchingCardCount === 0 && (paged && pagination?.total
+        ? <p className="filter-empty" role="status">No matches on this page. Try another page.</p>
+        : <p className="visually-hidden" role="status">No cards match your filters.</p>)}
       <section className="board-scroll" aria-label={`${boardName} lists`}>
         {columns.length === 0 ? <div data-panel=""><Empty data-empty-state="initial">
           <EmptyHeader>

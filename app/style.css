@@ -31,9 +31,10 @@
 .board-page > [data-list-tools] { margin-bottom: 16px; }
 .labels-filter, .due-filter { width: 140px; min-width: 0; }
 .board-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; padding: 6px 6px 6px 16px; border-radius: 10px; background: var(--muted); }
-.filter-empty { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 32px; margin-bottom: 16px; color: var(--muted-foreground); }
-.filter-chips { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
-.filter-chips button { max-width: 100%; }
+.filter-empty { margin-bottom: 16px; color: var(--muted-foreground); }
+.board-count { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+.board-count > button { position: relative; padding: 0; border: 0; border-radius: 4px; background: none; line-height: 20px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+.board-count > button::after { position: absolute; inset: -12px; content: ""; }
 .board-scroll { flex: 1 0 auto; min-width: 0; margin: -4px -24px 0; padding: 4px 24px 16px; overflow-x: auto; contain: inline-size; scroll-padding-inline: 24px; scroll-snap-type: x proximity; scrollbar-color: var(--border) transparent; scrollbar-width: thin; }
 .list-track { display: flex; width: max-content; align-items: flex-start; gap: 16px; }
 .list-column { position: relative; display: flex; width: 288px; flex: none; flex-direction: column; border: 0; border-radius: 14px; background: var(--muted); scroll-snap-align: start; outline: none; }
@@ -172,8 +173,6 @@ button.card-title:hover { background: var(--muted); }
 @media (max-width: 900px) { .board-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 767px) {
   .labels-filter, .due-filter { width: 100%; }
-  [data-list-tools] > button[aria-label="Clear filters"] { grid-column: 1 / -1; }
-  .board-page:has(.filter-empty) [data-list-tools] > button[aria-label="Clear filters"] { display: none; }
   .board-page { min-height: calc(100dvh - 56px - 48px); }
   .board-scroll { margin-inline: -16px; padding-inline: 16px; scroll-padding-inline: 16px; }
   .list-column, .new-list-column { width: min(288px, calc(100vw - 64px)); }

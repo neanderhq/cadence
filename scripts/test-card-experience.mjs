@@ -100,7 +100,7 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
       await expect(page.getByRole('heading',{name:'Earlier archived card -101',exact:true})).toBeVisible();
       await expect(page.getByRole('button',{name:'Prior fixture A',exact:true})).toHaveCount(0);
       const restored=searchRequest('Prior fixture');
-      await page.getByRole('button',{name:'Back to board',exact:true}).click();
+      await page.getByRole('navigation',{name:'Breadcrumb'}).getByRole('link',{name:board.name,exact:true}).click();
       const restoredResponse=await restored;
       assert.equal(restoredResponse.status(),200);
       assert.equal(restoredResponse.request().postDataJSON().due,'no-date');
@@ -213,7 +213,7 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await expect(hiddenDeadline).toHaveCount(0);
     await page.keyboard.press("Escape");
     await db.query("INSERT INTO card_labels(card_id,label_id) VALUES($1,$2)",[deadline.id,label.id]);
-    await page.locator("[data-list-tools]").getByRole("button", { name: "Clear filters", exact:true }).click();
+    await page.getByRole("button", { name: "Clear filters", exact:true }).click();
     await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
     await page.getByRole("combobox", { name: "Due date", exact:true }).click();
     await page.getByRole("option", { name: "Due this week", exact:true }).click();
@@ -708,7 +708,8 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
         await expect.poll(()=>new URL(page.url()).searchParams.get('view')).toBe(alternate.toLowerCase());
         const restored=page.waitForResponse(response=>response.url().endsWith(labelBoardApi+'/card-page')
           &&response.request().postDataJSON().query==='Calendar label card');
-        await page.getByRole(alternate==='Calendar'?'tab':'button',{name:alternate==='Calendar'?'Board':'Back to board',exact:true}).click();
+        if(alternate==='Calendar')await page.getByRole('tab',{name:'Board',exact:true}).click();
+        else await page.getByRole('navigation',{name:'Breadcrumb'}).getByRole('link',{name:labelBoard.name,exact:true}).click();
         const response=await restored;
         assert.equal(response.status(),200);
         assert.equal(response.request().postDataJSON().due,'week');
@@ -988,7 +989,7 @@ export async function verifyCardExperience(browser, context, origin, board, firs
     await menuTrigger.press("Enter");
     await page.getByRole("menuitem", { name: "Delete list" }).click();
     const confirmation = page.getByRole("alertdialog");
-    await expect(confirmation).toBeFocused();
+    await expect(confirmation.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(confirmation).toHaveCount(0);
     await expect(menuTrigger).toBeFocused();
