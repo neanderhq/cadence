@@ -29,6 +29,8 @@
 /* One board. The lists run under the edge of the window and end with the gutter of the page. */
 .board-page { display: flex; min-width: 0; min-height: calc(100dvh - 56px - 64px); flex-direction: column; }
 .board-page > [data-list-tools] { margin-bottom: 16px; }
+/* On a phone "View unscheduled cards" is too long for half a row. */
+@media (max-width: 767px) { .board-page > [data-list-tools] > button { grid-column: 1 / -1; } }
 .labels-filter, .due-filter { width: 140px; min-width: 0; }
 .board-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; padding: 6px 6px 6px 16px; border-radius: 10px; background: var(--muted); }
 .filter-empty { margin-bottom: 16px; color: var(--muted-foreground); }
