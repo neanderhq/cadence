@@ -76,7 +76,7 @@ failed moves roll back optimistically displayed changes.
 
 Use `ConfirmDelete` for destructive confirmations. Await the domain operation
 before closing, retain errors inside the dialog and restore focus. The
-dialog itself takes the focus, so no button looks chosen. Use the
+question starts on Cancel, the safe answer. Use the
 standard destructive variant, not an `!important` text-color override. Reviewer
 access uses Popover and list actions use DropdownMenu. Do not add competing
 document-level Escape/focus handlers. Preserve busy, disabled, read-only,

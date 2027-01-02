@@ -16,9 +16,7 @@ type Props = {
 
 export function ConfirmDelete({ open, title, description, busy, confirmDisabled, error, onCancel, onConfirm, onRestoreFocus }: Props) {
   return <AlertDialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen && !busy) onCancel(); }}>
-    <AlertDialogContent className="outline-none"
-      onOpenAutoFocus={(event) => { event.preventDefault(); (event.currentTarget as HTMLElement).focus(); }}
-      onEscapeKeyDown={(event) => { if (busy) event.preventDefault(); }} onCloseAutoFocus={onRestoreFocus ? (event) => { event.preventDefault(); onRestoreFocus(); } : undefined}>
+    <AlertDialogContent onEscapeKeyDown={(event) => { if (busy) event.preventDefault(); }} onCloseAutoFocus={onRestoreFocus ? (event) => { event.preventDefault(); onRestoreFocus(); } : undefined}>
       <AlertDialogHeader>
         <AlertDialogTitle>{title}</AlertDialogTitle>
         <AlertDialogDescription>{description}</AlertDialogDescription>
