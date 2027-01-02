@@ -5,6 +5,7 @@ import "./style.css";
 import "./house/auth.css";
 import type { ReactNode } from "react";
 import "./house/motion.css";
+import "./house/actions-and-data.css";
 import "./house/standard.css";
 import "./house/bridge.css";
 import { themeScript } from "./house/theme";
