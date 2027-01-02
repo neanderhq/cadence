@@ -167,6 +167,8 @@ button.card-title:hover { background: var(--muted); }
   .card-columns { grid-template-columns: minmax(0, 1fr); }
   .card-columns > .card-properties { position: static; grid-row: auto; grid-column: 1; min-height: 0; }
 }
+/* Seven narrow days: words need every pixel, and a long one breaks with a hyphen. */
+@media (max-width: 1100px) { .calendar-month .calendar-day { padding-inline: 2px; } .calendar-card { hyphens: auto; } }
 @media (max-width: 900px) { .board-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 767px) {
   .labels-filter, .due-filter { width: 100%; }

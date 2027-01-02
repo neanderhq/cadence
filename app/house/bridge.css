@@ -8,7 +8,7 @@
 
 /* Phones: fields and buttons are 44 px high, and a field does not zoom the page. */
 @media (max-width: 767px) {
-  :is([data-slot="button"], [data-slot="input"], [data-slot="select-trigger"]):not([data-slot="calendar"] *, [data-row-more]) { min-height: 44px; }
+  :is([data-slot="button"], [data-variant]:is([data-slot="popover-trigger"], [data-slot="dropdown-menu-trigger"]), [data-slot="input"], [data-slot="select-trigger"]):not([data-slot="calendar"] *, [data-row-more]) { min-height: 44px; }
   [data-slot="button"][data-size^="icon"]:not([data-slot="calendar"] *) { min-width: 44px; }
   :is([data-slot="input"], [data-slot="textarea"]) { font-size: 16px; }
 }
