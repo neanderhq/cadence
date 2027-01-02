@@ -1,5 +1,5 @@
-import { PageLoader } from "@/components/loading-states";
+import { AppLoading } from "@/components/loading-states";
 
 export default function Loading() {
-  return <PageLoader />;
+  return <AppLoading />;
 }

@@ -1,5 +1,5 @@
-import { BoardSkeleton } from "@/components/loading-states";
+import { ContentLoading } from "@/components/loading-states";
 
 export default function Loading() {
-  return <BoardSkeleton />;
+  return <ContentLoading label="Loading board…" />;
 }
