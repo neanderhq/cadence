@@ -252,7 +252,11 @@ export function BoardClient({
   const [cardErrors, setCardErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [saving, setBusy] = useState(false);
-  const [loadingPage, startPageLoad] = useTransition();
+  const [pageLoading, startPageLoad] = useTransition();
+  // Two refreshes at once make the router reload the whole document, which closes what is open.
+  // The next one waits until the page has finished loading.
+  const [refreshWanted, setRefreshWanted] = useState(false);
+  const loadingPage = pageLoading || refreshWanted;
   const busy = saving || loadingPage;
   const busyRef = useRef(false);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
@@ -273,8 +277,8 @@ export function BoardClient({
     useSensor(KeyboardSensor, { coordinateGetter: boardKeyboardCoordinates }),
   );
 
-  function startBusy() {
-    if (busyRef.current || loadingPage) return false;
+  function startBusy(whilePageLoads = false) {
+    if (busyRef.current || (loadingPage && !whilePageLoads)) return false;
     busyRef.current = true;
     setBusy(true);
     return true;
@@ -375,10 +379,13 @@ export function BoardClient({
     }
   }
 
-  function refreshPage() {
+  const refreshPage = () => { if (pageBacked) setRefreshWanted(true); };
+  const runRefresh = useEffectEvent(() => {
+    setRefreshWanted(false);
     if (searchedPage) loadSearchedPage({ ...searchedPage.pagination, labelPage: searchedPage.labelPagination.page });
-    else if (pageBacked) startPageLoad(() => router.refresh());
-  }
+    else startPageLoad(() => router.refresh());
+  });
+  useEffect(() => { if (refreshWanted && !pageLoading) runRefresh(); }, [refreshWanted, pageLoading]);
 
   function finishBusy() {
     busyRef.current = false;
@@ -538,12 +545,14 @@ export function BoardClient({
   async function moveCard(cardId: string, destinationId: string, position: number, anchor?: CardMoveAnchor | "end") {
     const target = columns.find((column) => column.id === destinationId);
     const absolutePosition = absoluteMoveControls && anchor === undefined;
-    if (anchor === undefined && target?.cards.some((card,index)=>
+    // Until the page is loaded again its cards may still show the order before the last move.
+    if (anchor === undefined && !loadingPage && target?.cards.some((card,index)=>
       card.id===cardId && (absolutePosition?card.listIndex:index)===position)) return;
     if (busyRef.current) throw new Error("Another change is still saving. Please wait and try again.");
     const previous = columns;
     const next = absolutePosition ? previous : applyOptimisticMove(previous, cardId, destinationId, position);
-    if (!startBusy()) throw new Error("Another change is still saving. Please wait and try again.");
+    // A chosen list and position is complete without the page, so it does not wait for the last refresh. A drop does.
+    if (!startBusy(anchor === undefined)) throw new Error("Another change is still saving. Please wait and try again.");
     setColumns(next);
     setError("");
     try {

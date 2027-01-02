@@ -439,6 +439,15 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await page.getByRole("option",{name:"Later work",exact:true}).click();
     const calendarPosition=moveFromCalendar.getByRole("spinbutton",{name:"Position",exact:true});
     await expect(calendarPosition).toHaveValue("1");
+    // On a slow connection the page is still loading after the first move. The next one must go out all the same.
+    await page.evaluate(() => { window.sameDocument = true; });
+    const refreshRelease = Promise.withResolvers();
+    let heldRefreshes = 0;
+    const isRefresh = (url) => url.pathname === new URL(boardPath).pathname;
+    await page.route(isRefresh, async (route) => {
+      if (route.request().headers().rsc) { heldRefreshes++; await refreshRelease.promise; }
+      await route.continue();
+    });
     const [calendarMove] = await Promise.all([
       page.waitForResponse(response=>response.url().endsWith(`/api/cards/${lastCalendarCard.id}/move`)),
       moveFromCalendar.getByRole("button",{name:"Move card",exact:true}).click(),
@@ -449,11 +458,14 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     assert.ok(calendarOrder.some(card=>card.id===undated.id));
     await expect(moveFromCalendar.getByRole("combobox",{name:"List",exact:true})).toHaveText("Later work");
     await calendarPosition.fill("2");
+    await expect.poll(() => heldRefreshes).toBeGreaterThan(0);
     const [secondPositionMove] = await Promise.all([
       page.waitForResponse(response=>response.url().endsWith(`/api/cards/${lastCalendarCard.id}/move`)),
       moveFromCalendar.getByRole("button",{name:"Move card",exact:true}).click(),
     ]);
     assert.equal(secondPositionMove.status(),200);
+    refreshRelease.resolve();
+    await page.unrouteAll({ behavior: "wait" });
     const {rows:secondPosition}=await db.query("SELECT id FROM cards WHERE list_id=$1 AND NOT archived ORDER BY position,id LIMIT 2",[later.id]);
     assert.deepEqual(secondPosition.map(card=>card.id),[calendarOrder[1].id,lastCalendarCard.id]);
     const finalPosition=String(calendarOrder.length);
@@ -466,6 +478,8 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     assert.equal(movedToEnd.status(),200);
     const {rows:[lastInList]}=await db.query("SELECT id FROM cards WHERE list_id=$1 AND NOT archived ORDER BY position DESC,id DESC LIMIT 1",[later.id]);
     assert.equal(lastInList.id,lastCalendarCard.id);
+    await page.waitForLoadState("networkidle");
+    assert.equal(await page.evaluate(() => window.sameDocument),true,"Moving again while the page loads must not reload the document");
     await drawer.getByRole("button",{name:"Close card details"}).click();
     await db.query("DELETE FROM cards WHERE id=ANY($1::uuid[])",[[undated.id,datedDestination.id,...calendarCards.map(card=>card.id)]]);
 
