@@ -33,7 +33,7 @@ export type ShellProps = {
   /** The signed-in person: name and role in the row, email address and theme in its menu, the same in every app.
    *  Leave `name` out when the app stores only an email address. `id` keeps their avatar's color the same as on the pages.
    *  `page` is the person's own page: password, emails and everything else that is theirs and not the workspace's. */
-  account?: { actions?: ReactNode; page?: { href: string; label: string }; id?: string; name?: string; role: string; email: string; image?: string; signOut: () => void; signingOut?: boolean }
+  account?: { page?: { href: string; label: string }; id?: string; name?: string; role: string; email: string; image?: string; signOut: () => void; signingOut?: boolean }
   /** The destination to highlight. Pass the clicked address while a page is loading, so the highlight answers at once. */
   current: string
   crumbs: { label: string; href?: string }[]
@@ -172,7 +172,6 @@ function Sidebar({ rail = false, drawer = false, toggle, close, ...shell }: Shel
                   <DropdownMenu.Label data-account-email="" title={account.email}>{account.email}</DropdownMenu.Label>
                   <DropdownMenu.Separator />
                   {account.page && <DropdownMenu.Item asChild><Link href={account.page.href} data-ui="account-page" onClick={follow(account.page.href, go)}><CircleUserRound aria-hidden="true" /><span>{account.page.label}</span></Link></DropdownMenu.Item>}
-                  {account.actions}
                   <ThemeItem />
                   <DropdownMenu.Separator />
                   <DropdownMenu.Item data-ui="sign-out" disabled={account.signingOut} onSelect={() => { close?.(); account.signOut() }}><LogOut aria-hidden="true" /><span>Sign out</span></DropdownMenu.Item>

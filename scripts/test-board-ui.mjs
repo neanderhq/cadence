@@ -19,13 +19,16 @@ const board = { id: 'fictional-board', name: 'Fictional campaign', columns: [
 const stub = (name) => `import React from 'react'; export default function Component({children, href, ...props}) { return React.createElement('${name}', {...props, href}, children); }`;
 const bundle = await build({
   absWorkingDir: root, bundle: true, write: false, format: 'iife', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"development"' },
-  stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client'; import {BoardClient} from './app/(private)/board-client'; import {CardDetail} from './app/(private)/card-detail'; import {PageLoader, WorkspaceSkeleton, BoardSkeleton} from './components/loading-states'; const root = createRoot(document.getElementById('root')); const board = ${JSON.stringify(board)}; root.render(<BoardClient initialBoard={board} initialArchivedCards={[]} initialReviewer={null}/>); window.showReviewer = () => root.render(<CardDetail boardId={board.id} cardId="alpha" columns={board.columns} initialPosition={0} reviewOnly onClose={() => {}}/>); window.showLoading = (kind) => root.render(kind === 'page' ? <PageLoader /> : kind === 'board' ? <BoardSkeleton /> : <WorkspaceSkeleton />);`, resolveDir: root, loader: 'tsx' },
+  stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client'; import {BoardClient} from './app/(private)/board-client'; import {CardDetail} from './app/(private)/card-detail'; import {AppLoading, ContentLoading} from './components/loading-states'; const root = createRoot(document.getElementById('root')); const board = ${JSON.stringify(board)}; root.render(<BoardClient initialBoard={board} initialArchivedCards={[]} initialReviewer={null}/>); window.showReviewer = () => root.render(<CardDetail boardId={board.id} cardId="alpha" columns={board.columns} initialPosition={0} reviewOnly onClose={() => {}}/>); window.showLoading = (kind) => root.render(kind === 'app' ? <AppLoading /> : <ContentLoading label="Loading board…" />);`, resolveDir: root, loader: 'tsx' },
   plugins: [{ name: 'isolated-next-elements', setup(builder) {
     builder.onResolve({ filter: /^next\/(link|image|navigation)$/ }, ({ path }) => ({ path, namespace: 'fixture' }));
     builder.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({ contents: path.endsWith('navigation') ? 'export const useRouter = () => ({replace() {}, refresh() {}, push() {}}); export const usePathname = () => location.pathname; export const useSearchParams = () => new URLSearchParams(location.search);' : stub(path.endsWith('image') ? 'img' : 'a'), loader: 'js', resolveDir: root }));
   } }],
 });
-const styles = await postcss([tailwind()]).process(await readFile(resolve(root, 'app/style.css'), 'utf8'), { from: resolve(root, 'app/style.css') });
+// The same style sheets in the same order as app/layout.tsx.
+const sheets = [...(await readFile(resolve(root, 'app/layout.tsx'), 'utf8')).matchAll(/^import "\.\/(.+\.css)";$/gm)].map((match) => resolve(root, 'app', match[1]));
+assert.ok(sheets.length > 1);
+const styles = { css: (await Promise.all(sheets.map(async (from) => (await postcss([tailwind()]).process(await readFile(from, 'utf8'), { from })).css))).join('\n') };
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
 let touchContext;
@@ -44,7 +47,7 @@ const handleRoute = async (route) => {
   const request = route.request();
   const path = new URL(request.url()).pathname;
   const json = (body, status = 200) => route.fulfill({ status, json: body });
-  if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"></head><body><div id="root"></div><script src="/test.js"></script></body></html>' });
+  if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"></head><body><div id="root" data-app-content=""></div><script src="/test.js"></script></body></html>' });
   if (path === '/style.css') return route.fulfill({ contentType: 'text/css', body: styles.css });
   if (path === '/test.js') return route.fulfill({ contentType: 'application/javascript', body: bundle.outputFiles[0].text });
   if (path === '/product-mark.svg') return route.fulfill({ contentType: 'image/svg+xml', body: await readFile(resolve(root, 'public/product-mark.svg')) });
@@ -99,33 +102,26 @@ async function beginDrag(source, destination, fraction = .2) {
 
 try {
   await reset();
-  await page.evaluate(() => window.showLoading('page'));
-  const splash = page.locator('.page-loader');
-  const logo = splash.locator('img');
-  await expect(splash).toBeVisible();
-  await expect(splash.getByText('Loading Neander Content Calendar…')).toHaveClass('sr-only');
-  await expect.poll(() => logo.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
-  assert.equal(await splash.evaluate((element) => getComputedStyle(element).backgroundColor), 'oklch(1 0 0)');
-  assert.equal(await logo.evaluate((element) => getComputedStyle(element).animationName), 'cadence-logo-spin');
-  const logoBounds = await logo.boundingBox();
-  assert.ok(Math.abs(logoBounds.x + logoBounds.width / 2 - 720) < 1);
-  assert.ok(Math.abs(logoBounds.y + logoBounds.height / 2 - 500) < 1);
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  assert.equal(await logo.evaluate((element) => getComputedStyle(element).animationName), 'none');
-  await page.setViewportSize({ width: 375, height: 560 });
-  const mobileLogoBounds = await logo.boundingBox();
-  assert.equal(mobileLogoBounds.x + mobileLogoBounds.width / 2, 187.5);
-  assert.equal(mobileLogoBounds.y + mobileLogoBounds.height / 2, 280);
-  for (const kind of ['workspace', 'board']) {
-    await page.evaluate((value) => window.showLoading(value), kind);
-    const placeholders = page.locator('[data-slot="skeleton"]');
-    await expect(placeholders.first()).toBeVisible();
-    await expect(page.locator('input, button, textarea, .page-loader')).toHaveCount(0);
-    assert.equal(await placeholders.first().evaluate((element) => getComputedStyle(element, '::after').animationName), 'none');
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  for (const [kind, place, text] of [['app', '[data-app-loader]', 'Loading Neander Content Calendar…'], ['board', '[data-page-loader]', 'Loading board…']]) {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
-    assert.equal(await placeholders.first().evaluate((element) => getComputedStyle(element, '::after').animationName), 'skeleton-shimmer');
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.evaluate((value) => window.showLoading(value), kind);
+    const loader = page.locator(place);
+    const logo = loader.locator('img');
+    await expect(loader).toBeVisible();
+    await expect(loader.getByText(text)).toHaveClass('sr-only');
+    await expect.poll(() => logo.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
+    await expect(page.locator('input, button, textarea')).toHaveCount(0);
+    const beating = () => loader.evaluate((element) => element.getAnimations({ subtree: true }).some((animation) => animation.effect.getComputedTiming().iterations === Infinity));
+    assert.equal(await beating(), true);
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    assert.equal(await beating(), false);
+    for (const width of [1440, 375]) {
+      await page.setViewportSize({ width, height: 800 });
+      const bounds = await logo.boundingBox();
+      assert.ok(Math.abs(bounds.x + bounds.width / 2 - width / 2) < 1);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    }
   }
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -147,10 +143,10 @@ try {
   await expect(drawer()).toHaveAccessibleName('Card details');
   await expect(button(drawer(), 'Close card details')).toBeFocused();
   await expect(drawer().getByRole('textbox')).toHaveCount(0);
-  await expect(drawer().locator('[data-slot="skeleton"]').first()).toBeVisible();
+  await expect(drawer().locator('[data-page-loader]')).toBeVisible();
   holdRead.resolve(); holdRead = null;
   await expect(drawer().getByRole('button', { name: /, edit title$/ })).toHaveText('Alpha brief');
-  await expect(drawer().locator('[data-slot="skeleton"]')).toHaveCount(0);
+  await expect(drawer().locator('[data-page-loader]')).toHaveCount(0);
   await button(drawer(), 'Close card details').click();
   await expect(openCard('alpha')).toBeFocused();
   await page.mouse.move(0, 0);
@@ -194,10 +190,12 @@ try {
   await expect(drawer().getByRole('button', { name: /, edit title$/ })).toHaveText('Alpha brief');
   await expect(drawer().getByRole('textbox', { name: 'Title', exact: true })).toHaveCount(0);
   await expect(drawer().getByRole('button', { name: /, edit description$/ })).toHaveText('Fictional readable brief.');
+  await drawer().evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
   const bounds = await drawer().boundingBox();
-  assert.equal(bounds.x + bounds.width, 1440);
-  assert.equal(bounds.y, 0);
-  assert.equal(bounds.height, 1000);
+  // The card floats 12 px from three edges of the window.
+  assert.equal(bounds.x + bounds.width, 1428);
+  assert.equal(bounds.y, 12);
+  assert.equal(bounds.height, 976);
   await drawer().getByRole('button', { name: /, edit title$/ }).press('Enter');
   const title = drawer().getByRole('textbox', { name: 'Title', exact: true });
   await expect(title).toBeFocused();
@@ -376,13 +374,14 @@ try {
   await reset();
   await card('alpha').tap();
   await expect(drawer().getByRole('button', { name: /, edit title$/ })).toBeVisible();
+  await drawer().evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
   assert.equal((await drawer().boundingBox()).width, 375);
   assert.equal((await drawer().boundingBox()).x, 0);
   await drawer().getByRole('button', { name: /, edit description$/ }).click();
   await expect(drawer().getByRole('textbox', { name: 'Description', exact: true })).toBeFocused();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(errors, []);
-  console.log('Isolated Chromium UI checks passed: centered original-logo splash, desktop/mobile skeletons, reduced motion, owner/reviewer drawer loading, control styling, label OR filters, read-first responsive drawer, inline editing, serialized/failed saves, progressive creation, whole-card click, interactive-control isolation, positional cross/same/empty/filtered drops, cancellation, rollback, mouse/touch card drag and mouse/keyboard column drag. No database or preview server used.');
+  console.log('Isolated Chromium UI checks passed: centered logo loaders, reduced motion, owner/reviewer drawer loading, control styling, label OR filters, read-first responsive drawer, inline editing, serialized/failed saves, progressive creation, whole-card click, interactive-control isolation, positional cross/same/empty/filtered drops, cancellation, rollback, mouse/touch card drag and mouse/keyboard column drag. No database or preview server used.');
 } finally {
   holdRead?.resolve();
   holdText?.resolve();

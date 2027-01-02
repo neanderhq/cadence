@@ -110,7 +110,8 @@ input:is([type="checkbox"], [type="radio"]) { accent-color: #2563eb; }
     border-color: var(--destructive, #b91c1c);
     box-shadow: none;
   }
-  a[href]:not([data-action], [aria-label], [data-slot="sidebar-menu-button"]):focus-visible {
+  /* Links in text only. An entry of a menu or list already has its background. */
+  a[href]:not([data-action], [aria-label], [data-slot="sidebar-menu-button"], [role^="menuitem"], [role="option"]):focus-visible {
     outline: none;
     box-shadow: none;
     text-decoration: underline 2px;
@@ -155,18 +156,6 @@ input:is([type="checkbox"], [type="radio"]) { accent-color: #2563eb; }
 .dark [data-status-badge="warning"]  { background: #38290c; color: #f4cb82; }
 .dark [data-status-badge="critical"] { background: #411c20; color: #f5b0b5; }
 [data-status-badge] svg { color: inherit; }
-
-/* A count beside a tab, filter or section label. One digit is a circle; more digits widen it. */
-[data-count-badge] {
-  display: inline-grid; place-items: center; flex: none; box-sizing: border-box;
-  min-width: 20px; height: 20px; margin-inline-start: 6px; padding-inline: 6px;
-  border-radius: 999px; vertical-align: middle;
-  background: color-mix(in srgb, var(--foreground) 9%, transparent);
-  color: color-mix(in srgb, var(--foreground) 78%, transparent);
-  font-size: 12px; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums;
-}
-/* Centers the digits themselves, not the empty space a font keeps under them. */
-@supports (text-box: trim-both cap alphabetic) { [data-count-badge] { text-box: trim-both cap alphabetic; } }
 
 /* Disclosures stay mounted while closing. Keep motion local to the moving part. */
 [data-disclosure] { display: grid; grid-template-rows: 0fr; }
@@ -299,6 +288,7 @@ input:is([type="checkbox"], [type="radio"]) { accent-color: #2563eb; }
   :is([data-record-row], [data-board-card]) [data-row-more] { opacity: 1 !important; }
 }
 
+[data-board-card][data-carry-slot] { border-color: transparent; }
 [data-drop-slot] { height: 12px; display: grid; align-items: center; pointer-events: none; }
 [data-drop-slot="ready"]::after {
   content: "";
@@ -442,6 +432,7 @@ body select:not([multiple]):dir(rtl) { background-position: left 12px center; }
 /* Dashboard and collection defaults */
 a[href]:not(:hover):not(:focus-visible) { text-decoration-line: none; }
 [data-widget-icon="work"] { --ui-blue: #2563eb; }
+.dark [data-widget-icon="work"] { --ui-blue: #93c5fd; }
 [data-widget-icon="time"] { color: var(--ui-teal); }
 [data-widget-icon="status"] { --ui-violet: #7c3aed; color: var(--ui-violet); }
 .dark [data-widget-icon="status"] { --ui-violet: #c4b5fd; }

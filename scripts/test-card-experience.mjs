@@ -100,7 +100,7 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
       await expect(page.getByRole('heading',{name:'Earlier archived card -101',exact:true})).toBeVisible();
       await expect(page.getByRole('button',{name:'Prior fixture A',exact:true})).toHaveCount(0);
       const restored=searchRequest('Prior fixture');
-      await page.getByRole('button',{name:'Back to board',exact:true}).click();
+      await page.getByRole('navigation',{name:'Breadcrumb'}).getByRole('link',{name:board.name,exact:true}).click();
       const restoredResponse=await restored;
       assert.equal(restoredResponse.status(),200);
       assert.equal(restoredResponse.request().postDataJSON().due,'no-date');
@@ -213,7 +213,7 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await expect(hiddenDeadline).toHaveCount(0);
     await page.keyboard.press("Escape");
     await db.query("INSERT INTO card_labels(card_id,label_id) VALUES($1,$2)",[deadline.id,label.id]);
-    await page.locator("[data-list-tools]").getByRole("button", { name: "Clear filters", exact:true }).click();
+    await page.getByRole("button", { name: "Clear filters", exact:true }).click();
     await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
     await page.getByRole("combobox", { name: "Due date", exact:true }).click();
     await page.getByRole("option", { name: "Due this week", exact:true }).click();
@@ -330,11 +330,11 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await page.goto(boardPath+"?page=2");
     await expect(page.getByText("Page 2 of 2", { exact: true })).toBeVisible();
     await page.locator(".task-card-open").filter({hasText:"Appended after the first page"}).click();
-    const drawer = page.getByRole("dialog");
+    const drawer = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: "Close card details", exact: true }) });
     await drawer.getByRole("button",{name:"More actions",exact:true}).click();
     await page.getByRole("menuitem", {name:"Duplicate"}).click();
-    await drawer.getByLabel("Brief title",{exact:true}).fill("Copy remains open on refresh");
-    await drawer.getByRole("button",{name:"Create brief",exact:true}).click();
+    await page.getByRole("dialog",{name:"Duplicate card",exact:true}).getByLabel("Brief title",{exact:true}).fill("Copy remains open on refresh");
+    await page.getByRole("dialog",{name:"Duplicate card",exact:true}).getByRole("button",{name:"Create brief",exact:true}).click();
     await expect(drawer).toHaveAccessibleName("Copy remains open on refresh");
     await expect(page.getByText("Page 2 of 3", { exact: true })).toBeVisible();
     await expect(drawer).toHaveAccessibleName("Copy remains open on refresh");
@@ -345,10 +345,10 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await page.locator(".task-card-open").filter({hasText:"Appended after the first page"}).click();
     await drawer.getByRole("button",{name:"More actions",exact:true}).click();
     await page.getByRole("menuitem", {name:"Duplicate"}).click();
-    await drawer.getByLabel("Brief title",{exact:true}).fill("Copy lives off this page");
-    await drawer.getByRole("combobox",{name:"Destination list",exact:true}).click();
+    await page.getByRole("dialog",{name:"Duplicate card",exact:true}).getByLabel("Brief title",{exact:true}).fill("Copy lives off this page");
+    await page.getByRole("dialog",{name:"Duplicate card",exact:true}).getByRole("combobox",{name:"Destination list",exact:true}).click();
     await page.getByRole("option",{name:"Earlier work",exact:true}).click();
-    await drawer.getByRole("button",{name:"Create brief",exact:true}).click();
+    await page.getByRole("dialog",{name:"Duplicate card",exact:true}).getByRole("button",{name:"Create brief",exact:true}).click();
     await expect(drawer).toHaveAccessibleName("Copy lives off this page");
     await expect(page.locator(".task-card-open").filter({hasText:"Copy lives off this page"})).toHaveCount(0);
     const destinationForm=drawer.getByRole("region",{name:"Move to",exact:true});
@@ -367,8 +367,8 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await page.getByRole("button", { name: "Fixture card 40", exact: true }).click();
     await drawer.getByRole("button", { name: "More actions", exact: true }).click();
     await page.getByRole("menuitem", {name:"Duplicate"}).click();
-    await drawer.getByLabel("Brief title", { exact: true }).fill(unchangedCopyTitle);
-    await drawer.getByRole("button", { name: "Create brief", exact: true }).click();
+    await page.getByRole("dialog",{name:"Duplicate card",exact:true}).getByLabel("Brief title", { exact: true }).fill(unchangedCopyTitle);
+    await page.getByRole("dialog",{name:"Duplicate card",exact:true}).getByRole("button", { name: "Create brief", exact: true }).click();
     await expect(drawer).toHaveAccessibleName(unchangedCopyTitle);
     await expect(page.locator(".task-card-open").filter({ hasText: unchangedCopyTitle })).toHaveCount(0);
     const moveForm = drawer.getByRole("region", { name: "Move to", exact: true });
@@ -439,6 +439,15 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     await page.getByRole("option",{name:"Later work",exact:true}).click();
     const calendarPosition=moveFromCalendar.getByRole("spinbutton",{name:"Position",exact:true});
     await expect(calendarPosition).toHaveValue("1");
+    // On a slow connection the page is still loading after the first move. The next one must go out all the same.
+    await page.evaluate(() => { window.sameDocument = true; });
+    const refreshRelease = Promise.withResolvers();
+    let heldRefreshes = 0;
+    const isRefresh = (url) => url.pathname === new URL(boardPath).pathname;
+    await page.route(isRefresh, async (route) => {
+      if (route.request().headers().rsc) { heldRefreshes++; await refreshRelease.promise; }
+      await route.continue();
+    });
     const [calendarMove] = await Promise.all([
       page.waitForResponse(response=>response.url().endsWith(`/api/cards/${lastCalendarCard.id}/move`)),
       moveFromCalendar.getByRole("button",{name:"Move card",exact:true}).click(),
@@ -449,11 +458,14 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     assert.ok(calendarOrder.some(card=>card.id===undated.id));
     await expect(moveFromCalendar.getByRole("combobox",{name:"List",exact:true})).toHaveText("Later work");
     await calendarPosition.fill("2");
+    await expect.poll(() => heldRefreshes).toBeGreaterThan(0);
     const [secondPositionMove] = await Promise.all([
       page.waitForResponse(response=>response.url().endsWith(`/api/cards/${lastCalendarCard.id}/move`)),
       moveFromCalendar.getByRole("button",{name:"Move card",exact:true}).click(),
     ]);
     assert.equal(secondPositionMove.status(),200);
+    refreshRelease.resolve();
+    await page.unrouteAll({ behavior: "wait" });
     const {rows:secondPosition}=await db.query("SELECT id FROM cards WHERE list_id=$1 AND NOT archived ORDER BY position,id LIMIT 2",[later.id]);
     assert.deepEqual(secondPosition.map(card=>card.id),[calendarOrder[1].id,lastCalendarCard.id]);
     const finalPosition=String(calendarOrder.length);
@@ -466,6 +478,8 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
     assert.equal(movedToEnd.status(),200);
     const {rows:[lastInList]}=await db.query("SELECT id FROM cards WHERE list_id=$1 AND NOT archived ORDER BY position DESC,id DESC LIMIT 1",[later.id]);
     assert.equal(lastInList.id,lastCalendarCard.id);
+    await page.waitForLoadState("networkidle");
+    assert.equal(await page.evaluate(() => window.sameDocument),true,"Moving again while the page loads must not reload the document");
     await drawer.getByRole("button",{name:"Close card details"}).click();
     await db.query("DELETE FROM cards WHERE id=ANY($1::uuid[])",[[undated.id,datedDestination.id,...calendarCards.map(card=>card.id)]]);
 
@@ -694,7 +708,8 @@ export async function verifyPagedBoard(context, origin, db, readAppLogs) {
         await expect.poll(()=>new URL(page.url()).searchParams.get('view')).toBe(alternate.toLowerCase());
         const restored=page.waitForResponse(response=>response.url().endsWith(labelBoardApi+'/card-page')
           &&response.request().postDataJSON().query==='Calendar label card');
-        await page.getByRole(alternate==='Calendar'?'tab':'button',{name:alternate==='Calendar'?'Board':'Back to board',exact:true}).click();
+        if(alternate==='Calendar')await page.getByRole('tab',{name:'Board',exact:true}).click();
+        else await page.getByRole('navigation',{name:'Breadcrumb'}).getByRole('link',{name:labelBoard.name,exact:true}).click();
         const response=await restored;
         assert.equal(response.status(),200);
         assert.equal(response.request().postDataJSON().due,'week');
@@ -981,9 +996,9 @@ export async function verifyCardExperience(browser, context, origin, board, firs
 
     const reviewerTrigger = page.getByRole("button", { name: "Reviewer access", exact: true });
     await reviewerTrigger.click();
-    await expect(page.getByRole("heading", { name: "Private reviewer access" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Reviewer access" })).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("heading", { name: "Private reviewer access" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Reviewer access" })).toHaveCount(0);
     await expect(reviewerTrigger).toBeFocused();
   } finally {
     await page.close();

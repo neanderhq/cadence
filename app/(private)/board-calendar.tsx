@@ -56,9 +56,9 @@ export function BoardCalendar({ monthTotal, columns, headingRef, onOpen, selecte
     const key = dateKey(date);
     return <li className="calendar-day" key={key} data-date={key} aria-label={dayFormat.format(date)} aria-current={key === today ? "date" : undefined}>
       <span className="calendar-day-label">{agenda ? dayFormat.format(date) : date.getUTCDate()}</span>
-      {days.get(key)?.map((card) => <Button variant="ghost" className="calendar-card h-auto w-full flex-col items-start whitespace-normal" type="button" key={card.id} onClick={(event) => onOpen(card.id, event.currentTarget)}>
-        <span>{card.title}</span><small>{card.list}</small>
-      </Button>)}
+      {days.get(key)?.map((card) => <button type="button" className="calendar-card" key={card.id} onClick={(event) => onOpen(card.id, event.currentTarget)}>
+        <span>{card.title}</span> <small>{card.list}</small>
+      </button>)}
     </li>;
   }
 
@@ -70,16 +70,16 @@ export function BoardCalendar({ monthTotal, columns, headingRef, onOpen, selecte
   return <section className="editorial-calendar" aria-labelledby="calendar-month">
     <div className="calendar-toolbar">
       <div><h2 id="calendar-month" ref={headingRef} tabIndex={-1} aria-live="polite">{monthFormat.format(month)}</h2>
-        <p className="text-sm text-muted-foreground">{scheduled} {scheduled === 1 ? "card" : "cards"} due</p>
+        <p>{scheduled} {scheduled === 1 ? "card" : "cards"} due</p>
       </div>
       <div className="calendar-navigation" aria-label="Month navigation" role="group">
-        <Button variant="ghost" size="icon" className="button-quiet" type="button" onClick={() => changeMonth(-1)} aria-label="Previous month"><ChevronLeft aria-hidden="true" /></Button>
-        <Button variant="ghost" className="button-quiet" type="button" onClick={() => chooseMonth(firstDay())}>Today</Button>
-        <Button variant="ghost" size="icon" className="button-quiet" type="button" onClick={() => changeMonth(1)} aria-label="Next month"><ChevronRight aria-hidden="true" /></Button>
+        <Button variant="ghost" size="icon" type="button" onClick={() => changeMonth(-1)} aria-label="Previous month"><ChevronLeft aria-hidden="true" /></Button>
+        <Button variant="outline" type="button" onClick={() => chooseMonth(firstDay())}>Today</Button>
+        <Button variant="ghost" size="icon" type="button" onClick={() => changeMonth(1)} aria-label="Next month"><ChevronRight aria-hidden="true" /></Button>
       </div>
     </div>
     {days.size === 0 && <p className="calendar-empty" role="status">No cards are due this month.</p>}
-    <div className="calendar-month">
+    <div className="calendar-month" data-panel="">
       <div className="calendar-weekdays" aria-hidden="true">{weekdays.map((day) => <span key={day}>{day}</span>)}</div>
       <ol className="calendar-grid" aria-label="Month grid">
         {Array.from({ length: month.getUTCDay() }, (_, index) => <li className="calendar-padding-day" key={index} aria-hidden="true" />)}

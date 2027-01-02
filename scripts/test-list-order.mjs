@@ -15,7 +15,7 @@ export async function verifyListOrder(context, origin) {
       assert.equal(response.status(), 201, await response.text());
     }
     // Wide enough that the board never scrolls, so each drop point stays under the pointer.
-    await page.setViewportSize({ width: 1800, height: 1000 });
+    await page.setViewportSize({ width: 1840, height: 1000 });
     const column = (name) => page.locator('.list-column').filter({ has: page.getByRole('heading', { name, exact: true }) });
     const shown = () => page.locator('.list-column').getByRole('heading', { level: 2 }).allTextContents();
     const stored = async () => (await (await context.request.get(`${origin}/api/boards/${board.id}/lists`)).json()).map((list) => list.name);

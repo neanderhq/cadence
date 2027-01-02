@@ -18,11 +18,11 @@ export function BoardPagination({ page, pageCount, total, pageSize, month, label
   const control = (next: number, label: string) => onPageChange
     ? <Button type="button" variant="outline" onClick={() => onPageChange(next)}>{label}</Button>
     : <Button asChild variant="outline"><Link href={href(next)} prefetch={false}>{label}</Link></Button>;
-  return <nav className="board-footer flex-wrap" aria-label="Card pages">
+  return <nav className="board-footer" aria-label="Card pages">
     {page > 1 && control(page - 1, "Previous page")}
-    <div className="grid text-center">
+    <div>
       <span>Page {page} of {pageCount}</span>
-      {pageSize && total !== undefined && <span className="text-xs">{(page - 1) * pageSize + 1}{total === (page - 1) * pageSize + 1 ? "" : `–${Math.min(page * pageSize, total)}`} of {total} cards</span>}
+      {pageSize && total !== undefined && <span>{(page - 1) * pageSize + 1}{total === (page - 1) * pageSize + 1 ? "" : `–${Math.min(page * pageSize, total)}`} of {total} cards</span>}
     </div>
     {page < pageCount && control(page + 1, "Next page")}
   </nav>;

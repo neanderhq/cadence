@@ -18,8 +18,7 @@ import { SelectItem } from "../components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/ui/collapsible";
 import { boardCollision, cardInsertion } from "../lib/board-drag";
-import { Skeleton } from "../components/ui/skeleton";
-import { PageLoader, WorkspaceSkeleton, BoardSkeleton, CardDetailSkeleton } from "../components/loading-states";
+import { AppLoading, ContentLoading } from "../components/loading-states";
 import RootLoading from "../app/loading";
 import WorkspaceLoading from "../app/(private)/loading";
 import BoardLoading from "../app/(private)/boards/[boardId]/loading";
@@ -124,14 +123,13 @@ test("badges remain phrasing content suitable for card buttons", () => {
 });
 
 test("save feedback distinguishes dirty, saving, saved, error and reviewer states", () => {
-  const defaults = { loading: false, saving: false, dirty: false, failed: false, reviewOnly: false };
+  const defaults = { saving: false, dirty: false, failed: false, reviewOnly: false };
   for (const [props, state, text] of [
     [{}, "saved", "All changes saved"],
     [{ dirty: true }, "dirty", "Unsaved changes"],
     [{ dirty: true, saving: true }, "saving", "Saving…"],
     [{ dirty: true, failed: true }, "error", "Changes not saved"],
     [{ reviewOnly: true }, "reviewer", "Reviewer access"],
-    [{ loading: true }, "loading", "Loading…"],
   ] as const) {
     const markup = renderToStaticMarkup(<SaveStatus {...defaults} {...props} />);
     assert.ok(markup.includes(`save-status-${state}`));
@@ -175,7 +173,8 @@ test("cards, labels, checkboxes and progress expose standard styling and meaning
   const progress = renderToStaticMarkup(<Progress value={63} aria-label="Checklist progress" />);
   assert.match(progress, /role="progressbar"/);
   assert.match(progress, /aria-valuenow="63"/);
-  assert.match(progress, /translateX\(-37%\)/);
+  assert.match(progress, /data-progress-track/);
+  assert.match(progress, /style="width:63%"/);
 });
 
 test("selects, tabs and disclosures retain accessible state without native-styled substitutes", () => {
@@ -237,49 +236,31 @@ test("shared fields retain focus rings and list chrome belongs to the board", ()
   }
   const styles = readFileSync(new URL("../app/style.css", import.meta.url), "utf8");
   assert.match(styles, /\.list-column \{[^}]*border: 0/);
-  assert.match(styles, /\.board-topbar \{[^}]*margin-inline: -24px/);
-  assert.match(styles, /\.task-card-topline \.label-row \{ justify-content: flex-start/);
+  // The lists run under the edge of the window, and the board ends with the page's own gutter.
+  assert.match(styles, /\.board-scroll \{[^}]*margin: -4px -24px 0; padding: 4px 24px 16px/);
 });
 
-test("page loading shows the supplied logo without visible text or controls", () => {
-  const markup = renderToStaticMarkup(<PageLoader />);
-  assert.match(markup, /role="status"/);
-  assert.match(markup, /class="sr-only">Loading Neander Content Calendar…/);
-  assert.match(markup, /product-mark\.svg/);
-  assert.match(markup, /class="page-loader-logo"/);
-  assert.match(markup, /alt=""/);
-  assert.match(markup, /aria-hidden="true"/);
-  assert.doesNotMatch(markup, /<(?:button|input|nav|h1|h2)\b/);
-  assert.equal(renderToStaticMarkup(<RootLoading />), markup);
-});
-
-test("content boundaries use decorative content-shaped skeletons, not editable controls", () => {
-  const skeleton = renderToStaticMarkup(<Skeleton className="h-4 w-24" />);
-  assert.match(skeleton, /data-slot="skeleton"/);
-  assert.match(skeleton, /aria-hidden="true"/);
-  assert.match(skeleton, /h-4 w-24/);
-  for (const [component, label] of [[<WorkspaceSkeleton />, "Loading workspace…"], [<BoardSkeleton />, "Loading board…"], [<CardDetailSkeleton />, "Loading card details…"]] as const) {
-    const markup = renderToStaticMarkup(component);
+test("the app and its pages load with the shared logo, without visible text or controls", () => {
+  for (const [markup, label, place] of [
+    [renderToStaticMarkup(<RootLoading />), "Loading Neander Content Calendar…", "data-app-loader"],
+    [renderToStaticMarkup(<WorkspaceLoading />), "Loading workspace…", "data-page-loader"],
+    [renderToStaticMarkup(<BoardLoading />), "Loading board…", "data-page-loader"],
+    [renderToStaticMarkup(<ContentLoading label="Loading card details…" />), "Loading card details…", "data-page-loader"],
+  ]) {
     assert.match(markup, /role="status"/);
-    assert.match(markup, /aria-busy="true"/);
+    assert.ok(markup.includes(place));
     assert.ok(markup.includes(`class="sr-only">${label}`));
-    assert.ok((markup.match(/data-slot="skeleton"/g) ?? []).length > 5);
-    assert.doesNotMatch(markup, /<(?:button|input|textarea|select)\b|page-loader/);
+    assert.match(markup, /product-mark\.svg/);
+    assert.match(markup, /alt=""/);
+    assert.match(markup, /aria-hidden="true"/);
+    assert.doesNotMatch(markup, /<(?:button|input|textarea|select|nav|h1|h2)\b/);
   }
-  assert.equal(renderToStaticMarkup(<WorkspaceLoading />), renderToStaticMarkup(<WorkspaceSkeleton />));
-  assert.equal(renderToStaticMarkup(<BoardLoading />), renderToStaticMarkup(<BoardSkeleton />));
+  assert.equal(renderToStaticMarkup(<RootLoading />), renderToStaticMarkup(<AppLoading />));
 });
 
-test("shimmer and logo animations respect reduced motion while saves retain real feedback", () => {
-  const styles = readFileSync(new URL("../app/style.css", import.meta.url), "utf8");
-  assert.match(styles, /\.page-loader \{[^}]*position: fixed;[^}]*inset: 0;[^}]*place-items: center;[^}]*background: var\(--background\)/);
-  assert.match(styles, /\.page-loader-logo \{[^}]*animation: cadence-logo-spin/);
-  assert.match(styles, /\.skeleton::after \{[^}]*animation: skeleton-shimmer/);
-  assert.match(styles, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\*, \*::before, \*::after \{[^}]*animation: none !important/);
-  const saving = renderToStaticMarkup(<SaveStatus loading={false} saving dirty failed={false} reviewOnly={false} />);
+test("the logo respects reduced motion while saves retain real feedback", () => {
+  const styles = readFileSync(new URL("../app/house/motion.css", import.meta.url), "utf8");
+  assert.match(styles, /prefers-reduced-motion/);
+  const saving = renderToStaticMarkup(<SaveStatus saving dirty failed={false} reviewOnly={false} />);
   assert.match(saving, /Saving…/);
-  assert.doesNotMatch(saving, /data-slot="skeleton"|page-loader/);
-  const loading = renderToStaticMarkup(<SaveStatus loading saving={false} dirty={false} failed={false} reviewOnly={false} />);
-  assert.match(loading, /class="sr-only">Loading…/);
-  assert.match(loading, /data-slot="skeleton"/);
 });
