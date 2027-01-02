@@ -44,5 +44,5 @@ export default async function HomePage() {
     .innerJoin(user, eq(user.id, boards.ownerId))
     .where(eq(boardReviewers.reviewerId, session.user.id)).orderBy(boards.name, boards.id);
   const [workspace] = await getDb().select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.ownerId, session.user.id));
-  return <DashboardClient workspaceName={workspace?.name} initialBoards={dashboardBoards} userName={session.user.name} userEmail={session.user.email} sharedBoards={sharedBoards} />;
+  return <DashboardClient workspaceName={workspace?.name} initialBoards={dashboardBoards} userId={session.user.id} userName={session.user.name} userEmail={session.user.email} sharedBoards={sharedBoards} />;
 }

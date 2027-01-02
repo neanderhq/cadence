@@ -10,6 +10,7 @@ import { PageHeader } from "../house/page-header";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { CalendarDays, Columns3, Ellipsis, Plus } from "lucide-react";
 import { Input } from "@/components/ui/input";
 
@@ -23,9 +24,9 @@ import { ConfirmDelete } from "@/components/ui/confirm-delete";
 
 // The random board UUID keeps each cover consistent across visits and renames.
 export type DashboardBoard = { id: string; name: string; listCount: number; example?: boolean; archivedCount?: number; cardCount: number };
-type Props = { workspaceName?: string; initialBoards: DashboardBoard[]; userName: string; userEmail: string; sharedBoards: { owner: string; id: string; name: string }[] };
+type Props = { workspaceName?: string; initialBoards: DashboardBoard[]; userId: string; userName: string; userEmail: string; sharedBoards: { owner: string; id: string; name: string }[] };
 
-export function DashboardClient({ workspaceName, initialBoards, userName, userEmail, sharedBoards }: Props) {
+export function DashboardClient({ workspaceName, initialBoards, userId, userName, userEmail, sharedBoards }: Props) {
   const deleteFocusRef = useRef<HTMLElement | null>(null);
   const [boards, setBoards] = useState(initialBoards);
   const router = useRouter();
@@ -117,8 +118,7 @@ export function DashboardClient({ workspaceName, initialBoards, userName, userEm
   }
 
   return (
-    <CalendarShell workspaceName={workspaceName} userName={userName} userEmail={userEmail}>
-      <div className="workspace-page">
+    <CalendarShell workspaceName={workspaceName} userId={userId} userName={userName} userEmail={userEmail}>
         <PageHeader title="Boards">
           {example && hidden && <Button variant="outline" onClick={toggleExample}>Show example</Button>}
           <Button onClick={() => { setError(""); setNewName(""); setCreating(true); }}><Plus aria-hidden="true" />Create board</Button>
@@ -127,42 +127,42 @@ export function DashboardClient({ workspaceName, initialBoards, userName, userEm
         <section aria-label="Your boards">
           {visibleBoards.length > 0 ? <div className="board-grid">
             {visibleBoards.map((board) => (
-              <Card className="board-tile gap-0 py-0" key={board.id}>
-                <div className="board-tile-art">
-                  <span className="board-symbol" aria-hidden="true">{board.example ? <CalendarDays size={20}/> : <Columns3 size={20}/>}</span>
-                  <div className="board-tile-actions">
-                    <DropdownMenu modal={false}>
-                      <DropdownMenuTrigger asChild><Button variant="ghost" type="button" size="icon" id={`board-menu-${board.id}`} aria-label={`More actions for ${board.name}`}><Ellipsis aria-hidden="true" /></Button></DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem onSelect={() => { setError(""); setEditingName(board.name); setEditingId(board.id); }}>Rename</DropdownMenuItem>
-                        {board.example && <DropdownMenuItem onSelect={toggleExample}>Hide example</DropdownMenuItem>}
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem variant="destructive" disabled={busy} onSelect={() => { deleteFocusRef.current = document.getElementById(`board-menu-${board.id}`); setError(""); setDeleteTarget(board); }}>Delete board</DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
+              <Card className="board-tile" key={board.id}>
+                <div className="board-tile-top">
+                  <span className="board-symbol" aria-hidden="true">{board.example ? <CalendarDays /> : <Columns3 />}</span>
+                  <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger asChild><Button variant="ghost" type="button" size="icon" className="board-tile-menu" id={`board-menu-${board.id}`} aria-label={`More actions for ${board.name}`}><Ellipsis aria-hidden="true" /></Button></DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onSelect={() => { setError(""); setEditingName(board.name); setEditingId(board.id); }}>Rename</DropdownMenuItem>
+                      {board.example && <DropdownMenuItem onSelect={toggleExample}>Hide example</DropdownMenuItem>}
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem variant="destructive" disabled={busy} onSelect={() => { deleteFocusRef.current = document.getElementById(`board-menu-${board.id}`); setError(""); setDeleteTarget(board); }}>Delete board</DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </div>
-                <div className="board-tile-body">
-                  <Link className="board-tile-link" href={`/boards/${board.id}`}>
-                    <span className="board-tile-title">{board.name} {board.example && <Badge variant="secondary">Example</Badge>}</span>
-                    <span className="board-tile-meta">{board.listCount} {board.listCount === 1 ? "list" : "lists"} <span>·</span> {board.cardCount} {board.cardCount === 1 ? "card" : "cards"}</span>
-                  </Link>
-                </div>
+                <Link className="board-tile-link" href={`/boards/${board.id}`}>
+                  <span className="board-tile-title"><span>{board.name}</span>{board.example && <Badge data-status-badge="neutral" variant="secondary">Example</Badge>}</span>
+                  <span className="board-tile-meta">{board.listCount} {board.listCount === 1 ? "list" : "lists"} · {board.cardCount} {board.cardCount === 1 ? "card" : "cards"}</span>
+                </Link>
               </Card>
             ))}
-          </div> : <div className="empty-workspace" data-empty-state=""><span className="board-symbol"><CalendarDays aria-hidden="true"/></span><strong>No boards yet</strong><p>Create a board to start planning your content.</p></div>}
+          </div> : <div data-panel=""><Empty data-empty-state="initial"><EmptyHeader>
+            <EmptyMedia aria-hidden="true"><Columns3 /></EmptyMedia>
+            <EmptyTitle>No boards yet</EmptyTitle>
+            <EmptyDescription>Create a board to start planning your content.</EmptyDescription>
+          </EmptyHeader></Empty></div>}
         </section>
 
         {sharedBoards.length > 0 && <section className="shared-boards" aria-labelledby="shared-boards-heading">
           <h2 id="shared-boards-heading">Shared with you</h2>
-          <div className="board-grid">{sharedBoards.map((board) => <Card className="board-tile gap-0 py-0" key={board.id}>
-            <div className="board-tile-art"><span className="board-symbol" aria-hidden="true"><Columns3 size={20}/></span><Badge variant="secondary">Reviewer</Badge></div>
-            <div className="board-tile-body"><Link className="board-tile-link" prefetch={false} href={`/boards/${board.id}`}>
-              <span className="board-tile-title">{board.name}</span><span className="board-tile-meta">Shared by {board.owner}</span>
-            </Link></div>
+          <div className="board-grid">{sharedBoards.map((board) => <Card className="board-tile" key={board.id}>
+            <div className="board-tile-top"><span className="board-symbol" aria-hidden="true"><Columns3 /></span></div>
+            <Link className="board-tile-link" prefetch={false} href={`/boards/${board.id}`}>
+              <span className="board-tile-title"><span>{board.name}</span><Badge data-status-badge="neutral" variant="secondary">Reviewer</Badge></span>
+              <span className="board-tile-meta">Shared by {board.owner}</span>
+            </Link>
           </Card>)}</div>
         </section>}
-      </div>
 
       <NameWindow open={creating} setOpen={value => { setCreating(value); setError(""); }} title="Create board" description="Boards are private until you share them with a reviewer."
         action="Create board" pending="Creating…" placeholder="Product launch" value={newName} setValue={value => { setNewName(value); setError(""); }} busy={busy} error={error} submit={createBoard} />
