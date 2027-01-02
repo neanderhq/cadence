@@ -1,10 +1,9 @@
 "use client";
 
-
-
-import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Clock3, LayoutList } from "lucide-react";
 
 import { PageHeader } from "../house/page-header";
 import { useRef } from "react";
@@ -22,22 +21,26 @@ export function ReviewerBoard({ workspaceName, viewerId, board, pagination, user
     setActiveCardId(null);
   }
 
-  return <CalendarShell page={board.name} workspaceName={workspaceName} userName={userName} userEmail={userEmail}>
-    <div className="app-main board-page reviewer-board">
-    <PageHeader title={board.name} status={<Badge variant="secondary">Reviewer</Badge>} metadata="You can read active cards and leave comments." />
-    <section className="reviewer-lists" aria-label={`${board.name} lists`}>
-      {board.columns.map((column) => <section className="reviewer-list" key={column.id}>
-        <h2>{column.name}</h2>
-        {column.cards.length ? <ul>{column.cards.map((card) => <li key={card.id}><Card className="task-card gap-0 py-3">
-          <Button variant="ghost" className="task-card-open block h-auto w-full whitespace-normal rounded-sm px-0 py-1 text-left" type="button" onClick={(event) => { triggerRef.current = event.currentTarget; setActiveCardId(card.id); }}>
+  return <CalendarShell page={board.name} workspaceName={workspaceName} userId={viewerId} userName={userName} userEmail={userEmail}>
+    <div className="board-page">
+    <PageHeader title={board.name} status={<Badge data-status-badge="neutral" variant="secondary">Reviewer</Badge>} metadata="You can read active cards and leave comments." />
+    <section className="board-scroll" aria-label={`${board.name} lists`}>
+      {board.columns.length ? <div className="list-track">{board.columns.map((column) => <section className="list-column" key={column.id}>
+        <header className="list-header"><h2>{column.name}</h2><span className="list-count">{column.cards.length}</span></header>
+        <div className="card-stack">{column.cards.map((card) => <Card className="task-card" key={card.id}>
+          <button type="button" className="task-card-open task-card-open-button" onClick={(event) => { triggerRef.current = event.currentTarget; setActiveCardId(card.id); }}>
             <span className="task-card-title">{card.title}</span>
-            {card.dueDate && <span className="due-badge">{new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(card.dueDate))}</span>}
-          </Button>
-        </Card></li>)}</ul> : <p>{pagination && pagination.pageCount > 1 ? "No active cards on this page." : "No active cards."}</p>}
-      </section>)}
-      {!board.columns.length && <p className="archive-empty">No lists to review yet.</p>}
+            {card.dueDate && <span className="card-meta"><span className="due-badge"><Clock3 aria-hidden="true" />{new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(card.dueDate))}</span></span>}
+          </button>
+        </Card>)}
+        {!column.cards.length && <span className="empty-drop-hint">{pagination && pagination.pageCount > 1 ? "No active cards on this page" : "No active cards"}</span>}</div>
+      </section>)}</div> : <div data-panel=""><Empty data-empty-state="initial"><EmptyHeader>
+        <EmptyMedia aria-hidden="true"><LayoutList /></EmptyMedia>
+        <EmptyTitle>No lists to review yet</EmptyTitle>
+        <EmptyDescription>Cards appear here once the owner of this board adds them.</EmptyDescription>
+      </EmptyHeader></Empty></div>}
     </section>
     {pagination && <BoardPagination {...pagination} />}
-    {activeCardId && <CardDetail viewerId={viewerId} key={activeCardId} cardId={activeCardId} boardId={board.id} columns={board.columns} reviewOnly onClose={closeCard} onRestoreFocus={() => triggerRef.current?.focus()} />}
+    {activeCardId && <CardDetail viewerId={viewerId} key={activeCardId} cardId={activeCardId} boardId={board.id} viewerName={userName} columns={board.columns} reviewOnly onClose={closeCard} onRestoreFocus={() => triggerRef.current?.focus()} />}
   </div></CalendarShell>;
 }
